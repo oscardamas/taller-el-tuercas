@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -12,6 +12,7 @@
   <div id="login-overlay">
     <div class="login-box">
       <h2>⚙️ Acceso al Sistema</h2>
+      <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 18px;">Tu Taller Mecánico — Panel Administrativo</p>
       <form id="form-login">
         <label style="text-align: left;">Usuario</label>
         <input type="text" id="login-user" required maxlength="50" placeholder="Ingresa tu usuario" autocomplete="username">
@@ -25,71 +26,107 @@
   <!-- CONTENEDOR PRINCIPAL -->
   <div class="container" id="main-container" style="display: none;">
     
-    <!-- BARRA DE ACCESOS RÁPIDOS -->
+    <!-- BARRA SUPERIOR DE ACCESOS RÁPIDOS Y SESIÓN -->
     <nav class="quick-links-bar">
-      <span class="quick-links-title">⚡ ACCESOS RÁPIDOS:</span>
+      <span class="quick-links-title">⚡ ACCESOS:</span>
       <a href="https://www.google.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">🌐 Google</a>
-      <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">💬 WhatsApp Web</a>
+      <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">💬 WhatsApp</a>
       <a href="https://www.facebook.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">📘 Facebook</a>
       <a href="https://mail.google.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">✉️ Gmail</a>
       <a href="https://outlook.live.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">📧 Hotmail</a>
       
-      <!-- Menú de Usuario -->
-      <div id="user-menu" style="margin-left: auto;">
-        <button id="btn-admin-usuarios" class="btn btn-secondary btn-sm hidden">👥 Admin. Usuarios</button>
-        <button id="btn-logout" class="btn btn-sm" style="background: #ef4444;">🚪 Salir</button>
+      <div id="user-menu" style="margin-left: auto; display: flex; gap: 8px;">
+        <button type="button" id="btn-home-top" class="btn btn-secondary btn-sm hidden" onclick="navegarA('vista-menu')">🏠 Menú</button>
+        <button type="button" id="btn-admin-usuarios" class="btn btn-secondary btn-sm hidden">👥 Usuarios</button>
+        <button type="button" id="btn-logout" class="btn btn-sm" style="background: #ef4444;">🚪 Salir</button>
       </div>
     </nav>
 
     <header>
-      <h1>⚙️ TU TALLER MECANICO ⚙️</h1>
+      <h1>⚙️ TU TALLER MECÁNICO ⚙️</h1>
       <p class="subtitle">SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ</p>
     </header>
 
-    <!-- RADAR DE MANTENIMIENTO Y RECORDATORIOS -->
-    <section class="card" style="margin-bottom: 20px; border-left: 5px solid #f59e0b;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-        <h2 style="margin: 0;">🔔 Radar de Mantenimiento y Avisos <span id="contador-alertas" class="badge badge-Pendiente" style="margin-left: 8px;">0</span></h2>
-        <div style="display: flex; gap: 10px; align-items: center;">
-          <select id="filtro-alertas-tipo" onchange="renderizarAlertasMantenimiento()" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
-            <option value="pendientes">Pendientes de avisar</option>
-            <option value="todos">Mostrar todos (incluye avisados)</option>
-          </select>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="cargarAlertasMantenimiento()">🔄 Actualizar</button>
+    <!-- =========================================================
+         PANTALLA 0: MENÚ PRINCIPAL TIPO MOSAICO
+         ========================================================= -->
+    <main id="vista-menu" class="app-view">
+      <div style="text-align: center; margin-bottom: 22px;">
+        <h2 style="margin: 0; font-size: 1.25rem; color: var(--text-main);">Panel Principal de Operaciones</h2>
+        <p style="margin: 4px 0 0 0; color: var(--text-muted); font-size: 0.9rem;">Selecciona el módulo con el que deseas trabajar</p>
+      </div>
+
+      <div class="mosaic-grid">
+        <!-- Mosaico 1: Buscar Cliente -->
+        <button type="button" class="mosaic-tile tile-blue" onclick="navegarA('vista-buscar')">
+          <div class="tile-icon">🔍</div>
+          <div class="tile-title">Buscar Cliente</div>
+          <div class="tile-desc">Localiza clientes por teléfono y abre su expediente digital, autos e historial.</div>
+        </button>
+
+        <!-- Mosaico 2: Registrar Cliente -->
+        <button type="button" class="mosaic-tile tile-green" onclick="navegarA('vista-registrar')">
+          <div class="tile-icon">➕</div>
+          <div class="tile-title">Registrar Cliente</div>
+          <div class="tile-desc">Da de alta un cliente nuevo en el sistema para asignarle vehículos y órdenes.</div>
+        </button>
+
+        <!-- Mosaico 3: Radar de Mantenimiento y Avisos -->
+        <button type="button" class="mosaic-tile tile-amber" onclick="navegarA('vista-radar')">
+          <span id="tile-contador-alertas" class="tile-badge">0</span>
+          <div class="tile-icon">🔔</div>
+          <div class="tile-title">Radar de Mantenimiento y Avisos</div>
+          <div class="tile-desc">Revisa servicios próximos o vencidos y envía recordatorios por WhatsApp.</div>
+        </button>
+
+        <!-- Mosaico 4: Consultar Vehículos por Estado -->
+        <button type="button" class="mosaic-tile tile-orange" onclick="navegarA('vista-estados')">
+          <div class="tile-icon">📊</div>
+          <div class="tile-title">Consultar Vehículos por Estado</div>
+          <div class="tile-desc">Filtra órdenes activas: Pendientes, En Proceso, Completados o Entregados.</div>
+        </button>
+
+        <!-- Mosaico 5 (Solo Administrador): Gestión de Usuarios -->
+        <button type="button" id="tile-admin-usuarios" class="mosaic-tile tile-purple hidden" onclick="abrirModalUsuarios()">
+          <div class="tile-icon">👥</div>
+          <div class="tile-title">Administrar Usuarios</div>
+          <div class="tile-desc">Crea o elimina cuentas de acceso para mecánicos y administradores.</div>
+        </button>
+      </div>
+    </main>
+
+    <!-- =========================================================
+         PANTALLA 1: BUSCAR CLIENTE POR TELÉFONO
+         ========================================================= -->
+    <section id="vista-buscar" class="app-view hidden">
+      <div class="view-header-bar">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <span class="view-breadcrumb">Módulo: Búsqueda de Clientes</span>
+      </div>
+
+      <div class="card">
+        <h2>🔍 Buscar Cliente por Teléfono</h2>
+        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -6px; margin-bottom: 14px;">Ingresa el número completo o los últimos dígitos del teléfono del cliente.</p>
+        <div class="search-group">
+          <input type="text" id="input-buscar-telefono" maxlength="30" placeholder="Ej. 9841234567">
+          <button type="button" id="btn-buscar" class="btn">Buscar</button>
         </div>
+        <div id="resultados-busqueda" class="results-list" style="margin-top: 15px;"></div>
       </div>
-      <div id="contenedor-alertas" class="results-list" style="margin-top: 14px;"></div>
     </section>
 
-    <!-- Barra de Búsqueda por Teléfono -->
-    <section class="search-box card">
-      <h2>🔍 Buscar Cliente por Teléfono</h2>
-      <div class="search-group">
-        <input type="text" id="input-buscar-telefono" maxlength="30" placeholder="Ingresa número de teléfono (ej. 9841234567)">
-        <button id="btn-buscar" class="btn">Buscar</button>
+    <!-- =========================================================
+         PANTALLA 2: REGISTRAR NUEVO CLIENTE
+         ========================================================= -->
+    <section id="vista-registrar" class="app-view hidden">
+      <div class="view-header-bar">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <span class="view-breadcrumb">Módulo: Alta de Clientes</span>
       </div>
-      <div id="resultados-busqueda" class="results-list"></div>
-    </section>
 
-    <!-- Sección Filtrar Órdenes por Estado -->
-    <section class="card" style="margin-top: 20px;">
-      <h2>📊 Consultar Vehículos por Estado de Servicio</h2>
-      <div class="search-group">
-        <select id="select-filtro-estado" onchange="filtrarPorEstado(this.value)">
-          <option value="">-- Selecciona un estado --</option>
-          <option value="Pendiente">Pendiente</option>
-          <option value="En Proceso">En Proceso</option>
-          <option value="Completado">Completado</option>
-          <option value="Entregado">Entregado</option>
-        </select>
-      </div>
-      <div id="contenedor-estado-servicios" class="results-list" style="margin-top: 15px;"></div>
-    </section>
-
-    <div class="grid">
-      <!-- Formulario Registro Nuevo Cliente -->
-      <section class="card">
+      <div class="card" style="max-width: 680px; margin: 0 auto;">
         <h2>➕ Registrar Nuevo Cliente</h2>
+        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -6px; margin-bottom: 14px;">Al guardar, abrirás automáticamente su expediente para registrar su vehículo.</p>
         <form id="form-cliente">
           <label>Nombre Completo *</label>
           <input type="text" id="cli-nombre" required maxlength="150" placeholder="Juan Pérez">
@@ -101,17 +138,80 @@
           <input type="email" id="cli-email" maxlength="150" placeholder="cliente@correo.com">
           
           <label>Notas Generales</label>
-          <textarea id="cli-notas" rows="2" maxlength="500" placeholder="Preferencias o historial del cliente..."></textarea>
+          <textarea id="cli-notas" rows="3" maxlength="500" placeholder="Preferencias o historial del cliente..."></textarea>
           
-          <button type="submit" class="btn">Guardar Cliente</button>
+          <div style="display: flex; gap: 10px; margin-top: 16px;">
+            <button type="submit" class="btn">💾 Guardar Cliente y Abrir Expediente</button>
+            <button type="button" class="btn btn-secondary" onclick="navegarA('vista-menu')">Cancelar</button>
+          </div>
         </form>
-      </section>
+      </div>
+    </section>
 
-      <!-- Panel de Expediente Digital del Cliente -->
-      <section id="expediente-cliente" class="card hidden">
+    <!-- =========================================================
+         PANTALLA 3: RADAR DE MANTENIMIENTO Y AVISOS
+         ========================================================= -->
+    <section id="vista-radar" class="app-view hidden">
+      <div class="view-header-bar">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <span class="view-breadcrumb">Módulo: Seguimiento Preventivo</span>
+      </div>
+
+      <div class="card" style="border-left: 5px solid #f59e0b;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <h2 style="margin: 0;">🔔 Radar de Mantenimiento y Avisos <span id="contador-alertas" class="badge badge-Pendiente" style="margin-left: 8px;">0</span></h2>
+          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+            <select id="filtro-alertas-tipo" onchange="renderizarAlertasMantenimiento()" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
+              <option value="pendientes">Pendientes de avisar</option>
+              <option value="todos">Mostrar todos (incluye avisados)</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cargarAlertasMantenimiento()">🔄 Actualizar</button>
+          </div>
+        </div>
+        <div id="contenedor-alertas" class="results-list" style="margin-top: 16px;"></div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         PANTALLA 4: CONSULTAR VEHÍCULOS POR ESTADO
+         ========================================================= -->
+    <section id="vista-estados" class="app-view hidden">
+      <div class="view-header-bar">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <span class="view-breadcrumb">Módulo: Control de Patio y Órdenes</span>
+      </div>
+
+      <div class="card">
+        <h2>📊 Consultar Vehículos por Estado de Servicio</h2>
+        <div class="search-group">
+          <select id="select-filtro-estado" onchange="filtrarPorEstado(this.value)">
+            <option value="">-- Selecciona un estado --</option>
+            <option value="Pendiente">Pendiente</option>
+            <option value="En Proceso">En Proceso</option>
+            <option value="Completado">Completado</option>
+            <option value="Entregado">Entregado</option>
+          </select>
+        </div>
+        <div id="contenedor-estado-servicios" class="results-list" style="margin-top: 16px;"></div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         PANTALLA 5: EXPEDIENTE DIGITAL DEL CLIENTE
+         ========================================================= -->
+    <section id="vista-expediente" class="app-view hidden">
+      <div class="view-header-bar">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="volverVistaAnterior()">⬅ Volver Atrás</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">🏠 Menú Principal</button>
+        </div>
+        <span class="view-breadcrumb">Expediente Digital</span>
+      </div>
+
+      <div id="expediente-cliente" class="card">
         <div class="header-expediente">
           <h2 id="exp-nombre">Cliente</h2>
-          <button id="btn-editar-cliente" class="btn btn-secondary btn-sm">✏️ Editar Cliente</button>
+          <button type="button" id="btn-editar-cliente" class="btn btn-secondary btn-sm">✏️ Editar Cliente</button>
         </div>
         
         <div id="exp-datos" class="client-details"></div>
@@ -120,11 +220,11 @@
 
         <div class="header-expediente">
           <h3>🚗 Flota de Vehículos</h3>
-          <button id="btn-nuevo-vehiculo" class="btn btn-sm">➕ Registrar Vehículo</button>
+          <button type="button" id="btn-nuevo-vehiculo" class="btn btn-sm">➕ Registrar Vehículo</button>
         </div>
         <div id="exp-vehiculos"></div>
-      </section>
-    </div>
+      </div>
+    </section>
     
     <footer>
       <p>DEV OSCAR D — TALLER MECÁNICO SYSTEM</p>
@@ -139,7 +239,7 @@
       
       <h4>Crear Nuevo Usuario</h4>
       <form id="form-nuevo-usuario">
-        <div style="display: flex; gap: 10px;">
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
           <input type="text" id="nuevo-user" placeholder="Nombre de usuario" required minlength="3" maxlength="50">
           <input type="password" id="nuevo-pass" placeholder="Contraseña (mín. 6)" required minlength="6" maxlength="100">
           <select id="nuevo-rol">
@@ -205,7 +305,7 @@
   <div id="modal-servicio" class="modal hidden">
     <div class="modal-content" style="max-width: 640px; max-height: 90vh; overflow-y: auto;">
       <h3 id="modal-srv-titulo">Orden de Servicio</h3>
-      <form id="form-servicio">
+      <form id="form-servicio" novalidate>
         <input type="hidden" id="srv-id">
         <input type="hidden" id="srv-vehiculo-id">
         
@@ -279,6 +379,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

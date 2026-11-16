@@ -1,8 +1,12 @@
-// app.js - Gestión de interfaz, seguridad XSS/JWT, auditoría y alertas de mantenimiento (v5)
+// app.js - Navegación tipo Mosaico (SPA), Seguridad JWT, Auditoría y Alertas (v7)
 let clienteActualId = null;
 let clienteDataGlobal = null;
 let refaccionesTemporales = [];
 let alertasMantenimientoGlobal = [];
+
+// Estado de navegación entre pantallas
+let vistaActual = 'vista-menu';
+let vistaAnterior = 'vista-menu';
 
 // --- PARÁMETROS AJUSTABLES DE RECORDATORIOS ---
 const CODIGO_PAIS_WHATSAPP = '52';
@@ -12,7 +16,64 @@ const NOMBRE_TALLER = 'Tu Taller Mecánico';
 let token = localStorage.getItem('taller_token');
 let rolUsuario = localStorage.getItem('taller_rol');
 
-// Helpers seguros para leer/escribir elementos sin que falle si alguno no existe
+// --- MOTOR DE NAVEGACIÓN ENTRE PANTALLAS ---
+function navegarA(vistaDestino) {
+  const todasLasVistas = document.querySelectorAll('.app-view');
+  todasLasVistas.forEach(v => v.classList.add('hidden'));
+
+  const destinoEl = document.getElementById(vistaDestino);
+  if (!destinoEl) {
+    document.getElementById('vista-menu')?.classList.remove('hidden');
+    vistaActual = 'vista-menu';
+    return;
+  }
+
+  if (vistaActual !== vistaDestino) {
+    vistaAnterior = vistaActual;
+    vistaActual = vistaDestino;
+  }
+
+  destinoEl.classList.remove('hidden');
+
+  // Mostrar botón rápido "Menú" en la barra superior solo cuando no estamos en el mosaico
+  const btnHomeTop = document.getElementById('btn-home-top');
+  if (btnHomeTop) {
+    if (vistaDestino === 'vista-menu') {
+      btnHomeTop.classList.add('hidden');
+    } else {
+      btnHomeTop.classList.remove('hidden');
+    }
+  }
+
+  // Acciones automáticas al entrar a cada pantalla
+  if (vistaDestino === 'vista-radar') {
+    cargarAlertasMantenimiento();
+  } else if (vistaDestino === 'vista-buscar') {
+    setTimeout(() => document.getElementById('input-buscar-telefono')?.focus(), 80);
+  } else if (vistaDestino === 'vista-registrar') {
+    setTimeout(() => document.getElementById('cli-nombre')?.focus(), 80);
+  } else if (vistaDestino === 'vista-estados') {
+    const selectEstado = document.getElementById('select-filtro-estado');
+    if (selectEstado && !selectEstado.value) {
+      selectEstado.value = 'Pendiente';
+      filtrarPorEstado('Pendiente');
+    } else if (selectEstado && selectEstado.value) {
+      filtrarPorEstado(selectEstado.value);
+    }
+  }
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function volverVistaAnterior() {
+  if (vistaAnterior && vistaAnterior !== 'vista-expediente') {
+    navegarA(vistaAnterior);
+  } else {
+    navegarA('vista-menu');
+  }
+}
+
+// Helpers seguros para leer/escribir elementos
 function setValorElemento(id, valor) {
   const el = document.getElementById(id);
   if (el) el.value = valor;
@@ -23,7 +84,6 @@ function getValorElemento(id, defecto = '') {
   return el ? el.value : defecto;
 }
 
-// Parseo seguro de refacciones para evitar errores si viene "null"
 function parseRefacciones(raw) {
   if (!raw) return [];
   try {
@@ -34,7 +94,6 @@ function parseRefacciones(raw) {
   }
 }
 
-// Lectura segura de respuestas HTTP (evita bloqueos si Render devuelve HTML)
 async function leerJsonSeguro(res) {
   const texto = await res.text();
   try {
@@ -44,7 +103,6 @@ async function leerJsonSeguro(res) {
   }
 }
 
-// Función de saneamiento para prevenir ataques XSS al mostrar textos en HTML
 function escapeHtml(text) {
   if (text === null || text === undefined) return '';
   return String(text)
@@ -55,7 +113,6 @@ function escapeHtml(text) {
     .replace(/'/g, '&#039;');
 }
 
-// Función Wrapper para inyectar el Token en cada petición HTTP
 async function fetchSeguro(url, options = {}) {
   if (!token) {
     cerrarSesion();
@@ -137,7 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // --- EVENTOS DEL SISTEMA DE TALLER ---
+  // --- EVENTOS DE BÚSQUEDA Y REFACCIONES ---
   document.getElementById('btn-buscar').addEventListener('click', buscarClientePorTelefono);
   document.getElementById('input-buscar-telefono').addEventListener('keyup', (e) => {
     if (e.key === 'Enter') buscarClientePorTelefono();
@@ -153,6 +210,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('srv-costo-obra').addEventListener('input', calcularTotalesFormulario);
 
+  // --- REGISTRAR NUEVO CLIENTE ---
   document.getElementById('form-cliente').addEventListener('submit', async (e) => {
     e.preventDefault();
     const data = {
@@ -166,6 +224,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const result = await leerJsonSeguro(res);
       if (res.ok) {
         document.getElementById('form-cliente').reset();
+        // Al registrar un cliente nuevo, dejamos el menú como pantalla anterior
+        vistaActual = 'vista-menu';
         cargarExpedienteCompleto(result.id);
       } else {
         alert(result.error || 'Error al registrar cliente.');
@@ -176,6 +236,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // --- EDITAR CLIENTE ---
   document.getElementById('form-edit-cliente').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = getValorElemento('edit-cli-id');
@@ -201,6 +262,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // --- GUARDAR / EDITAR VEHÍCULO ---
   document.getElementById('form-vehiculo').addEventListener('submit', async (e) => {
     e.preventDefault();
     const vehId = getValorElemento('veh-id');
@@ -233,57 +295,74 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // --- GUARDAR / EDITAR ORDEN DE SERVICIO ---
-  document.getElementById('form-servicio').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btnGuardar = document.getElementById('btn-guardar-servicio');
-    const srvId = getValorElemento('srv-id');
+  const formServicioEl = document.getElementById('form-servicio');
+  if (formServicioEl) {
+    formServicioEl.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btnGuardar = document.getElementById('btn-guardar-servicio');
+      const srvId = getValorElemento('srv-id').trim();
+      const vehiculoId = getValorElemento('srv-vehiculo-id').trim();
+      const diagnostico = getValorElemento('srv-diagnostico').trim();
 
-    const data = {
-      vehiculo_id: getValorElemento('srv-vehiculo-id'),
-      fecha: getValorElemento('srv-fecha'),
-      diagnostico: getValorElemento('srv-diagnostico').trim(),
-      trabajo_realizado: getValorElemento('srv-trabajo').trim(),
-      refacciones: JSON.stringify(Array.isArray(refaccionesTemporales) ? refaccionesTemporales : []),
-      costo_piezas: parseFloat(getValorElemento('srv-costo-piezas')) || 0,
-      costo_mano_obra: parseFloat(getValorElemento('srv-costo-obra')) || 0,
-      estado: getValorElemento('srv-estado', 'Pendiente'),
-      proximo_servicio_fecha: getValorElemento('srv-proximo-fecha'),
-      proximo_servicio_km: parseInt(getValorElemento('srv-proximo-km'), 10) || 0,
-      proximo_motivo: getValorElemento('srv-proximo-motivo').trim()
-    };
-
-    const method = srvId ? 'PUT' : 'POST';
-    const url = srvId ? `/api/servicios/${srvId}` : '/api/servicios';
-
-    if (btnGuardar) {
-      btnGuardar.disabled = true;
-      btnGuardar.innerText = 'Guardando...';
-    }
-
-    try {
-      const res = await fetchSeguro(url, { method, body: JSON.stringify(data) });
-      const result = await leerJsonSeguro(res);
-      if (res.ok) {
-        cerrarModales();
-        if (clienteActualId) {
-          await cargarExpedienteCompleto(clienteActualId);
-        }
-        cargarAlertasMantenimiento();
-      } else {
-        alert(result.error || 'No se pudo guardar la orden de servicio.');
+      if (!srvId && !vehiculoId) {
+        alert('Error interno: No se detectó el ID del vehículo. Cierra este cuadro y vuelve a presionar "Nueva Orden".');
+        return;
       }
-    } catch (err) {
-      console.error('Error al guardar orden:', err);
-      if (err.message !== 'No autorizado') {
-        alert('Ocurrió un error al comunicarse con el servidor al guardar la orden.');
+
+      if (!diagnostico) {
+        alert('Por favor, escribe el Motivo de Ingreso / Falla Reportada antes de guardar.');
+        document.getElementById('srv-diagnostico')?.focus();
+        return;
       }
-    } finally {
+
+      const data = {
+        vehiculo_id: vehiculoId,
+        fecha: getValorElemento('srv-fecha') || new Date().toISOString().split('T')[0],
+        diagnostico: diagnostico,
+        trabajo_realizado: getValorElemento('srv-trabajo').trim(),
+        refacciones: JSON.stringify(Array.isArray(refaccionesTemporales) ? refaccionesTemporales : []),
+        costo_piezas: Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0),
+        costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
+        estado: getValorElemento('srv-estado', 'Pendiente'),
+        proximo_servicio_fecha: getValorElemento('srv-proximo-fecha'),
+        proximo_servicio_km: Math.max(0, parseInt(getValorElemento('srv-proximo-km'), 10) || 0),
+        proximo_motivo: getValorElemento('srv-proximo-motivo').trim()
+      };
+
+      const method = srvId ? 'PUT' : 'POST';
+      const url = srvId ? `/api/servicios/${srvId}` : '/api/servicios';
+
       if (btnGuardar) {
-        btnGuardar.disabled = false;
-        btnGuardar.innerText = 'Guardar Orden';
+        btnGuardar.disabled = true;
+        btnGuardar.innerText = 'Guardando...';
       }
-    }
-  });
+
+      try {
+        const res = await fetchSeguro(url, { method, body: JSON.stringify(data) });
+        const result = await leerJsonSeguro(res);
+
+        if (res.ok) {
+          cerrarModales();
+          if (clienteActualId) {
+            await cargarExpedienteCompleto(clienteActualId);
+          }
+          cargarAlertasMantenimiento();
+        } else {
+          alert(result.error || `No se pudo guardar la orden (Código ${res.status}).`);
+        }
+      } catch (err) {
+        console.error('Error al guardar orden:', err);
+        if (err.message !== 'No autorizado') {
+          alert(`Error de conexión al guardar la orden: ${err.message}`);
+        }
+      } finally {
+        if (btnGuardar) {
+          btnGuardar.disabled = false;
+          btnGuardar.innerText = 'Guardar Orden';
+        }
+      }
+    });
+  }
 
   document.getElementById('btn-nuevo-vehiculo').addEventListener('click', () => { abrirModalVehiculo(); });
 
@@ -298,16 +377,24 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-// --- FUNCIONES DE SEGURIDAD ---
+// --- FUNCIONES DE SEGURIDAD Y SESIÓN ---
 function verificarSesionActiva() {
   if (token) {
     document.getElementById('login-overlay').classList.add('hidden');
     document.getElementById('main-container').style.display = 'block';
+
+    const btnAdmin = document.getElementById('btn-admin-usuarios');
+    const tileAdmin = document.getElementById('tile-admin-usuarios');
+
     if (rolUsuario === 'admin') {
-      document.getElementById('btn-admin-usuarios').classList.remove('hidden');
+      btnAdmin?.classList.remove('hidden');
+      tileAdmin?.classList.remove('hidden');
     } else {
-      document.getElementById('btn-admin-usuarios').classList.add('hidden');
+      btnAdmin?.classList.add('hidden');
+      tileAdmin?.classList.add('hidden');
     }
+
+    navegarA('vista-menu');
     cargarAlertasMantenimiento();
   } else {
     document.getElementById('login-overlay').classList.remove('hidden');
@@ -320,9 +407,10 @@ function cerrarSesion() {
   rolUsuario = null;
   clienteActualId = null;
   clienteDataGlobal = null;
+  vistaActual = 'vista-menu';
+  vistaAnterior = 'vista-menu';
   localStorage.removeItem('taller_token');
   localStorage.removeItem('taller_rol');
-  document.getElementById('expediente-cliente').classList.add('hidden');
   verificarSesionActiva();
 }
 
@@ -338,9 +426,9 @@ async function cargarUsuarios() {
     const res = await fetchSeguro('/api/usuarios');
     const usuarios = await leerJsonSeguro(res);
     contenedor.innerHTML = (Array.isArray(usuarios) ? usuarios : []).map(u => `
-      <div class="result-item" style="display:flex; justify-content:space-between; align-items:center;">
+      <div class="result-item" style="display:flex; justify-content:space-between; align-items:center; cursor: default;">
         <span>👤 <strong>${escapeHtml(u.username)}</strong> <small style="color: var(--text-muted);">(${escapeHtml(u.rol)})</small></span>
-        <button class="ref-item-btn-del" onclick="eliminarUsuario(${Number(u.id)})">Borrar</button>
+        <button type="button" class="ref-item-btn-del" onclick="eliminarUsuario(${Number(u.id)})">Borrar</button>
       </div>
     `).join('');
   } catch (e) {
@@ -372,7 +460,6 @@ function establecerFechaProxima(meses) {
 
 async function cargarAlertasMantenimiento() {
   const contenedor = document.getElementById('contenedor-alertas');
-  if (!contenedor) return;
   try {
     const res = await fetchSeguro('/api/alertas/mantenimiento');
     if (!res.ok) return;
@@ -381,7 +468,9 @@ async function cargarAlertasMantenimiento() {
     renderizarAlertasMantenimiento();
   } catch (error) {
     console.error('Error cargando alertas:', error);
-    contenedor.innerHTML = '<p style="color: var(--text-muted); font-size: 0.9rem;">No se pudieron cargar las alertas.</p>';
+    if (contenedor) {
+      contenedor.innerHTML = '<p style="color: var(--text-muted); font-size: 0.9rem;">No se pudieron cargar las alertas.</p>';
+    }
   }
 }
 
@@ -414,10 +503,13 @@ function renderizarAlertasMantenimiento() {
   const contenedor = document.getElementById('contenedor-alertas');
   const filtro = getValorElemento('filtro-alertas-tipo', 'pendientes');
   const contadorEl = document.getElementById('contador-alertas');
-  if (!contenedor || !contadorEl) return;
+  const tileContadorEl = document.getElementById('tile-contador-alertas');
 
   const pendientesCount = alertasMantenimientoGlobal.filter(a => Number(a.aviso_enviado) === 0).length;
-  contadorEl.innerText = pendientesCount;
+  if (contadorEl) contadorEl.innerText = pendientesCount;
+  if (tileContadorEl) tileContadorEl.innerText = pendientesCount;
+
+  if (!contenedor) return;
 
   const listaFiltrada = filtro === 'pendientes'
     ? alertasMantenimientoGlobal.filter(a => Number(a.aviso_enviado) === 0)
@@ -624,8 +716,6 @@ async function cargarExpedienteCompleto(clienteId) {
     }
     clienteDataGlobal = data;
 
-    const expedienteEl = document.getElementById('expediente-cliente');
-    expedienteEl.classList.remove('hidden');
     document.getElementById('exp-nombre').innerText = `👤 ${data.nombre}`;
     document.getElementById('exp-datos').innerHTML = `
       <p><strong>Teléfono:</strong> ${escapeHtml(data.telefono)}</p>
@@ -637,7 +727,7 @@ async function cargarExpedienteCompleto(clienteId) {
     contVehiculos.innerHTML = '';
 
     if (!data.vehiculos || data.vehiculos.length === 0) {
-      contVehiculos.innerHTML = '<p style="color: var(--text-muted);">Sin vehículos registrados.</p>';
+      contVehiculos.innerHTML = '<p style="color: var(--text-muted); margin-top: 10px;">Sin vehículos registrados. Haz clic en "➕ Registrar Vehículo" para agregar el primero.</p>';
     } else {
       data.vehiculos.forEach(v => {
         const card = document.createElement('div');
@@ -645,7 +735,7 @@ async function cargarExpedienteCompleto(clienteId) {
         card.innerHTML = `
           <div class="vehicle-header">
             <h4>🚘 ${escapeHtml(v.marca)} ${escapeHtml(v.modelo)} (${Number(v.anio)}) - Placas: ${escapeHtml(v.placas)}</h4>
-            <div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="editarVehiculoPorId(${Number(v.id)})">✏️ Editar Auto</button>
               <button type="button" class="btn btn-sm" onclick="abrirModalServicio(${Number(v.id)})">➕ Nueva Orden</button>
             </div>
@@ -659,7 +749,9 @@ async function cargarExpedienteCompleto(clienteId) {
         contVehiculos.appendChild(card);
       });
     }
-    expedienteEl.scrollIntoView({ behavior: 'smooth' });
+
+    // Cambiar a la pantalla dedicada del expediente
+    navegarA('vista-expediente');
   } catch (err) { console.error(err); }
 }
 
@@ -682,9 +774,9 @@ function renderizarServicios(servicios) {
 
     return `
       <div class="service-card">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
           <strong>📅 Fecha: ${escapeHtml(s.fecha)}</strong>
-          <div>
+          <div style="display: flex; gap: 6px; align-items: center;">
             <span class="badge badge-${estadoClass}">${escapeHtml(s.estado)}</span>
             <button type="button" class="btn btn-secondary btn-sm" onclick="editarServicioPorId(${srvId})">✏️ Editar</button>
             <button type="button" class="btn btn-sm" style="background-color: #10b981; color: #fff;" onclick="imprimirNotaPorId(${srvId})">📄 PDF</button>
@@ -744,7 +836,7 @@ async function filtrarPorEstado(estado) {
             📝 <strong>Registrado por:</strong> ${textoCreador}${textoEditor}
           </p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" style="margin-top: 10px;" onclick="cargarExpedienteCompleto(${Number(item.cliente_id)})">Ver expediente completo de ${escapeHtml(item.cliente_nombre)}</button>
+        <button type="button" class="btn btn-secondary btn-sm" style="margin-top: 10px;" onclick="cargarExpedienteCompleto(${Number(item.cliente_id)})">📂 Ver expediente completo de ${escapeHtml(item.cliente_nombre)}</button>
       `;
       contenedor.appendChild(card);
     });
