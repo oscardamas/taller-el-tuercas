@@ -120,9 +120,11 @@ async function crearAdminPorDefecto() {
     if (users.length === 0) {
       const hash = await bcrypt.hash('admin123', 10);
       await queryDB('INSERT INTO usuarios (username, password, rol) VALUES ($1, $2, $3)', ['admin', hash, 'admin']);
-      console.log('✅ Creado usuario administrador por defecto (User: admin | Pass: admin123)');
+      console.log('Creado usuario administrador por defecto (User: admin | Pass: admin123)');
     }
-  } catch (error) { console.error('Error comprobando admin:', error.message); }
+  } catch (error) {
+    console.error('Error comprobando admin:', error.message);
+  }
 }
 
 // --- MIDDLEWARES DE SEGURIDAD ---
@@ -131,7 +133,7 @@ const verificarToken = (req, res, next) => {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(403).json({ error: 'Acceso denegado. Inicia sesión.' });
   }
-  
+
   const token = authHeader.split(' ')[1];
   jwt.verify(token, SECRET_KEY, (err, decoded) => {
     if (err) return res.status(401).json({ error: 'Sesión expirada o inválida.' });
@@ -220,7 +222,7 @@ app.delete('/api/usuarios/:id', verificarToken, verificarAdmin, async (req, res)
   }
 });
 
-// --- RUTAS DEL SISTEMA ---
+// --- RUTAS DE CLIENTES Y EXPEDIENTE ---
 app.get('/api/clientes/buscar', verificarToken, async (req, res) => {
   const telefono = String(req.query.telefono || '').trim().replace(/[%_]/g, '');
   if (!telefono) return res.status(400).json({ error: 'Ingresa un número de teléfono válido.' });
@@ -244,7 +246,7 @@ app.get('/api/clientes/:id/completo', verificarToken, async (req, res) => {
     const cliente = clientes[0];
     const vehiculos = await queryDB('SELECT * FROM vehiculos WHERE cliente_id = $1 ORDER BY id DESC', [clienteId]);
     if (vehiculos.length === 0) return res.json({ ...cliente, vehiculos: [] });
-    
+
     const vehiculoIds = vehiculos.map(v => Number(v.id));
     let servicios = [];
     if (usePostgres) {
@@ -309,6 +311,7 @@ app.put('/api/clientes/:id', verificarToken, async (req, res) => {
   }
 });
 
+// --- RUTAS DE VEHÍCULOS ---
 app.post('/api/vehiculos', verificarToken, async (req, res) => {
   const cliente_id = parseInt(req.body.cliente_id, 10);
   const marca = String(req.body.marca || '').trim();
@@ -357,7 +360,7 @@ app.put('/api/vehiculos/:id', verificarToken, async (req, res) => {
   }
 });
 
-// --- RUTAS DE ÓRDENES DE SERVICIO (CON AUDITORÍA Y RECORDATORIOS) ---
+// --- RUTAS DE ÓRDENES DE SERVICIO ---
 app.post('/api/servicios', verificarToken, async (req, res) => {
   const vehiculo_id = parseInt(req.body.vehiculo_id, 10);
   const fecha = String(req.body.fecha || new Date().toISOString().split('T')[0]).trim();
@@ -450,3 +453,56 @@ app.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
        JOIN vehiculos v ON s.vehiculo_id = v.id
        JOIN clientes c ON v.cliente_id = c.id
        WHERE s.proximo_servicio_fecha IS NOT NULL
+         AND s.proximo_servicio_fecha != ''
+         AND s.proximo_servicio_fecha <= $1
+       ORDER BY s.aviso_enviado ASC, s.proximo_servicio_fecha ASC`,
+      [fechaLimite]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Error obteniendo alertas:', err.message);
+    res.status(500).json({ error: 'Error al consultar las alertas de mantenimiento.' });
+  }
+});
+
+app.put('/api/servicios/:id/aviso-enviado', verificarToken, async (req, res) => {
+  const srvId = parseInt(req.params.id, 10);
+  const enviado = req.body.enviado ? 1 : 0;
+  if (isNaN(srvId)) return res.status(400).json({ error: 'ID de servicio inválido.' });
+
+  try {
+    await queryDB('UPDATE servicios SET aviso_enviado = $1 WHERE id = $2', [enviado, srvId]);
+    res.json({ message: 'Estado de recordatorio actualizado.' });
+  } catch (err) {
+    console.error('Error marcando aviso:', err.message);
+    res.status(500).json({ error: 'Error al actualizar el estado del aviso.' });
+  }
+});
+
+// --- RUTA DE CONTROL DE PATIO Y ÓRDENES (FECHA MÁS RECIENTE ARRIBA) ---
+app.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => {
+  const estadosValidos = ['Pendiente', 'En Proceso', 'Completado', 'Entregado'];
+  if (!estadosValidos.includes(req.params.estado)) {
+    return res.status(400).json({ error: 'Estado de servicio no válido.' });
+  }
+
+  try {
+    const rows = await queryDB(
+      `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra, s.estado, s.refacciones, s.creado_por, s.editado_por,
+              v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas, v.kilometraje,
+              c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
+       FROM servicios s
+       JOIN vehiculos v ON s.vehiculo_id = v.id
+       JOIN clientes c ON v.cliente_id = c.id
+       WHERE s.estado = $1
+       ORDER BY s.fecha DESC, s.id DESC`,
+      [req.params.estado]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Error filtrando por estado:', err.message);
+    res.status(500).json({ error: 'Error al consultar órdenes por estado.' });
+  }
+});
+
+app.listen(PORT, () => console.log(`Servidor seguro activo en puerto ${PORT}`));
