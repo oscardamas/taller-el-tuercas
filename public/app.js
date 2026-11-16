@@ -1,6 +1,7 @@
-// app.js - Navegación tipo Mosaico (SPA), Seguridad JWT, Auditoría y Alertas (v7)
+// app.js - Navegación Mosaico, Filas de Vehículos e Historial Ordenado por Fecha (v8)
 let clienteActualId = null;
 let clienteDataGlobal = null;
+let vehiculoSeleccionadoId = null;
 let refaccionesTemporales = [];
 let alertasMantenimientoGlobal = [];
 
@@ -16,6 +17,21 @@ const NOMBRE_TALLER = 'Tu Taller Mecánico';
 let token = localStorage.getItem('taller_token');
 let rolUsuario = localStorage.getItem('taller_rol');
 
+// --- HELPER DE ORDENAMIENTO CRONOLÓGICO (MÁS RECIENTE ARRIBA) ---
+function ordenarPorFechaReciente(lista) {
+  if (!Array.isArray(lista)) return [];
+  return [...lista].sort((a, b) => {
+    const fechaA = String(a.fecha || '');
+    const fechaB = String(b.fecha || '');
+    if (fechaB !== fechaA) {
+      return fechaB.localeCompare(fechaA);
+    }
+    const idA = Number(a.id || a.servicio_id || 0);
+    const idB = Number(b.id || b.servicio_id || 0);
+    return idB - idA;
+  });
+}
+
 // --- MOTOR DE NAVEGACIÓN ENTRE PANTALLAS ---
 function navegarA(vistaDestino) {
   const todasLasVistas = document.querySelectorAll('.app-view');
@@ -29,13 +45,17 @@ function navegarA(vistaDestino) {
   }
 
   if (vistaActual !== vistaDestino) {
-    vistaAnterior = vistaActual;
+    // Guardamos la pantalla de origen válida (evitando bucles entre expediente e historial)
+    if (vistaDestino === 'vista-expediente' && vistaActual !== 'vista-vehiculo-historial') {
+      vistaAnterior = vistaActual;
+    } else if (vistaDestino !== 'vista-expediente' && vistaDestino !== 'vista-vehiculo-historial') {
+      vistaAnterior = vistaActual;
+    }
     vistaActual = vistaDestino;
   }
 
   destinoEl.classList.remove('hidden');
 
-  // Mostrar botón rápido "Menú" en la barra superior solo cuando no estamos en el mosaico
   const btnHomeTop = document.getElementById('btn-home-top');
   if (btnHomeTop) {
     if (vistaDestino === 'vista-menu') {
@@ -66,7 +86,7 @@ function navegarA(vistaDestino) {
 }
 
 function volverVistaAnterior() {
-  if (vistaAnterior && vistaAnterior !== 'vista-expediente') {
+  if (vistaAnterior && vistaAnterior !== 'vista-expediente' && vistaAnterior !== 'vista-vehiculo-historial') {
     navegarA(vistaAnterior);
   } else {
     navegarA('vista-menu');
@@ -224,9 +244,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const result = await leerJsonSeguro(res);
       if (res.ok) {
         document.getElementById('form-cliente').reset();
-        // Al registrar un cliente nuevo, dejamos el menú como pantalla anterior
         vistaActual = 'vista-menu';
-        cargarExpedienteCompleto(result.id);
+        cargarExpedienteCompleto(result.id, true);
       } else {
         alert(result.error || 'Error al registrar cliente.');
       }
@@ -251,7 +270,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const result = await leerJsonSeguro(res);
       if (res.ok) {
         cerrarModales();
-        cargarExpedienteCompleto(id);
+        cargarExpedienteCompleto(id, true);
         cargarAlertasMantenimiento();
       } else {
         alert(result.error || 'Error al actualizar cliente.');
@@ -283,7 +302,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const result = await leerJsonSeguro(res);
       if (res.ok) {
         cerrarModales();
-        cargarExpedienteCompleto(clienteActualId);
+        const estabaEnHistorialVehiculo = (vistaActual === 'vista-vehiculo-historial' && vehiculoSeleccionadoId);
+        await cargarExpedienteCompleto(clienteActualId, !estabaEnHistorialVehiculo);
+        if (estabaEnHistorialVehiculo) {
+          abrirHistorialVehiculo(vehiculoSeleccionadoId);
+        }
         cargarAlertasMantenimiento();
       } else {
         alert(result.error || 'Error al guardar vehículo.');
@@ -344,7 +367,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (res.ok) {
           cerrarModales();
           if (clienteActualId) {
-            await cargarExpedienteCompleto(clienteActualId);
+            const estabaEnHistorialVehiculo = (vistaActual === 'vista-vehiculo-historial' && vehiculoSeleccionadoId);
+            await cargarExpedienteCompleto(clienteActualId, !estabaEnHistorialVehiculo);
+            if (estabaEnHistorialVehiculo) {
+              abrirHistorialVehiculo(vehiculoSeleccionadoId);
+            }
           }
           cargarAlertasMantenimiento();
         } else {
@@ -407,6 +434,7 @@ function cerrarSesion() {
   rolUsuario = null;
   clienteActualId = null;
   clienteDataGlobal = null;
+  vehiculoSeleccionadoId = null;
   vistaActual = 'vista-menu';
   vistaAnterior = 'vista-menu';
   localStorage.removeItem('taller_token');
@@ -553,7 +581,7 @@ function renderizarAlertasMantenimiento() {
               ? `<button type="button" class="btn btn-secondary btn-sm" onclick="marcarAvisoEnviado(${Number(alerta.servicio_id)}, true)">✔ Marcar Avisado</button>`
               : `<button type="button" class="btn btn-secondary btn-sm" onclick="marcarAvisoEnviado(${Number(alerta.servicio_id)}, false)">↩ Reabrir Aviso</button>`
             }
-            <button type="button" class="btn btn-secondary btn-sm" onclick="cargarExpedienteCompleto(${Number(alerta.cliente_id)})">📂 Ver Expediente</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cargarExpedienteCompleto(${Number(alerta.cliente_id)}, true)">📂 Ver Expediente</button>
           </div>
         </div>
         <p style="margin: 8px 0 4px 0; font-size: 0.92rem;">
@@ -686,7 +714,7 @@ async function buscarClientePorTelefono() {
     }
 
     if (clientes.length === 1) {
-      cargarExpedienteCompleto(clientes[0].id);
+      cargarExpedienteCompleto(clientes[0].id, true);
       contenedor.innerHTML = '';
       return;
     }
@@ -696,7 +724,7 @@ async function buscarClientePorTelefono() {
       div.className = 'result-item';
       div.innerHTML = `<strong>${escapeHtml(c.nombre)}</strong> — 📞 ${escapeHtml(c.telefono)} ${c.email ? `(${escapeHtml(c.email)})` : ''}`;
       div.onclick = () => {
-        cargarExpedienteCompleto(c.id);
+        cargarExpedienteCompleto(c.id, true);
         contenedor.innerHTML = '';
       };
       contenedor.appendChild(div);
@@ -704,7 +732,8 @@ async function buscarClientePorTelefono() {
   } catch (error) { console.error('Error al buscar cliente:', error); }
 }
 
-async function cargarExpedienteCompleto(clienteId) {
+// --- EXPEDIENTE DIGITAL (CON VEHÍCULOS EN FILAS SELECCIONABLES) ---
+async function cargarExpedienteCompleto(clienteId, navegarAlExpediente = true) {
   if (!clienteId) return;
   clienteActualId = clienteId;
   try {
@@ -727,40 +756,78 @@ async function cargarExpedienteCompleto(clienteId) {
     contVehiculos.innerHTML = '';
 
     if (!data.vehiculos || data.vehiculos.length === 0) {
-      contVehiculos.innerHTML = '<p style="color: var(--text-muted); margin-top: 10px;">Sin vehículos registrados. Haz clic en "➕ Registrar Vehículo" para agregar el primero.</p>';
+      contVehiculos.innerHTML = '<p style="color: var(--text-muted); margin-top: 6px;">Sin vehículos registrados. Haz clic en "➕ Registrar Vehículo" para agregar el primero.</p>';
     } else {
       data.vehiculos.forEach(v => {
-        const card = document.createElement('div');
-        card.className = 'vehicle-card';
-        card.innerHTML = `
-          <div class="vehicle-header">
-            <h4>🚘 ${escapeHtml(v.marca)} ${escapeHtml(v.modelo)} (${Number(v.anio)}) - Placas: ${escapeHtml(v.placas)}</h4>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="editarVehiculoPorId(${Number(v.id)})">✏️ Editar Auto</button>
-              <button type="button" class="btn btn-sm" onclick="abrirModalServicio(${Number(v.id)})">➕ Nueva Orden</button>
+        const serviciosOrdenados = ordenarPorFechaReciente(v.servicios || []);
+        const totalOrdenes = serviciosOrdenados.length;
+        const ultimaFecha = totalOrdenes > 0 ? serviciosOrdenados[0].fecha : 'Sin servicios';
+
+        const fila = document.createElement('div');
+        fila.className = 'vehicle-row';
+        fila.onclick = () => abrirHistorialVehiculo(Number(v.id));
+        fila.innerHTML = `
+          <div class="vehicle-row-main">
+            <div class="vehicle-row-title">
+              🚘 ${escapeHtml(v.marca)} ${escapeHtml(v.modelo)} (${Number(v.anio)})
+              <span class="plate-pill" style="margin-left: 8px;">${escapeHtml(v.placas)}</span>
+            </div>
+            <div class="vehicle-row-meta">
+              <span>🛣️ Kilometraje: <strong>${v.kilometraje ? Number(v.kilometraje).toLocaleString() : 0} km</strong></span>
+              <span>📅 Última orden: <strong>${escapeHtml(ultimaFecha)}</strong></span>
             </div>
           </div>
-          <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 4px;">Kilometraje: ${v.kilometraje ? Number(v.kilometraje).toLocaleString() : 0} km</p>
-          <div class="services-list">
-            <h5>Historial de Servicios:</h5>
-            ${renderizarServicios(v.servicios)}
+          <div class="vehicle-row-actions">
+            <span class="orders-count-pill">${totalOrdenes} ${totalOrdenes === 1 ? 'orden' : 'órdenes'}</span>
+            <button type="button" class="btn btn-sm" onclick="event.stopPropagation(); abrirHistorialVehiculo(${Number(v.id)})">📂 Ver Historial ➔</button>
           </div>
         `;
-        contVehiculos.appendChild(card);
+        contVehiculos.appendChild(fila);
       });
     }
 
-    // Cambiar a la pantalla dedicada del expediente
-    navegarA('vista-expediente');
+    if (navegarAlExpediente) {
+      navegarA('vista-expediente');
+    }
   } catch (err) { console.error(err); }
 }
 
+// --- PANTALLA DEDICADA DE HISTORIAL DEL VEHÍCULO SELECCIONADO ---
+function abrirHistorialVehiculo(vehiculoId) {
+  if (!clienteDataGlobal || !Array.isArray(clienteDataGlobal.vehiculos)) return;
+  const vehiculo = clienteDataGlobal.vehiculos.find(v => Number(v.id) === Number(vehiculoId));
+  if (!vehiculo) return;
+
+  vehiculoSeleccionadoId = Number(vehiculo.id);
+
+  // Llenar encabezado del vehículo
+  document.getElementById('veh-hist-titulo').innerText = `🚘 ${vehiculo.marca} ${vehiculo.modelo} (${Number(vehiculo.anio)})`;
+  document.getElementById('veh-hist-detalles').innerHTML = `
+    <strong>Placas:</strong> <span class="plate-pill">${escapeHtml(vehiculo.placas)}</span> &nbsp;|&nbsp;
+    <strong>Kilometraje:</strong> ${vehiculo.kilometraje ? Number(vehiculo.kilometraje).toLocaleString() : 0} km &nbsp;|&nbsp;
+    <strong>Propietario:</strong> ${escapeHtml(clienteDataGlobal.nombre)} (📞 ${escapeHtml(clienteDataGlobal.telefono)})
+  `;
+
+  // Configurar botones superiores de acción del vehículo
+  const btnEditarAuto = document.getElementById('btn-hist-editar-auto');
+  const btnNuevaOrden = document.getElementById('btn-hist-nueva-orden');
+  if (btnEditarAuto) btnEditarAuto.onclick = () => editarVehiculoPorId(vehiculoSeleccionadoId);
+  if (btnNuevaOrden) btnNuevaOrden.onclick = () => abrirModalServicio(vehiculoSeleccionadoId);
+
+  // Ordenar siempre por fecha más reciente arriba
+  const serviciosOrdenados = ordenarPorFechaReciente(vehiculo.servicios || []);
+  document.getElementById('veh-hist-servicios').innerHTML = renderizarServicios(serviciosOrdenados);
+
+  navegarA('vista-vehiculo-historial');
+}
+
 function renderizarServicios(servicios) {
-  if (!servicios || servicios.length === 0) {
-    return '<p style="color: var(--text-muted); font-size: 0.85rem;">No hay órdenes de trabajo registradas.</p>';
+  const listaOrdenada = ordenarPorFechaReciente(servicios);
+  if (!listaOrdenada || listaOrdenada.length === 0) {
+    return '<p style="color: var(--text-muted); font-size: 0.9rem;">No hay órdenes de trabajo registradas para este vehículo. Usa el botón "➕ Nueva Orden" para crear la primera.</p>';
   }
 
-  return servicios.map(s => {
+  return listaOrdenada.map(s => {
     const total = (Number(s.costo_piezas) + Number(s.costo_mano_obra)).toFixed(2);
     const estadoClass = escapeHtml(s.estado).replace(/\s+/g, '-');
     const srvId = Number(s.id);
@@ -794,6 +861,7 @@ function renderizarServicios(servicios) {
   }).join('');
 }
 
+// --- CONTROL DE PATIO Y ÓRDENES POR ESTADO (SIEMPRE LA MÁS RECIENTE ARRIBA) ---
 async function filtrarPorEstado(estado) {
   const contenedor = document.getElementById('contenedor-estado-servicios');
   contenedor.innerHTML = '';
@@ -805,9 +873,10 @@ async function filtrarPorEstado(estado) {
 
   try {
     const res = await fetchSeguro(`/api/servicios/estado/${encodeURIComponent(estado)}`);
-    const lista = await leerJsonSeguro(res);
+    const data = await leerJsonSeguro(res);
+    const lista = ordenarPorFechaReciente(Array.isArray(data) ? data : []);
 
-    if (!Array.isArray(lista) || lista.length === 0) {
+    if (lista.length === 0) {
       contenedor.innerHTML = `<p style="color: var(--text-muted); font-size: 0.9rem;">No hay órdenes registradas con el estado "${escapeHtml(estado)}".</p>`;
       return;
     }
@@ -836,11 +905,19 @@ async function filtrarPorEstado(estado) {
             📝 <strong>Registrado por:</strong> ${textoCreador}${textoEditor}
           </p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" style="margin-top: 10px;" onclick="cargarExpedienteCompleto(${Number(item.cliente_id)})">📂 Ver expediente completo de ${escapeHtml(item.cliente_nombre)}</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="cargarExpedienteCompleto(${Number(item.cliente_id)}, true)">📂 Ver expediente de ${escapeHtml(item.cliente_nombre)}</button>
+          <button type="button" class="btn btn-sm" onclick="irDirectoAHistorialVehiculo(${Number(item.cliente_id)}, ${Number(item.vehiculo_id)})">🚘 Ver historial de este auto</button>
+        </div>
       `;
       contenedor.appendChild(card);
     });
   } catch (error) { console.error(error); }
+}
+
+async function irDirectoAHistorialVehiculo(clienteId, vehiculoId) {
+  await cargarExpedienteCompleto(clienteId, false);
+  abrirHistorialVehiculo(vehiculoId);
 }
 
 function imprimirNota(servicio) {

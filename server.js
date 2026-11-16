@@ -3,7 +3,7 @@ const path = require('path');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 
-// Carga segura de middlewares de seguridad (evita caídas si falta instalar alguno)
+// Carga segura de middlewares de seguridad
 let helmet = null;
 let rateLimit = null;
 try { helmet = require('helmet'); } catch (e) { console.warn('Aviso: helmet no instalado, continuando sin él.'); }
@@ -20,11 +20,10 @@ if (helmet) {
   app.use(helmet({ contentSecurityPolicy: false }));
 }
 
-// Limitar el tamaño máximo de los datos JSON recibidos
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Limitador de intentos para el Login (Protección contra fuerza bruta)
+// Limitador de intentos para el Login
 const loginLimiter = rateLimit
   ? rateLimit({
       windowMs: 15 * 60 * 1000,
@@ -47,7 +46,6 @@ if (usePostgres) {
     ssl: { rejectUnauthorized: false }
   });
 
-  // Ejecutar cada tabla y columna de forma individual y segura
   (async () => {
     const comandosInit = [
       `CREATE TABLE IF NOT EXISTS clientes (id SERIAL PRIMARY KEY, nombre VARCHAR(255) NOT NULL, telefono VARCHAR(50) NOT NULL UNIQUE, email VARCHAR(255), notas TEXT, fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
@@ -116,7 +114,6 @@ if (usePostgres) {
   };
 }
 
-// Función para crear el administrador maestro si no hay usuarios
 async function crearAdminPorDefecto() {
   try {
     const users = await queryDB('SELECT id FROM usuarios LIMIT 1');
@@ -453,55 +450,3 @@ app.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
        JOIN vehiculos v ON s.vehiculo_id = v.id
        JOIN clientes c ON v.cliente_id = c.id
        WHERE s.proximo_servicio_fecha IS NOT NULL
-         AND s.proximo_servicio_fecha != ''
-         AND s.proximo_servicio_fecha <= $1
-       ORDER BY s.aviso_enviado ASC, s.proximo_servicio_fecha ASC`,
-      [fechaLimite]
-    );
-    res.json(rows);
-  } catch (err) {
-    console.error('Error obteniendo alertas:', err.message);
-    res.status(500).json({ error: 'Error al consultar las alertas de mantenimiento.' });
-  }
-});
-
-app.put('/api/servicios/:id/aviso-enviado', verificarToken, async (req, res) => {
-  const srvId = parseInt(req.params.id, 10);
-  const enviado = req.body.enviado ? 1 : 0;
-  if (isNaN(srvId)) return res.status(400).json({ error: 'ID de servicio inválido.' });
-
-  try {
-    await queryDB('UPDATE servicios SET aviso_enviado = $1 WHERE id = $2', [enviado, srvId]);
-    res.json({ message: 'Estado de recordatorio actualizado.' });
-  } catch (err) {
-    console.error('Error marcando aviso:', err.message);
-    res.status(500).json({ error: 'Error al actualizar el estado del aviso.' });
-  }
-});
-
-app.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => {
-  const estadosValidos = ['Pendiente', 'En Proceso', 'Completado', 'Entregado'];
-  if (!estadosValidos.includes(req.params.estado)) {
-    return res.status(400).json({ error: 'Estado de servicio no válido.' });
-  }
-
-  try {
-    const rows = await queryDB(
-      `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra, s.estado, s.refacciones, s.creado_por, s.editado_por,
-              v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas, v.kilometraje,
-              c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
-       FROM servicios s
-       JOIN vehiculos v ON s.vehiculo_id = v.id
-       JOIN clientes c ON v.cliente_id = c.id
-       WHERE s.estado = $1
-       ORDER BY s.id DESC`,
-      [req.params.estado]
-    );
-    res.json(rows);
-  } catch (err) {
-    console.error('Error filtrando por estado:', err.message);
-    res.status(500).json({ error: 'Error al consultar órdenes por estado.' });
-  }
-});
-
-app.listen(PORT, () => console.log(`Servidor seguro activo en puerto ${PORT}`));

@@ -1,4 +1,4 @@
-/* style.css - Interfaz Oscura Minimalista con Menú Mosaico (v7) */
+/* style.css - Interfaz Oscura Minimalista con Menú Mosaico y Filas de Vehículos (v8) */
 :root {
   --bg-main: #0b0f17;
   --bg-card: rgba(20, 27, 41, 0.85);
@@ -187,7 +187,6 @@ header h1 {
   border-radius: 999px;
 }
 
-/* Detalles de acento por mosaico */
 .tile-blue:hover { border-color: #3b82f6; }
 .tile-green:hover { border-color: #10b981; }
 .tile-amber:hover { border-color: #f59e0b; }
@@ -332,7 +331,7 @@ input:focus, select:focus, textarea:focus {
   font-size: 0.85rem;
 }
 
-/* --- LISTADOS, EXPEDIENTE Y ALERTAS --- */
+/* --- LISTADOS Y EXPEDIENTE --- */
 .results-list {
   display: flex;
   flex-direction: column;
@@ -378,6 +377,90 @@ hr {
   margin: 18px 0;
 }
 
+/* --- FILAS SELECCIONABLES DE VEHÍCULOS --- */
+.vehicle-rows-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vehicle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: rgba(15, 21, 34, 0.92);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  padding: 14px 16px;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.vehicle-row:hover {
+  transform: translateX(4px);
+  border-color: var(--accent);
+  background: rgba(255, 69, 0, 0.09);
+}
+
+.vehicle-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vehicle-row-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.vehicle-row-meta {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.vehicle-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.plate-pill {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border);
+  color: #f8fafc;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-family: monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.orders-count-pill {
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  color: #93c5fd;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* --- BANNER DE VEHÍCULO EN PANTALLA DE HISTORIAL --- */
+.vehicle-banner {
+  background: rgba(15, 21, 34, 0.95);
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--accent);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+
 .vehicle-card {
   background: rgba(15, 21, 34, 0.9);
   border: 1px solid var(--border);
@@ -394,27 +477,17 @@ hr {
   gap: 10px;
 }
 
-.services-list {
-  margin-top: 12px;
-}
-
-.services-list h5 {
-  color: var(--text-muted);
-  margin-bottom: 8px;
-  font-size: 0.9rem;
-}
-
 .service-card {
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 12px 14px;
-  margin-bottom: 10px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
 }
 
 .service-card p {
-  margin: 5px 0;
-  font-size: 0.9rem;
+  margin: 6px 0;
+  font-size: 0.92rem;
 }
 
 /* Badges de Estado */
@@ -515,5 +588,13 @@ footer {
   }
   header h1 {
     font-size: 1.45rem;
+  }
+  .vehicle-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .vehicle-row-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 }

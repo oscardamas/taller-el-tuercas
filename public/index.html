@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -57,21 +57,18 @@
       </div>
 
       <div class="mosaic-grid">
-        <!-- Mosaico 1: Buscar Cliente -->
         <button type="button" class="mosaic-tile tile-blue" onclick="navegarA('vista-buscar')">
           <div class="tile-icon">🔍</div>
           <div class="tile-title">Buscar Cliente</div>
           <div class="tile-desc">Localiza clientes por teléfono y abre su expediente digital, autos e historial.</div>
         </button>
 
-        <!-- Mosaico 2: Registrar Cliente -->
         <button type="button" class="mosaic-tile tile-green" onclick="navegarA('vista-registrar')">
           <div class="tile-icon">➕</div>
           <div class="tile-title">Registrar Cliente</div>
           <div class="tile-desc">Da de alta un cliente nuevo en el sistema para asignarle vehículos y órdenes.</div>
         </button>
 
-        <!-- Mosaico 3: Radar de Mantenimiento y Avisos -->
         <button type="button" class="mosaic-tile tile-amber" onclick="navegarA('vista-radar')">
           <span id="tile-contador-alertas" class="tile-badge">0</span>
           <div class="tile-icon">🔔</div>
@@ -79,14 +76,12 @@
           <div class="tile-desc">Revisa servicios próximos o vencidos y envía recordatorios por WhatsApp.</div>
         </button>
 
-        <!-- Mosaico 4: Consultar Vehículos por Estado -->
         <button type="button" class="mosaic-tile tile-orange" onclick="navegarA('vista-estados')">
           <div class="tile-icon">📊</div>
           <div class="tile-title">Consultar Vehículos por Estado</div>
           <div class="tile-desc">Filtra órdenes activas: Pendientes, En Proceso, Completados o Entregados.</div>
         </button>
 
-        <!-- Mosaico 5 (Solo Administrador): Gestión de Usuarios -->
         <button type="button" id="tile-admin-usuarios" class="mosaic-tile tile-purple hidden" onclick="abrirModalUsuarios()">
           <div class="tile-icon">👥</div>
           <div class="tile-title">Administrar Usuarios</div>
@@ -173,7 +168,7 @@
     </section>
 
     <!-- =========================================================
-         PANTALLA 4: CONSULTAR VEHÍCULOS POR ESTADO
+         PANTALLA 4: CONSULTAR VEHÍCULOS POR ESTADO (CONTROL DE PATIO)
          ========================================================= -->
     <section id="vista-estados" class="app-view hidden">
       <div class="view-header-bar">
@@ -183,6 +178,7 @@
 
       <div class="card">
         <h2>📊 Consultar Vehículos por Estado de Servicio</h2>
+        <p style="color: var(--text-muted); font-size: 0.88rem; margin-top: -6px; margin-bottom: 12px;">Mostrando siempre las órdenes con fecha más reciente arriba.</p>
         <div class="search-group">
           <select id="select-filtro-estado" onchange="filtrarPorEstado(this.value)">
             <option value="">-- Selecciona un estado --</option>
@@ -197,7 +193,7 @@
     </section>
 
     <!-- =========================================================
-         PANTALLA 5: EXPEDIENTE DIGITAL DEL CLIENTE
+         PANTALLA 5: EXPEDIENTE DIGITAL DEL CLIENTE (VEHÍCULOS EN FILAS)
          ========================================================= -->
     <section id="vista-expediente" class="app-view hidden">
       <div class="view-header-bar">
@@ -205,12 +201,12 @@
           <button type="button" class="btn btn-secondary btn-sm" onclick="volverVistaAnterior()">⬅ Volver Atrás</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">🏠 Menú Principal</button>
         </div>
-        <span class="view-breadcrumb">Expediente Digital</span>
+        <span class="view-breadcrumb">Expediente Digital del Cliente</span>
       </div>
 
       <div id="expediente-cliente" class="card">
         <div class="header-expediente">
-          <h2 id="exp-nombre">Cliente</h2>
+          <h2 id="exp-nombre" style="margin-bottom: 0;">Cliente</h2>
           <button type="button" id="btn-editar-cliente" class="btn btn-secondary btn-sm">✏️ Editar Cliente</button>
         </div>
         
@@ -218,11 +214,50 @@
 
         <hr>
 
-        <div class="header-expediente">
-          <h3>🚗 Flota de Vehículos</h3>
+        <div class="header-expediente" style="margin-bottom: 12px;">
+          <div>
+            <h3 style="margin: 0;">🚗 Vehículos Registrados</h3>
+            <p style="margin: 2px 0 0 0; font-size: 0.84rem; color: var(--text-muted);">Selecciona una fila para abrir el historial completo de órdenes de ese vehículo.</p>
+          </div>
           <button type="button" id="btn-nuevo-vehiculo" class="btn btn-sm">➕ Registrar Vehículo</button>
         </div>
-        <div id="exp-vehiculos"></div>
+
+        <div id="exp-vehiculos" class="vehicle-rows-list"></div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         PANTALLA 6: HISTORIAL DE ÓRDENES DEL VEHÍCULO SELECCIONADO
+         ========================================================= -->
+    <section id="vista-vehiculo-historial" class="app-view hidden">
+      <div class="view-header-bar">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-expediente')">⬅ Volver al Expediente</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">🏠 Menú Principal</button>
+        </div>
+        <span class="view-breadcrumb">Historial de Órdenes del Vehículo</span>
+      </div>
+
+      <div class="card">
+        <div class="vehicle-banner">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
+            <div>
+              <h2 id="veh-hist-titulo" style="margin: 0; color: var(--accent);">🚘 Vehículo</h2>
+              <div id="veh-hist-detalles" style="margin-top: 6px; font-size: 0.9rem; color: var(--text-muted);"></div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="btn-hist-editar-auto" class="btn btn-secondary btn-sm">✏️ Editar Auto</button>
+              <button type="button" id="btn-hist-nueva-orden" class="btn btn-sm">➕ Nueva Orden</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 18px 0 12px 0;">
+          <h3 style="margin: 0; font-size: 1.05rem;">📋 Historial de Órdenes de Servicio</h3>
+          <span style="font-size: 0.82rem; color: var(--text-muted);">Ordenado: más reciente arriba ⬇</span>
+        </div>
+
+        <div id="veh-hist-servicios"></div>
       </div>
     </section>
     
@@ -379,6 +414,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
