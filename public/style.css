@@ -1,4 +1,4 @@
-/* style.css - Interfaz Oscura Minimalista con Menú Mosaico y Filas de Vehículos (v8) */
+/* style.css - Interfaz Oscura Minimalista con Reportes, Cotizaciones y Evidencias (v9) */
 :root {
   --bg-main: #0b0f17;
   --bg-card: rgba(20, 27, 41, 0.85);
@@ -60,7 +60,7 @@ body {
 
 /* --- CONTENEDOR Y BARRA SUPERIOR --- */
 .container {
-  max-width: 1120px;
+  max-width: 1140px;
   margin: 0 auto;
   padding: 18px 20px 40px 20px;
 }
@@ -191,6 +191,7 @@ header h1 {
 .tile-green:hover { border-color: #10b981; }
 .tile-amber:hover { border-color: #f59e0b; }
 .tile-orange:hover { border-color: #ff4500; }
+.tile-cyan:hover { border-color: #06b6d4; }
 .tile-purple:hover { border-color: #a855f7; }
 
 /* --- BARRA DE NAVEGACIÓN DE SUB-PANTALLAS --- */
@@ -209,6 +210,13 @@ header h1 {
   font-size: 0.85rem;
   color: var(--text-muted);
   font-weight: 600;
+}
+
+.infra-status-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 /* --- TARJETAS Y FORMULARIOS --- */
@@ -308,14 +316,23 @@ input:focus, select:focus, textarea:focus {
   background: #15803d;
 }
 
+.btn-approve {
+  background: #059669;
+}
+
+.btn-approve:hover {
+  background: #047857;
+}
+
 .btn-chip {
   background: rgba(245, 158, 11, 0.15);
   border: 1px solid rgba(245, 158, 11, 0.4);
   color: #fbbf24;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 6px;
   font-size: 0.78rem;
   cursor: pointer;
+  transition: background 0.2s ease;
 }
 
 .btn-chip:hover {
@@ -350,6 +367,28 @@ input:focus, select:focus, textarea:focus {
 .result-item:hover {
   border-color: var(--accent);
   background: rgba(255, 69, 0, 0.08);
+}
+
+.result-veh-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.veh-chip-btn {
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  color: #bfdbfe;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.veh-chip-btn:hover {
+  background: rgba(59, 130, 246, 0.28);
 }
 
 .header-expediente {
@@ -490,7 +529,7 @@ hr {
   font-size: 0.92rem;
 }
 
-/* Badges de Estado */
+/* --- BADGES DE ESTADO --- */
 .badge {
   display: inline-block;
   padding: 3px 9px;
@@ -499,12 +538,243 @@ hr {
   font-weight: 700;
 }
 
+.badge-Cotizacion { background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.45); }
 .badge-Pendiente { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
 .badge-En-Proceso { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); }
 .badge-Completado { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
 .badge-Entregado { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.4); }
 
-/* Tarjetas de Alertas de Mantenimiento */
+/* --- EVIDENCIA FOTOGRÁFICA --- */
+.evidence-box {
+  background: rgba(14, 165, 233, 0.07);
+  border: 1px dashed rgba(56, 189, 248, 0.4);
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: 14px;
+}
+
+.evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.evidence-thumb {
+  position: relative;
+  background: rgba(15, 21, 34, 0.95);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.evidence-thumb img {
+  width: 100%;
+  height: 86px;
+  object-fit: cover;
+  cursor: zoom-in;
+  display: block;
+}
+
+.evidence-thumb-meta {
+  padding: 5px 6px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.evidence-thumb-meta strong {
+  color: #38bdf8;
+  display: block;
+}
+
+.evidence-del-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: rgba(239, 68, 68, 0.9);
+  color: #fff;
+  border: none;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  font-size: 0.72rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.service-evidencias-strip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.service-evidencia-mini {
+  width: 74px;
+  height: 58px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  cursor: zoom-in;
+  position: relative;
+}
+
+.service-evidencia-mini img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.service-evidencia-tag {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(0, 0, 0, 0.72);
+  color: #e2e8f0;
+  font-size: 0.6rem;
+  text-align: center;
+  padding: 1px 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- LIGHTBOX --- */
+.lightbox-content {
+  position: relative;
+  max-width: 92vw;
+  max-height: 90vh;
+  background: #0f172a;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  text-align: center;
+}
+
+.lightbox-content img {
+  max-width: 85vw;
+  max-height: 75vh;
+  border-radius: 8px;
+  display: block;
+  margin: 0 auto;
+}
+
+.lightbox-content p {
+  margin-top: 10px;
+  color: var(--text-main);
+  font-size: 0.9rem;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  background: #ef4444;
+  color: #fff;
+  border: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+/* --- REPORTES FINANCIEROS --- */
+.report-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.kpi-card {
+  background: rgba(15, 21, 34, 0.95);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.kpi-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.kpi-value {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: #ffffff;
+  margin-top: 4px;
+}
+
+.kpi-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.report-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 16px;
+}
+
+.report-panel {
+  background: rgba(15, 21, 34, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.report-panel h3 {
+  font-size: 0.98rem;
+  color: #e2e8f0;
+  margin-bottom: 10px;
+}
+
+.table-responsive {
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.data-table th,
+.data-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.data-table th {
+  color: var(--text-muted);
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.data-table tr:hover td {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+/* --- ALERTAS Y RECORDATORIOS --- */
 .alert-card {
   background: rgba(15, 21, 34, 0.95);
   border: 1px solid var(--border);
