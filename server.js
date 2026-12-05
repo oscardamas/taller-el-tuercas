@@ -32,7 +32,7 @@ if (cloudinaryConfigurado) {
     api_key: process.env.CLOUDINARY_API_KEY,
     api_secret: process.env.CLOUDINARY_API_SECRET
   });
-  console.log('Cloudinary: Conectado correctamente para almacenamiento de evidencias.');
+  console.log('Cloudinary: Conectado correctamente para almacenamiento de evidencias y logos.');
 } else {
   console.log('Cloudinary: Sin credenciales configuradas (usando respaldo comprimido temporal).');
 }
@@ -54,6 +54,18 @@ const uploadMiddleware = multer
   : null;
 
 const ESTADOS_VALIDOS = ['Cotización', 'Pendiente', 'En Proceso', 'Completado', 'Entregado'];
+const TEMAS_VALIDOS = ['default', 'dark', 'light'];
+
+const CONFIG_DEFAULT = {
+  id: 1,
+  nombre_taller: 'Tu Taller Mecánico',
+  subtitulo: 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM',
+  telefono: '',
+  direccion: '',
+  logo_url: '',
+  logo_public_id: '',
+  tema_default: 'default'
+};
 
 // Confiar en el proxy inverso de Render para identificar correctamente las IPs
 app.set('trust proxy', 1);
@@ -62,7 +74,7 @@ if (helmet) {
   app.use(helmet({ contentSecurityPolicy: false }));
 }
 
-// Límite ampliado de forma segura para soportar órdenes detalladas y respaldo temporal de miniaturas
+// Límite ampliado de forma segura para soportar órdenes detalladas, logos y respaldo temporal
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -93,7 +105,7 @@ if (usePostgres) {
     const comandosInit = [
       `CREATE TABLE IF NOT EXISTS clientes (id SERIAL PRIMARY KEY, nombre VARCHAR(255) NOT NULL, telefono VARCHAR(50) NOT NULL UNIQUE, email VARCHAR(255), notas TEXT, fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `CREATE TABLE IF NOT EXISTS vehiculos (id SERIAL PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, marca VARCHAR(100) NOT NULL, modelo VARCHAR(100) NOT NULL, anio INTEGER NOT NULL, placas VARCHAR(50) NOT NULL UNIQUE, kilometraje INTEGER DEFAULT 0)`,
-      `CREATE TABLE IF NOT EXISTS servicios (id SERIAL PRIMARY KEY, vehiculo_id INTEGER NOT NULL REFERENCES vehiculos(id) ON DELETE CASCADE, fecha VARCHAR(50) NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas NUMERIC(10,2) DEFAULT 0, costo_mano_obra NUMERIC(10,2) DEFAULT 0, estado VARCHAR(50) DEFAULT 'Pendiente', refacciones TEXT, creado_por VARCHAR(100), editado_por VARCHAR(100), proximo_servicio_fecha VARCHAR(50), proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]')`,
+      `CREATE TABLE IF NOT EXISTS servicios (id SERIAL PRIMARY KEY, vehiculo_id INTEGER NOT NULL REFERENCES vehiculos(id) ON DELETE CASCADE, fecha VARCHAR(50) NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas NUMERIC(10,2) DEFAULT 0, costo_mano_obra NUMERIC(10,2) DEFAULT 0, estado VARCHAR(50) DEFAULT 'Pendiente', refacciones TEXT, creado_por VARCHAR(100), editado_por VARCHAR(100), proximo_servicio_fecha VARCHAR(50), proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado VARCHAR(120) DEFAULT '')`,
       // Migraciones seguras para bases de datos ya existentes
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS refacciones TEXT`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS creado_por VARCHAR(100)`,
@@ -104,7 +116,14 @@ if (usePostgres) {
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS aviso_enviado INTEGER DEFAULT 0`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS kilometraje_ingreso INTEGER DEFAULT 0`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS evidencias TEXT DEFAULT '[]'`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS mecanico_asignado VARCHAR(120) DEFAULT ''`,
       `CREATE TABLE IF NOT EXISTS usuarios (id SERIAL PRIMARY KEY, username VARCHAR(50) NOT NULL UNIQUE, password VARCHAR(255) NOT NULL, rol VARCHAR(20) DEFAULT 'empleado')`,
+      `CREATE TABLE IF NOT EXISTS configuracion (id INTEGER PRIMARY KEY, nombre_taller VARCHAR(150) DEFAULT 'Tu Taller Mecánico', subtitulo VARCHAR(200) DEFAULT 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ', telefono VARCHAR(60) DEFAULT '', direccion VARCHAR(255) DEFAULT '', logo_url TEXT DEFAULT '', logo_public_id VARCHAR(255) DEFAULT '', tema_default VARCHAR(30) DEFAULT 'default')`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS telefono VARCHAR(60) DEFAULT ''`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS direccion VARCHAR(255) DEFAULT ''`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS logo_url TEXT DEFAULT ''`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS logo_public_id VARCHAR(255) DEFAULT ''`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS tema_default VARCHAR(30) DEFAULT 'default'`,
       // Índices de rendimiento para alto volumen de datos y reportes
       `CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(nombre)`,
       `CREATE INDEX IF NOT EXISTS idx_vehiculos_cliente ON vehiculos(cliente_id)`,
@@ -112,7 +131,8 @@ if (usePostgres) {
       `CREATE INDEX IF NOT EXISTS idx_servicios_vehiculo ON servicios(vehiculo_id)`,
       `CREATE INDEX IF NOT EXISTS idx_servicios_estado ON servicios(estado)`,
       `CREATE INDEX IF NOT EXISTS idx_servicios_fecha ON servicios(fecha)`,
-      `CREATE INDEX IF NOT EXISTS idx_servicios_proximo ON servicios(proximo_servicio_fecha)`
+      `CREATE INDEX IF NOT EXISTS idx_servicios_proximo ON servicios(proximo_servicio_fecha)`,
+      `CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`
     ];
 
     for (const sql of comandosInit) {
@@ -122,8 +142,9 @@ if (usePostgres) {
         console.error('Aviso migración PostgreSQL:', err.message);
       }
     }
-    console.log('PostgreSQL: Tablas, auditoría, evidencias, alertas e índices verificados.');
+    console.log('PostgreSQL: Tablas, personalización, mecánicos, evidencias e índices verificados.');
     await crearAdminPorDefecto();
+    await inicializarConfiguracion();
   })();
 
   queryDB = async (text, params = []) => {
@@ -141,7 +162,7 @@ if (usePostgres) {
   db.serialize(() => {
     db.run(`CREATE TABLE IF NOT EXISTS clientes (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, telefono TEXT NOT NULL UNIQUE, email TEXT, notas TEXT, fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP)`);
     db.run(`CREATE TABLE IF NOT EXISTS vehiculos (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL, marca TEXT NOT NULL, modelo TEXT NOT NULL, anio INTEGER NOT NULL, placas TEXT NOT NULL UNIQUE, kilometraje INTEGER DEFAULT 0)`);
-    db.run(`CREATE TABLE IF NOT EXISTS servicios (id INTEGER PRIMARY KEY AUTOINCREMENT, vehiculo_id INTEGER NOT NULL, fecha TEXT NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas REAL DEFAULT 0, costo_mano_obra REAL DEFAULT 0, estado TEXT DEFAULT 'Pendiente', refacciones TEXT, creado_por TEXT, editado_por TEXT, proximo_servicio_fecha TEXT, proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]')`);
+    db.run(`CREATE TABLE IF NOT EXISTS servicios (id INTEGER PRIMARY KEY AUTOINCREMENT, vehiculo_id INTEGER NOT NULL, fecha TEXT NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas REAL DEFAULT 0, costo_mano_obra REAL DEFAULT 0, estado TEXT DEFAULT 'Pendiente', refacciones TEXT, creado_por TEXT, editado_por TEXT, proximo_servicio_fecha TEXT, proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado TEXT DEFAULT '')`);
     db.run(`ALTER TABLE servicios ADD COLUMN refacciones TEXT`, () => {});
     db.run(`ALTER TABLE servicios ADD COLUMN creado_por TEXT`, () => {});
     db.run(`ALTER TABLE servicios ADD COLUMN editado_por TEXT`, () => {});
@@ -151,6 +172,13 @@ if (usePostgres) {
     db.run(`ALTER TABLE servicios ADD COLUMN aviso_enviado INTEGER DEFAULT 0`, () => {});
     db.run(`ALTER TABLE servicios ADD COLUMN kilometraje_ingreso INTEGER DEFAULT 0`, () => {});
     db.run(`ALTER TABLE servicios ADD COLUMN evidencias TEXT DEFAULT '[]'`, () => {});
+    db.run(`ALTER TABLE servicios ADD COLUMN mecanico_asignado TEXT DEFAULT ''`, () => {});
+    db.run(`CREATE TABLE IF NOT EXISTS configuracion (id INTEGER PRIMARY KEY, nombre_taller TEXT DEFAULT 'Tu Taller Mecánico', subtitulo TEXT DEFAULT 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ', telefono TEXT DEFAULT '', direccion TEXT DEFAULT '', logo_url TEXT DEFAULT '', logo_public_id TEXT DEFAULT '', tema_default TEXT DEFAULT 'default')`);
+    db.run(`ALTER TABLE configuracion ADD COLUMN telefono TEXT DEFAULT ''`, () => {});
+    db.run(`ALTER TABLE configuracion ADD COLUMN direccion TEXT DEFAULT ''`, () => {});
+    db.run(`ALTER TABLE configuracion ADD COLUMN logo_url TEXT DEFAULT ''`, () => {});
+    db.run(`ALTER TABLE configuracion ADD COLUMN logo_public_id TEXT DEFAULT ''`, () => {});
+    db.run(`ALTER TABLE configuracion ADD COLUMN tema_default TEXT DEFAULT 'default'`, () => {});
     db.run(`CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(nombre)`);
     db.run(`CREATE INDEX IF NOT EXISTS idx_vehiculos_cliente ON vehiculos(cliente_id)`);
     db.run(`CREATE INDEX IF NOT EXISTS idx_vehiculos_placas ON vehiculos(placas)`);
@@ -158,8 +186,10 @@ if (usePostgres) {
     db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_estado ON servicios(estado)`);
     db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_fecha ON servicios(fecha)`);
     db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_proximo ON servicios(proximo_servicio_fecha)`);
+    db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`);
     db.run(`CREATE TABLE IF NOT EXISTS usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, rol TEXT DEFAULT 'empleado')`, () => {
       crearAdminPorDefecto();
+      inicializarConfiguracion();
     });
   });
 
@@ -187,6 +217,31 @@ async function crearAdminPorDefecto() {
     }
   } catch (error) {
     console.error('Error comprobando admin:', error.message);
+  }
+}
+
+async function inicializarConfiguracion() {
+  try {
+    const rows = await queryDB('SELECT id FROM configuracion WHERE id = $1', [1]);
+    if (rows.length === 0) {
+      await queryDB(
+        `INSERT INTO configuracion (id, nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          1,
+          CONFIG_DEFAULT.nombre_taller,
+          CONFIG_DEFAULT.subtitulo,
+          CONFIG_DEFAULT.telefono,
+          CONFIG_DEFAULT.direccion,
+          CONFIG_DEFAULT.logo_url,
+          CONFIG_DEFAULT.logo_public_id,
+          CONFIG_DEFAULT.tema_default
+        ]
+      );
+      console.log('Configuración inicial del taller creada.');
+    }
+  } catch (error) {
+    console.error('Error inicializando configuración del taller:', error.message);
   }
 }
 
@@ -234,12 +289,152 @@ const verificarAdmin = (req, res, next) => {
   next();
 };
 
+// --- CONFIGURACIÓN PÚBLICA DEL TALLER (LOGIN, HEADER, PDF Y TEMA) ---
+app.get('/api/config/publica', async (req, res) => {
+  try {
+    const rows = await queryDB('SELECT * FROM configuracion WHERE id = $1', [1]);
+    if (rows.length === 0) {
+      return res.json(CONFIG_DEFAULT);
+    }
+    const cfg = rows[0];
+    res.json({
+      nombre_taller: cfg.nombre_taller || CONFIG_DEFAULT.nombre_taller,
+      subtitulo: cfg.subtitulo || CONFIG_DEFAULT.subtitulo,
+      telefono: cfg.telefono || '',
+      direccion: cfg.direccion || '',
+      logo_url: cfg.logo_url || '',
+      logo_public_id: cfg.logo_public_id || '',
+      tema_default: TEMAS_VALIDOS.includes(cfg.tema_default) ? cfg.tema_default : 'default'
+    });
+  } catch (err) {
+    console.error('Error cargando config pública:', err.message);
+    res.json(CONFIG_DEFAULT);
+  }
+});
+
+// --- ACTUALIZAR CONFIGURACIÓN DEL TALLER (SOLO ADMIN) ---
+app.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res) => {
+  const nombre_taller = String(req.body.nombre_taller || '').trim().slice(0, 150);
+  const subtitulo = String(req.body.subtitulo || '').trim().slice(0, 200);
+  const telefono = String(req.body.telefono || '').trim().slice(0, 60);
+  const direccion = String(req.body.direccion || '').trim().slice(0, 255);
+  const logo_url = String(req.body.logo_url || '').trim();
+  const logo_public_id = String(req.body.logo_public_id || '').trim().slice(0, 255);
+  const tema_default = TEMAS_VALIDOS.includes(req.body.tema_default) ? req.body.tema_default : 'default';
+
+  if (!nombre_taller) {
+    return res.status(400).json({ error: 'El nombre del taller no puede quedar vacío.' });
+  }
+
+  try {
+    const rows = await queryDB('SELECT id FROM configuracion WHERE id = $1', [1]);
+    if (rows.length === 0) {
+      await queryDB(
+        `INSERT INTO configuracion (id, nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [1, nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default]
+      );
+    } else {
+      await queryDB(
+        `UPDATE configuracion
+         SET nombre_taller = $1, subtitulo = $2, telefono = $3, direccion = $4,
+             logo_url = $5, logo_public_id = $6, tema_default = $7
+         WHERE id = $8`,
+        [nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default, 1]
+      );
+    }
+
+    res.json({
+      message: 'Configuración del taller guardada correctamente.',
+      config: { nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default }
+    });
+  } catch (err) {
+    console.error('Error guardando config taller:', err.message);
+    res.status(500).json({ error: 'No se pudo guardar la configuración del taller.' });
+  }
+});
+
+// --- SUBIDA DE LOGO DEL TALLER (SOLO ADMIN) ---
+app.post('/api/config/logo', verificarToken, verificarAdmin, (req, res) => {
+  if (!uploadMiddleware) {
+    return res.status(500).json({ error: 'Módulo de subida (multer) no instalado.' });
+  }
+
+  uploadMiddleware.single('logo')(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: err.message || 'Error al procesar el logo.' });
+    if (!req.file) return res.status(400).json({ error: 'No se recibió ninguna imagen para el logo.' });
+
+    try {
+      if (cloudinaryConfigurado) {
+        const resultado = await new Promise((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            {
+              folder: 'tutallermecanicomx/logos',
+              resource_type: 'image',
+              transformation: [{ width: 520, crop: 'limit', quality: 'auto:good' }]
+            },
+            (cloudErr, cloudRes) => {
+              if (cloudErr) reject(cloudErr);
+              else resolve(cloudRes);
+            }
+          );
+          stream.end(req.file.buffer);
+        });
+
+        return res.json({
+          url: resultado.secure_url,
+          public_id: resultado.public_id,
+          almacenamiento: 'cloudinary'
+        });
+      }
+
+      if (req.file.size > 450 * 1024) {
+        return res.status(400).json({
+          error: 'El logo es demasiado pesado para el modo temporal. Reduce su tamaño o configura Cloudinary.'
+        });
+      }
+
+      const dataUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+      return res.json({
+        url: dataUrl,
+        public_id: '',
+        almacenamiento: 'temporal'
+      });
+    } catch (uploadErr) {
+      console.error('Error subiendo logo:', uploadErr.message);
+      res.status(500).json({ error: 'No se pudo subir el logo del taller.' });
+    }
+  });
+});
+
 // --- ESTADO DE INFRAESTRUCTURA (SOLO SESIÓN ACTIVA) ---
 app.get('/api/config/estado', verificarToken, (req, res) => {
   res.json({
     baseDatos: usePostgres ? 'PostgreSQL (Nube)' : 'SQLite (Local)',
     cloudinaryActivo: cloudinaryConfigurado
   });
+});
+
+// --- SUGERENCIAS DE MECÁNICOS (AUTOCOMPLETADO EN ÓRDENES) ---
+app.get('/api/mecanicos/lista', verificarToken, async (req, res) => {
+  try {
+    const [mecsSrv, users] = await Promise.all([
+      queryDB(`SELECT DISTINCT mecanico_asignado AS nombre FROM servicios WHERE mecanico_asignado IS NOT NULL AND mecanico_asignado != '' ORDER BY mecanico_asignado ASC`),
+      queryDB(`SELECT username AS nombre FROM usuarios ORDER BY username ASC`)
+    ]);
+
+    const mapa = new Map();
+    [...mecsSrv, ...users].forEach(item => {
+      const n = String(item.nombre || '').trim();
+      if (n && !mapa.has(n.toLowerCase())) {
+        mapa.set(n.toLowerCase(), n);
+      }
+    });
+
+    res.json(Array.from(mapa.values()));
+  } catch (err) {
+    res.json([]);
+  }
 });
 
 // --- RUTAS DE AUTENTICACIÓN Y USUARIOS ---
@@ -536,7 +731,6 @@ app.post('/api/evidencias/upload', verificarToken, (req, res) => {
         });
       }
 
-      // Respaldo comprimido temporal si Cloudinary aún no está configurado en Render
       if (req.file.size > 450 * 1024) {
         return res.status(400).json({
           error: 'La imagen es demasiado grande para el modo temporal. Configura Cloudinary en Render para subir fotos sin límite de peso.'
@@ -585,6 +779,7 @@ app.post('/api/servicios', verificarToken, async (req, res) => {
   const refacciones = sanitizarJsonArray(req.body.refacciones, 100);
   const evidencias = sanitizarJsonArray(req.body.evidencias, 20);
   const kilometraje_ingreso = Math.max(0, parseInt(req.body.kilometraje_ingreso, 10) || 0);
+  const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
   const creado_por = (req.usuario && req.usuario.username) ? req.usuario.username : 'usuario';
 
   const proximo_servicio_fecha = String(req.body.proximo_servicio_fecha || '').trim();
@@ -600,9 +795,9 @@ app.post('/api/servicios', verificarToken, async (req, res) => {
 
   try {
     const rows = await queryDB(
-      `INSERT INTO servicios (vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $13, $14)`,
-      [vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, kilometraje_ingreso, evidencias]
+      `INSERT INTO servicios (vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias, mecanico_asignado)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $13, $14, $15)`,
+      [vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, kilometraje_ingreso, evidencias, mecanico_asignado]
     );
 
     await actualizarKilometrajeVehiculoSiMayor(vehiculo_id, kilometraje_ingreso);
@@ -626,6 +821,7 @@ app.put('/api/servicios/:id', verificarToken, async (req, res) => {
   const refacciones = sanitizarJsonArray(req.body.refacciones, 100);
   const evidencias = sanitizarJsonArray(req.body.evidencias, 20);
   const kilometraje_ingreso = Math.max(0, parseInt(req.body.kilometraje_ingreso, 10) || 0);
+  const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
   const editado_por = (req.usuario && req.usuario.username) ? req.usuario.username : 'usuario';
 
   const proximo_servicio_fecha = String(req.body.proximo_servicio_fecha || '').trim();
@@ -644,9 +840,10 @@ app.put('/api/servicios/:id', verificarToken, async (req, res) => {
       `UPDATE servicios
        SET fecha = $1, diagnostico = $2, trabajo_realizado = $3, costo_piezas = $4, costo_mano_obra = $5,
            estado = $6, refacciones = $7, editado_por = $8, proximo_servicio_fecha = $9,
-           proximo_servicio_km = $10, proximo_motivo = $11, kilometraje_ingreso = $12, evidencias = $13
-       WHERE id = $14`,
-      [fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, editado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, kilometraje_ingreso, evidencias, srvId]
+           proximo_servicio_km = $10, proximo_motivo = $11, kilometraje_ingreso = $12,
+           evidencias = $13, mecanico_asignado = $14
+       WHERE id = $15`,
+      [fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, editado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, kilometraje_ingreso, evidencias, mecanico_asignado, srvId]
     );
 
     if (!isNaN(vehiculo_id)) {
@@ -731,7 +928,7 @@ app.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => {
   try {
     const rows = await queryDB(
       `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
-              s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.evidencias,
+              s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.evidencias, s.mecanico_asignado,
               v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas, v.kilometraje,
               c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
        FROM servicios s
@@ -775,7 +972,7 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
   try {
     const ordenes = await queryDB(
       `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
-              s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso,
+              s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
               v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas,
               c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
        FROM servicios s
@@ -799,6 +996,7 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
     });
 
     const porUsuarioMap = {};
+    const porMecanicoMap = {};
     const topRefaccionesMap = {};
 
     ordenes.forEach(o => {
@@ -815,7 +1013,6 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
       porEstadoMap[est].mano_obra += obra;
       porEstadoMap[est].total += total;
 
-      // Separar cotizaciones de ingresos reales (salvo si el filtro pide solo Cotización)
       const esCotizacion = est === 'Cotización';
       if (esCotizacion) {
         cotizacionesCantidad += 1;
@@ -837,7 +1034,15 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
         porUsuarioMap[creador].mano_obra += obra;
         porUsuarioMap[creador].total += total;
 
-        // Analizar top refacciones vendidas
+        const mecanico = String(o.mecanico_asignado || '').trim() || 'Sin asignar';
+        if (!porMecanicoMap[mecanico]) {
+          porMecanicoMap[mecanico] = { mecanico, ordenes: 0, piezas: 0, mano_obra: 0, total: 0 };
+        }
+        porMecanicoMap[mecanico].ordenes += 1;
+        porMecanicoMap[mecanico].piezas += piezas;
+        porMecanicoMap[mecanico].mano_obra += obra;
+        porMecanicoMap[mecanico].total += total;
+
         try {
           const refs = typeof o.refacciones === 'string' ? JSON.parse(o.refacciones) : (Array.isArray(o.refacciones) ? o.refacciones : []);
           if (Array.isArray(refs)) {
@@ -872,6 +1077,7 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
       },
       por_estado: Object.values(porEstadoMap),
       por_usuario: Object.values(porUsuarioMap).sort((a, b) => b.total - a.total),
+      por_mecanico: Object.values(porMecanicoMap).sort((a, b) => b.total - a.total),
       top_refacciones: Object.values(topRefaccionesMap).sort((a, b) => b.total - a.total).slice(0, 15),
       ordenes: ordenes.map(o => ({
         servicio_id: o.servicio_id,
@@ -884,6 +1090,7 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
         vehiculo: `${o.marca} ${o.modelo} (${o.anio})`,
         placas: o.placas,
         diagnostico: o.diagnostico,
+        mecanico_asignado: o.mecanico_asignado || 'Sin asignar',
         costo_piezas: Number(o.costo_piezas) || 0,
         costo_mano_obra: Number(o.costo_mano_obra) || 0,
         total: Number(((Number(o.costo_piezas) || 0) + (Number(o.costo_mano_obra) || 0)).toFixed(2)),

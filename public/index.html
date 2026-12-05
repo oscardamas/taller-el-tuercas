@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="default">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
   <!-- Librerías para generación de PDFs reales (PC y Móvil) -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" defer></script>
@@ -13,6 +13,15 @@
 
   <!-- PANTALLA DE LOGIN CON DIFUMINADO -->
   <div id="login-overlay">
+    <div class="login-theme-float">
+      <select id="select-tema-login" class="theme-select" aria-label="Seleccionar tema" onchange="cambiarTema(this.value)">
+        <option value="default">⚙️ Industrial (Default)</option>
+        <option value="dark">🌙 Modo Oscuro</option>
+        <option value="light">☀️ Modo Claro</option>
+        <option value="futuristic">⚡ Futurista Automotriz</option>
+      </select>
+    </div>
+
     <div class="login-box">
       <h2>⚙️ Acceso al Sistema</h2>
       <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 18px;">Tu Taller Mecánico — Panel Administrativo</p>
@@ -29,7 +38,7 @@
   <!-- CONTENEDOR PRINCIPAL -->
   <div class="container" id="main-container" style="display: none;">
     
-    <!-- BARRA SUPERIOR DE ACCESOS RÁPIDOS Y SESIÓN -->
+    <!-- BARRA SUPERIOR DE ACCESOS RÁPIDOS, TEMA Y SESIÓN -->
     <nav class="quick-links-bar">
       <span class="quick-links-title">⚡ ACCESOS:</span>
       <a href="https://www.google.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">🌐 Google</a>
@@ -38,10 +47,16 @@
       <a href="https://mail.google.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">✉️ Gmail</a>
       <a href="https://outlook.live.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">📧 Hotmail</a>
       
-      <div id="user-menu" style="margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap;">
+      <div id="user-menu" style="margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+        <select id="select-tema-app" class="theme-select" aria-label="Seleccionar tema visual" onchange="cambiarTema(this.value)">
+          <option value="default">⚙️ Industrial (Default)</option>
+          <option value="dark">🌙 Modo Oscuro</option>
+          <option value="light">☀️ Modo Claro</option>
+          <option value="futuristic">⚡ Futurista Automotriz</option>
+        </select>
         <button type="button" id="btn-home-top" class="btn btn-secondary btn-sm hidden" onclick="navegarA('vista-menu')">🏠 Menú</button>
         <button type="button" id="btn-admin-usuarios" class="btn btn-secondary btn-sm hidden">👥 Usuarios</button>
-        <button type="button" id="btn-logout" class="btn btn-sm" style="background: #ef4444;">🚪 Salir</button>
+        <button type="button" id="btn-logout" class="btn btn-sm btn-danger">🚪 Salir</button>
       </div>
     </nav>
 
@@ -55,7 +70,7 @@
          ========================================================= -->
     <main id="vista-menu" class="app-view">
       <div style="text-align: center; margin-bottom: 22px;">
-        <h2 style="margin: 0; font-size: 1.25rem; color: var(--text-main);">Panel Principal de Operaciones</h2>
+        <h2 style="margin: 0; font-size: 1.25rem; color: var(--text-strong);">Panel Principal de Operaciones</h2>
         <p style="margin: 4px 0 0 0; color: var(--text-muted); font-size: 0.9rem;">Selecciona el módulo con el que deseas trabajar</p>
       </div>
 
@@ -306,7 +321,7 @@
 
         <div class="header-expediente" style="margin-bottom: 12px;">
           <div>
-            <h3 style="margin: 0;">🚗 Vehículos Registrados</h3>
+            <h3 style="margin: 0; color: var(--text-strong);">🚗 Vehículos Registrados</h3>
             <p style="margin: 2px 0 0 0; font-size: 0.84rem; color: var(--text-muted);">Selecciona una fila para abrir el historial completo de órdenes de ese vehículo.</p>
           </div>
           <button type="button" id="btn-nuevo-vehiculo" class="btn btn-sm">➕ Registrar Vehículo</button>
@@ -344,7 +359,7 @@
         </div>
 
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 18px 0 12px 0;">
-          <h3 style="margin: 0; font-size: 1.05rem;">📋 Historial de Órdenes y Cotizaciones</h3>
+          <h3 style="margin: 0; font-size: 1.05rem; color: var(--text-strong);">📋 Historial de Órdenes y Cotizaciones</h3>
           <span style="font-size: 0.82rem; color: var(--text-muted);">Ordenado: más reciente arriba ⬇</span>
         </div>
 
@@ -363,7 +378,7 @@
       <h3>👥 Administración de Usuarios</h3>
       <div id="lista-usuarios" style="margin-bottom: 20px; display: flex; flex-direction: column; gap: 8px;"></div>
       
-      <h4>Crear Nuevo Usuario</h4>
+      <h4 style="color: var(--text-strong); margin-bottom: 8px;">Crear Nuevo Usuario</h4>
       <form id="form-nuevo-usuario">
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
           <input type="text" id="nuevo-user" placeholder="Nombre de usuario" required minlength="3" maxlength="50">
@@ -465,7 +480,7 @@
         <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
           <div>
             <label>Subtotal Refacciones ($)</label>
-            <input type="number" step="0.01" min="0" id="srv-costo-piezas" value="0" readonly style="background-color: #0f1319; color: var(--accent); font-weight: bold;">
+            <input type="number" step="0.01" min="0" id="srv-costo-piezas" value="0" readonly class="input-readonly-accent">
           </div>
           <div>
             <label>Mano de Obra ($)</label>
@@ -473,7 +488,7 @@
           </div>
           <div>
             <label>Total Estimado ($)</label>
-            <input type="text" id="srv-total-preview" value="$0.00" readonly style="background-color: #0f1319; color: #34d399; font-weight: bold;">
+            <input type="text" id="srv-total-preview" value="$0.00" readonly class="input-readonly-success">
           </div>
         </div>
 
@@ -489,7 +504,7 @@
         <!-- BLOQUE DE EVIDENCIA FOTOGRÁFICA -->
         <div class="evidence-box">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
-            <span style="color: #38bdf8; font-weight: bold; font-size: 0.9rem;">📸 EVIDENCIA FOTOGRÁFICA (Recepción / Daños / Piezas / Entrega)</span>
+            <span style="color: var(--evidence-title); font-weight: bold; font-size: 0.9rem;">📸 EVIDENCIA FOTOGRÁFICA (Recepción / Daños / Piezas / Entrega)</span>
             <span id="evi-estado-subida" style="font-size: 0.78rem; color: var(--text-muted);"></span>
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1.5fr; gap: 8px; margin-top: 8px;">
@@ -511,7 +526,7 @@
         <!-- BLOQUE DE RECORDATORIO DE PRÓXIMO MANTENIMIENTO -->
         <div class="reminder-box">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
-            <span style="color: #f59e0b; font-weight: bold; font-size: 0.9rem;">🔔 PROGRAMAR RECORDATORIO DE PRÓXIMO SERVICIO (Opcional)</span>
+            <span style="color: var(--reminder-title); font-weight: bold; font-size: 0.9rem;">🔔 PROGRAMAR RECORDATORIO DE PRÓXIMO SERVICIO (Opcional)</span>
             <div style="display: flex; gap: 6px;">
               <button type="button" class="btn-chip" onclick="establecerFechaProxima(3)">+3 Meses</button>
               <button type="button" class="btn-chip" onclick="establecerFechaProxima(6)">+6 Meses</button>
@@ -549,6 +564,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

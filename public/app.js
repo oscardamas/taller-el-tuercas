@@ -1,4 +1,4 @@
-// app.js - Omnicanal, Cotizaciones, KM Automático, Evidencia Fotográfica, PDFs Reales y Reportes (v9)
+// app.js - Omnicanal, Cotizaciones, KM Automático, Evidencia Fotográfica, PDFs Reales, Reportes y Multi-Tema (v10)
 let clienteActualId = null;
 let clienteDataGlobal = null;
 let vehiculoSeleccionadoId = null;
@@ -16,6 +16,32 @@ let vistaAnterior = 'vista-menu';
 const CODIGO_PAIS_WHATSAPP = '52';
 const NOMBRE_TALLER = 'Tu Taller Mecánico';
 const DOMINIO_TALLER = 'www.tutallermecanicomx.com';
+
+// --- GESTIÓN DE TEMAS VISUALES ---
+const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic'];
+
+function aplicarTema(tema) {
+  const temaFinal = TEMAS_VALIDOS.includes(tema) ? tema : 'default';
+  document.documentElement.setAttribute('data-theme', temaFinal);
+  localStorage.setItem('taller_tema', temaFinal);
+
+  const selLogin = document.getElementById('select-tema-login');
+  const selApp = document.getElementById('select-tema-app');
+  if (selLogin) selLogin.value = temaFinal;
+  if (selApp) selApp.value = temaFinal;
+}
+
+function cambiarTema(tema) {
+  aplicarTema(tema);
+}
+
+function inicializarTema() {
+  const guardado = localStorage.getItem('taller_tema') || 'default';
+  aplicarTema(guardado);
+}
+
+// Aplicar tema de inmediato para evitar parpadeos al cargar
+inicializarTema();
 
 // --- SISTEMA DE LOGIN Y SEGURIDAD ---
 let token = localStorage.getItem('taller_token');
@@ -185,6 +211,7 @@ function volverVistaAnterior() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  inicializarTema();
   verificarSesionActiva();
 
   // --- EVENTOS DE LOGIN Y SESIÓN ---
@@ -1121,7 +1148,7 @@ function renderizarServicios(servicios, vehiculoObj = null) {
     const textoEditor = s.editado_por ? ` | ✏️ <strong>Editado por:</strong> ${escapeHtml(s.editado_por)}` : '';
 
     const infoProximo = s.proximo_servicio_fecha
-      ? `<p style="color: #f59e0b; font-size: 0.85rem;">🔔 <strong>Próximo Mantenimiento:</strong> ${escapeHtml(s.proximo_servicio_fecha)} ${Number(s.proximo_servicio_km) > 0 ? `(${Number(s.proximo_servicio_km).toLocaleString()} km)` : ''} ${s.proximo_motivo ? `— ${escapeHtml(s.proximo_motivo)}` : ''}</p>`
+      ? `<p style="color: var(--reminder-title); font-size: 0.85rem;">🔔 <strong>Próximo Mantenimiento:</strong> ${escapeHtml(s.proximo_servicio_fecha)} ${Number(s.proximo_servicio_km) > 0 ? `(${Number(s.proximo_servicio_km).toLocaleString()} km)` : ''} ${s.proximo_motivo ? `— ${escapeHtml(s.proximo_motivo)}` : ''}</p>`
       : '';
 
     const bloqueEvidencias = evidencias.length > 0
@@ -1715,7 +1742,7 @@ function renderizarReporteFinanciero(data) {
   document.getElementById('rep-kpis').innerHTML = `
     <div class="kpi-card" style="border-top-color: #10b981;">
       <div class="kpi-label">Ingresos Totales</div>
-      <div class="kpi-value" style="color: #34d399;">${formatearMoneda(r.total_ingresos)}</div>
+      <div class="kpi-value" style="color: var(--kpi-green);">${formatearMoneda(r.total_ingresos)}</div>
       <div class="kpi-sub">${r.total_ordenes || 0} órdenes contabilizadas</div>
     </div>
     <div class="kpi-card" style="border-top-color: #3b82f6;">
@@ -1735,7 +1762,7 @@ function renderizarReporteFinanciero(data) {
     </div>
     <div class="kpi-card" style="border-top-color: #a855f7;">
       <div class="kpi-label">Cotizaciones Abiertas</div>
-      <div class="kpi-value" style="color: #d8b4fe;">${formatearMoneda(r.cotizaciones_monto)}</div>
+      <div class="kpi-value" style="color: var(--kpi-purple);">${formatearMoneda(r.cotizaciones_monto)}</div>
       <div class="kpi-sub">${r.cotizaciones_cantidad || 0} presupuesto(s) en espera</div>
     </div>
   `;
