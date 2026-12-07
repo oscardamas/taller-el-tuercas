@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
   <!-- Librerías para generación de PDFs reales (PC y Móvil) -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" defer></script>
@@ -203,29 +203,133 @@
     </section>
 
     <!-- =========================================================
-         PANTALLA 4: CONSULTAR VEHÍCULOS POR ESTADO Y COTIZACIONES
+         PANTALLA 4: CONTROL VISUAL DE PATIO (KANBAN + VISTA LISTA)
          ========================================================= -->
     <section id="vista-estados" class="app-view hidden">
       <div class="view-header-bar">
         <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Control de Patio y Cotizaciones</span>
+        <span class="view-breadcrumb">Módulo: Control Visual de Patio y Cotizaciones</span>
       </div>
 
-      <div class="card">
-        <h2>📊 Consultar Vehículos por Estado y Cotizaciones</h2>
-        <p style="color: var(--text-muted); font-size: 0.88rem; margin-top: -6px; margin-bottom: 12px;">Mostrando siempre las órdenes con fecha más reciente arriba.</p>
-        <div class="search-group">
-          <select id="select-filtro-estado" onchange="filtrarPorEstado(this.value)">
-            <option value="">-- Selecciona un estado --</option>
-            <option value="Cotización">Cotización (Presupuestos)</option>
-            <option value="Pendiente">Pendiente</option>
-            <option value="En Proceso">En Proceso</option>
-            <option value="Completado">Completado</option>
-            <option value="Entregado">Entregado</option>
+      <div class="card patio-card-shell">
+        <div class="patio-topbar">
+          <div>
+            <h2 style="margin: 0;">🚗 Control Visual de Patio y Cotizaciones</h2>
+            <p id="patio-resumen-activo" class="patio-subtitle">Cargando vehículos activos en el taller...</p>
+          </div>
+          <div class="patio-topbar-actions">
+            <div class="patio-mode-switch" role="group" aria-label="Modo de vista del patio">
+              <button type="button" id="btn-patio-modo-kanban" class="patio-mode-btn active" onclick="cambiarModoPatio('kanban')">🗂️ Tablero Kanban</button>
+              <button type="button" id="btn-patio-modo-lista" class="patio-mode-btn" onclick="cambiarModoPatio('lista')">📋 Vista Lista</button>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cargarPatioCompleto()">🔄 Actualizar</button>
+          </div>
+        </div>
+
+        <!-- 5 Tarjetas-Contador clicables en vivo -->
+        <div id="patio-contadores" class="patio-stats-strip">
+          <button type="button" class="patio-stat-card stat-Cotizacion" data-estado="Cotización" onclick="seleccionarEstadoDesdeContador('Cotización')">
+            <div class="patio-stat-head"><span class="stat-dot"></span><span>Cotización</span></div>
+            <div class="patio-stat-num" id="patio-count-Cotizacion">0</div>
+            <div class="patio-stat-amt" id="patio-monto-Cotizacion">$0.00</div>
+          </button>
+          <button type="button" class="patio-stat-card stat-Pendiente" data-estado="Pendiente" onclick="seleccionarEstadoDesdeContador('Pendiente')">
+            <div class="patio-stat-head"><span class="stat-dot"></span><span>Pendiente</span></div>
+            <div class="patio-stat-num" id="patio-count-Pendiente">0</div>
+            <div class="patio-stat-amt" id="patio-monto-Pendiente">$0.00</div>
+          </button>
+          <button type="button" class="patio-stat-card stat-En-Proceso" data-estado="En Proceso" onclick="seleccionarEstadoDesdeContador('En Proceso')">
+            <div class="patio-stat-head"><span class="stat-dot"></span><span>En Proceso</span></div>
+            <div class="patio-stat-num" id="patio-count-En-Proceso">0</div>
+            <div class="patio-stat-amt" id="patio-monto-En-Proceso">$0.00</div>
+          </button>
+          <button type="button" class="patio-stat-card stat-Completado" data-estado="Completado" onclick="seleccionarEstadoDesdeContador('Completado')">
+            <div class="patio-stat-head"><span class="stat-dot"></span><span>Listo / Completado</span></div>
+            <div class="patio-stat-num" id="patio-count-Completado">0</div>
+            <div class="patio-stat-amt" id="patio-monto-Completado">$0.00</div>
+          </button>
+          <button type="button" class="patio-stat-card stat-Entregado" data-estado="Entregado" onclick="seleccionarEstadoDesdeContador('Entregado')">
+            <div class="patio-stat-head"><span class="stat-dot"></span><span>Entregado (Historial)</span></div>
+            <div class="patio-stat-num" id="patio-count-Entregado">0</div>
+            <div class="patio-stat-amt" id="patio-monto-Entregado">$0.00</div>
+          </button>
+        </div>
+
+        <!-- Barra rápida de filtros del patio -->
+        <div class="patio-toolbar">
+          <div class="patio-toolbar-search">
+            <input type="text" id="patio-buscar" placeholder="🔍 Buscar en patio por placas, cliente, marca/modelo, folio o falla..." oninput="aplicarFiltrosPatio()">
+          </div>
+          <select id="patio-filtro-mecanico" class="patio-toolbar-select" onchange="aplicarFiltrosPatio()" aria-label="Filtrar por mecánico">
+            <option value="todos">👨‍🔧 Todos los mecánicos</option>
+            <option value="__SIN_ASIGNAR__">Sin asignar</option>
+          </select>
+          <select id="patio-orden" class="patio-toolbar-select" onchange="aplicarFiltrosPatio()" aria-label="Ordenar tarjetas del patio">
+            <option value="recientes">⬇ Más recientes primero</option>
+            <option value="antiguos">⏱️ Más días en patio (urgencias)</option>
+            <option value="monto">💰 Mayor importe primero</option>
           </select>
         </div>
-        <div id="contenedor-estado-servicios" class="results-list" style="margin-top: 16px;"></div>
-        <div id="paginacion-estado-servicios" class="pagination-bar"></div>
+
+        <!-- MODO 1: TABLERO KANBAN (PATIO ACTIVO) -->
+        <div id="patio-kanban-wrap">
+          <p class="patio-drag-hint">💡 Arrastra una tarjeta a otra columna o usa el botón de avance rápido para mover vehículos en tiempo real.</p>
+          <div class="kanban-board">
+            <div class="kanban-col kanban-col-Cotizacion" data-estado="Cotización">
+              <div class="kanban-col-header">
+                <span class="kanban-col-title">💜 Cotización</span>
+                <span class="kanban-col-badge" id="kanban-badge-Cotizacion">0</span>
+              </div>
+              <div class="kanban-col-sub" id="kanban-sub-Cotizacion">$0.00</div>
+              <div class="kanban-col-body" id="kanban-col-Cotizacion" data-estado="Cotización"></div>
+            </div>
+
+            <div class="kanban-col kanban-col-Pendiente" data-estado="Pendiente">
+              <div class="kanban-col-header">
+                <span class="kanban-col-title">🟡 Pendiente</span>
+                <span class="kanban-col-badge" id="kanban-badge-Pendiente">0</span>
+              </div>
+              <div class="kanban-col-sub" id="kanban-sub-Pendiente">$0.00</div>
+              <div class="kanban-col-body" id="kanban-col-Pendiente" data-estado="Pendiente"></div>
+            </div>
+
+            <div class="kanban-col kanban-col-En-Proceso" data-estado="En Proceso">
+              <div class="kanban-col-header">
+                <span class="kanban-col-title">🔵 En Proceso</span>
+                <span class="kanban-col-badge" id="kanban-badge-En-Proceso">0</span>
+              </div>
+              <div class="kanban-col-sub" id="kanban-sub-En-Proceso">$0.00</div>
+              <div class="kanban-col-body" id="kanban-col-En-Proceso" data-estado="En Proceso"></div>
+            </div>
+
+            <div class="kanban-col kanban-col-Completado" data-estado="Completado">
+              <div class="kanban-col-header">
+                <span class="kanban-col-title">🟢 Completado</span>
+                <span class="kanban-col-badge" id="kanban-badge-Completado">0</span>
+              </div>
+              <div class="kanban-col-sub" id="kanban-sub-Completado">$0.00</div>
+              <div class="kanban-col-body" id="kanban-col-Completado" data-estado="Completado"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODO 2: VISTA LISTA DETALLADA Y HISTORIAL DE ENTREGADOS (PAGINADA) -->
+        <div id="patio-lista-wrap" class="hidden">
+          <div class="patio-list-header">
+            <div class="search-group" style="flex: 1; max-width: 340px;">
+              <select id="select-filtro-estado" onchange="filtrarPorEstado(this.value, 1)">
+                <option value="Cotización">Cotización (Presupuestos)</option>
+                <option value="Pendiente">Pendiente</option>
+                <option value="En Proceso">En Proceso</option>
+                <option value="Completado">Completado (Listo)</option>
+                <option value="Entregado">Entregado (Historial)</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cambiarModoPatio('kanban')">🗂️ Volver al Tablero Completo</button>
+          </div>
+          <div id="contenedor-estado-servicios" class="results-list" style="margin-top: 14px;"></div>
+          <div id="paginacion-estado-servicios" class="pagination-bar"></div>
+        </div>
       </div>
     </section>
 
@@ -715,6 +819,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=14"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>

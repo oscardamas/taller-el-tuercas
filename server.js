@@ -1108,6 +1108,64 @@ app.put('/api/servicios/:id/aviso-enviado', verificarToken, async (req, res) => 
   }
 });
 
+// --- RUTA DE TABLERO VISUAL DE PATIO (CONTEOS EN VIVO + ÓRDENES ACTIVAS SIN FOTOS BASE64) ---
+app.get('/api/servicios/patio/tablero', verificarToken, async (req, res) => {
+  try {
+    const [resumenRows, activosRows] = await Promise.all([
+      queryDB(
+        `SELECT s.estado,
+                COUNT(*) AS cantidad,
+                COALESCE(SUM(COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)), 0) AS total
+         FROM servicios s
+         JOIN vehiculos v ON s.vehiculo_id = v.id
+         JOIN clientes c ON v.cliente_id = c.id
+         GROUP BY s.estado`
+      ),
+      queryDB(
+        `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
+                s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.evidencias, s.mecanico_asignado,
+                v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas, v.kilometraje,
+                c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
+         FROM servicios s
+         JOIN vehiculos v ON s.vehiculo_id = v.id
+         JOIN clientes c ON v.cliente_id = c.id
+         WHERE s.estado IN ('Cotización', 'Pendiente', 'En Proceso', 'Completado')
+         ORDER BY s.fecha DESC, s.id DESC`
+      )
+    ]);
+
+    const conteos = {};
+    const montos = {};
+    ESTADOS_VALIDOS.forEach(est => {
+      conteos[est] = 0;
+      montos[est] = 0;
+    });
+
+    resumenRows.forEach(row => {
+      const est = row.estado;
+      if (ESTADOS_VALIDOS.includes(est)) {
+        conteos[est] = Number(row.cantidad) || 0;
+        montos[est] = Number((Number(row.total) || 0).toFixed(2));
+      }
+    });
+
+    const activos = activosRows.map(row => {
+      let evidencias_count = 0;
+      try {
+        const parsed = typeof row.evidencias === 'string' ? JSON.parse(row.evidencias) : row.evidencias;
+        if (Array.isArray(parsed)) evidencias_count = parsed.length;
+      } catch (e) {}
+      const { evidencias, ...resto } = row;
+      return { ...resto, evidencias_count };
+    });
+
+    res.json({ conteos, montos, activos });
+  } catch (err) {
+    console.error('Error cargando tablero de patio:', err.message);
+    res.status(500).json({ error: 'Error al consultar el tablero de patio.' });
+  }
+});
+
 // --- RUTA DE CONTROL DE PATIO Y ÓRDENES (FECHA MÁS RECIENTE ARRIBA, CON PAGINACIÓN OPCIONAL) ---
 app.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => {
   if (!ESTADOS_VALIDOS.includes(req.params.estado)) {

@@ -14,6 +14,13 @@ let reporteOrdenesLimite = 25;
 let reporteRangoActivo = null;
 let reporteTabActiva = 'resumen';
 let reporteBusquedaTexto = '';
+let patioModoActual = 'kanban';
+let patioActivosGlobal = [];
+let patioConteosGlobal = {};
+let patioMontosGlobal = {};
+let patioListaCacheActual = [];
+let patioDragServicioId = null;
+let patioDragEstadoOrigen = null;
 let infraConfigGlobal = { baseDatos: 'Verificando...', cloudinaryActivo: false };
 let configTallerGlobal = {
   nombre_taller: 'Tu Taller Mecánico',
@@ -229,7 +236,7 @@ function navegarA(vistaDestino) {
 
   const mainCont = document.getElementById('main-container');
   if (mainCont) {
-    if (vistaDestino === 'vista-reportes') {
+    if (vistaDestino === 'vista-reportes' || vistaDestino === 'vista-estados') {
       mainCont.classList.add('container-wide');
     } else {
       mainCont.classList.remove('container-wide');
@@ -253,13 +260,8 @@ function navegarA(vistaDestino) {
   } else if (vistaDestino === 'vista-registrar') {
     setTimeout(() => document.getElementById('cli-nombre')?.focus(), 80);
   } else if (vistaDestino === 'vista-estados') {
-    const selectEstado = document.getElementById('select-filtro-estado');
-    if (selectEstado && !selectEstado.value) {
-      selectEstado.value = 'Pendiente';
-      filtrarPorEstado('Pendiente');
-    } else if (selectEstado && selectEstado.value) {
-      filtrarPorEstado(selectEstado.value);
-    }
+    cargarListaMecanicos();
+    cargarPatioCompleto();
   } else if (vistaDestino === 'vista-reportes') {
     cargarEstadoInfraestructura();
     cargarListaMecanicos();
@@ -284,6 +286,7 @@ function volverVistaAnterior() {
 document.addEventListener('DOMContentLoaded', () => {
   inicializarTema();
   cargarConfiguracionPublica();
+  inicializarDragDropPatio();
   verificarSesionActiva();
 
   // --- EVENTOS DE LOGIN Y SESIÓN ---
@@ -870,6 +873,17 @@ async function cargarListaMecanicos() {
       const existe = Array.from(selRepMecanico.options).some(opt => opt.value === seleccionPrevia);
       selRepMecanico.value = existe ? seleccionPrevia : 'todos';
     }
+    const selPatioMecanico = document.getElementById('patio-filtro-mecanico');
+    if (selPatioMecanico) {
+      const seleccionPreviaPatio = selPatioMecanico.value || 'todos';
+      selPatioMecanico.innerHTML = `
+        <option value="todos">👨‍🔧 Todos los mecánicos</option>
+        <option value="__SIN_ASIGNAR__">Sin asignar</option>
+        ${listaMecanicosGlobal.map(nombre => `<option value="${escapeHtml(nombre)}">👨‍🔧 ${escapeHtml(nombre)}</option>`).join('')}
+      `;
+      const existePatio = Array.from(selPatioMecanico.options).some(opt => opt.value === seleccionPreviaPatio);
+      selPatioMecanico.value = existePatio ? seleccionPreviaPatio : 'todos';
+    }
   } catch (e) {}
 }
 
@@ -937,6 +951,11 @@ function cerrarSesion() {
   reporteRangoActivo = null;
   reporteTabActiva = 'resumen';
   reporteBusquedaTexto = '';
+  patioModoActual = 'kanban';
+  patioActivosGlobal = [];
+  patioConteosGlobal = {};
+  patioMontosGlobal = {};
+  patioListaCacheActual = [];
   vistaActual = 'vista-menu';
   vistaAnterior = 'vista-menu';
   localStorage.removeItem('taller_token');
@@ -1090,6 +1109,17 @@ function generarEnlaceWhatsAppCotizacion(servicio, cliente, vehiculo) {
     `💰 *TOTAL ESTIMADO: $${total} MXN*\n\n` +
     `¿Autorizas que iniciemos con el trabajo?`;
 
+  return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(mensaje)}`;
+}
+
+function generarEnlaceWhatsAppListo(item) {
+  const telefonoFinal = formatearTelefonoWhatsApp(item.cliente_telefono);
+  const total = (Number(item.costo_piezas) + Number(item.costo_mano_obra)).toFixed(2);
+  const mensaje =
+    `Hola *${item.cliente_nombre}*, te avisamos de *${obtenerNombreTaller()}* 🚗✅\n\n` +
+    `Tu *${item.marca || ''} ${item.modelo || ''} (${item.anio || ''})* con placas *${item.placas || 'N/A'}* ya está *listo para recoger*.\n` +
+    `💰 *Total del servicio:* $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN\n\n` +
+    `¡Te esperamos en el taller!`;
   return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(mensaje)}`;
 }
 
@@ -1443,8 +1473,7 @@ async function aprobarCotizacion(servicioId, recargarEstadoVista = false) {
     }
 
     if (recargarEstadoVista) {
-      const sel = document.getElementById('select-filtro-estado');
-      filtrarPorEstado(sel ? sel.value : 'Cotización', estadoFiltroPagina);
+      await cargarPatioCompleto();
     } else if (clienteActualId) {
       const estabaEnHistorial = vistaActual === 'vista-vehiculo-historial' && vehiculoSeleccionadoId;
       await cargarExpedienteCompleto(clienteActualId, !estabaEnHistorial);
@@ -1660,7 +1689,325 @@ function renderizarServicios(servicios, vehiculoObj = null) {
   }).join('');
 }
 
-// --- CONTROL DE PATIO Y ÓRDENES POR ESTADO (CON PAGINACIÓN REAL EN SERVIDOR) ---
+// =========================================================================
+// CONTROL VISUAL DE PATIO (KANBAN, DRAG & DROP, SEMÁFORO Y VISTA LISTA)
+// =========================================================================
+const ESTADOS_PATIO_KANBAN = ['Cotización', 'Pendiente', 'En Proceso', 'Completado'];
+const ESTADOS_PATIO_TODOS = ['Cotización', 'Pendiente', 'En Proceso', 'Completado', 'Entregado'];
+
+function calcularDiasEnPatio(fechaStr) {
+  const limpia = String(fechaStr || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(limpia)) return 0;
+  const hoyStr = obtenerFechaLocalISO();
+  const fIngreso = new Date(limpia + 'T00:00:00');
+  const fHoy = new Date(hoyStr + 'T00:00:00');
+  return Math.max(0, Math.round((fHoy - fIngreso) / (1000 * 60 * 60 * 24)));
+}
+
+function renderBadgeEstanciaPatio(fechaStr, estado) {
+  if (estado === 'Entregado') return '';
+  const dias = calcularDiasEnPatio(fechaStr);
+  if (dias === 0) return '<span class="stay-pill stay-fresh" title="Ingresó hoy">⏱️ Hoy</span>';
+  if (dias <= 2) return `<span class="stay-pill stay-fresh" title="${dias} día(s) en taller">⏱️ ${dias}d</span>`;
+  if (dias <= 6) return `<span class="stay-pill stay-warn" title="${dias} días en taller">⚠️ ${dias} días</span>`;
+  return `<span class="stay-pill stay-urgent" title="Atención: ${dias} días en taller">🔴 ${dias} días</span>`;
+}
+
+function obtenerAccionSiguienteEstado(estado) {
+  if (estado === 'Cotización') return { siguiente: 'En Proceso', etiqueta: '✅ Aprobar', clase: 'btn-approve' };
+  if (estado === 'Pendiente') return { siguiente: 'En Proceso', etiqueta: '🔧 Iniciar', clase: '' };
+  if (estado === 'En Proceso') return { siguiente: 'Completado', etiqueta: '✔ Terminar', clase: 'btn-approve' };
+  if (estado === 'Completado') return { siguiente: 'Entregado', etiqueta: '🚗 Entregar', clase: 'btn-secondary' };
+  return null;
+}
+
+function inicializarDragDropPatio() {
+  const wrap = document.getElementById('patio-kanban-wrap');
+  if (!wrap) return;
+
+  wrap.addEventListener('dragstart', (e) => {
+    const card = e.target.closest('.kanban-card');
+    if (!card) return;
+    patioDragServicioId = Number(card.dataset.servicioId);
+    patioDragEstadoOrigen = card.dataset.estadoActual || '';
+    card.classList.add('dragging');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(patioDragServicioId));
+    }
+  });
+
+  wrap.addEventListener('dragend', (e) => {
+    const card = e.target.closest('.kanban-card');
+    if (card) card.classList.remove('dragging');
+    wrap.querySelectorAll('.kanban-col.kanban-col-dragover').forEach(col => col.classList.remove('kanban-col-dragover'));
+    patioDragServicioId = null;
+    patioDragEstadoOrigen = null;
+  });
+
+  wrap.addEventListener('dragover', (e) => {
+    const col = e.target.closest('.kanban-col');
+    if (!col) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    col.classList.add('kanban-col-dragover');
+  });
+
+  wrap.addEventListener('dragleave', (e) => {
+    const col = e.target.closest('.kanban-col');
+    if (!col) return;
+    if (!col.contains(e.relatedTarget)) {
+      col.classList.remove('kanban-col-dragover');
+    }
+  });
+
+  wrap.addEventListener('drop', (e) => {
+    const col = e.target.closest('.kanban-col');
+    if (!col) return;
+    e.preventDefault();
+    col.classList.remove('kanban-col-dragover');
+    const estadoDestino = col.dataset.estado;
+    const srvId = patioDragServicioId || Number(e.dataTransfer?.getData('text/plain'));
+    if (srvId && estadoDestino && estadoDestino !== patioDragEstadoOrigen) {
+      avanzarEstadoPatio(srvId, estadoDestino, false);
+    }
+  });
+}
+
+async function cargarPatioCompleto() {
+  try {
+    const res = await fetchSeguro('/api/servicios/patio/tablero');
+    const data = await leerJsonSeguro(res);
+    if (!res.ok) {
+      console.error('Error cargando tablero de patio:', data.error);
+      return;
+    }
+
+    patioConteosGlobal = data.conteos || {};
+    patioMontosGlobal = data.montos || {};
+    patioActivosGlobal = Array.isArray(data.activos) ? data.activos : [];
+
+    renderizarContadoresPatio();
+    actualizarVisibilidadModoPatio();
+
+    if (patioModoActual === 'kanban') {
+      renderizarTableroKanban();
+    } else {
+      const sel = getValorElemento('select-filtro-estado') || 'Pendiente';
+      setValorElemento('select-filtro-estado', sel);
+      await filtrarPorEstado(sel, estadoFiltroPagina);
+    }
+  } catch (err) {
+    console.error('Error en cargarPatioCompleto:', err);
+  }
+}
+
+function renderizarContadoresPatio() {
+  let totalActivos = 0;
+  let montoActivos = 0;
+
+  ESTADOS_PATIO_TODOS.forEach(est => {
+    const cls = normalizarClaseEstado(est);
+    const cant = Number(patioConteosGlobal[est]) || 0;
+    const monto = Number(patioMontosGlobal[est]) || 0;
+    const countEl = document.getElementById(`patio-count-${cls}`);
+    const montoEl = document.getElementById(`patio-monto-${cls}`);
+    if (countEl) countEl.innerText = cant;
+    if (montoEl) montoEl.innerText = formatearMoneda(monto);
+    if (est !== 'Entregado') {
+      totalActivos += cant;
+      montoActivos += monto;
+    }
+  });
+
+  const subEl = document.getElementById('patio-resumen-activo');
+  if (subEl) {
+    subEl.innerText = `${totalActivos} vehículo(s) activo(s) en patio · ${formatearMoneda(montoActivos)} en curso`;
+  }
+
+  const estadoSel = getValorElemento('select-filtro-estado');
+  document.querySelectorAll('#patio-contadores .patio-stat-card').forEach(btn => {
+    const activo = patioModoActual === 'lista' && btn.dataset.estado === estadoSel;
+    btn.classList.toggle('active', activo);
+  });
+}
+
+function actualizarVisibilidadModoPatio() {
+  const esKanban = patioModoActual === 'kanban';
+  document.getElementById('btn-patio-modo-kanban')?.classList.toggle('active', esKanban);
+  document.getElementById('btn-patio-modo-lista')?.classList.toggle('active', !esKanban);
+  document.getElementById('patio-kanban-wrap')?.classList.toggle('hidden', !esKanban);
+  document.getElementById('patio-lista-wrap')?.classList.toggle('hidden', esKanban);
+  renderizarContadoresPatio();
+}
+
+function cambiarModoPatio(modo) {
+  patioModoActual = modo === 'lista' ? 'lista' : 'kanban';
+  actualizarVisibilidadModoPatio();
+  if (patioModoActual === 'kanban') {
+    renderizarTableroKanban();
+  } else {
+    const sel = getValorElemento('select-filtro-estado') || 'Pendiente';
+    setValorElemento('select-filtro-estado', sel);
+    filtrarPorEstado(sel, 1);
+  }
+}
+
+function seleccionarEstadoDesdeContador(estado) {
+  setValorElemento('select-filtro-estado', estado);
+  patioModoActual = 'lista';
+  actualizarVisibilidadModoPatio();
+  filtrarPorEstado(estado, 1);
+}
+
+function filtrarYOrdenarItemsPatio(lista) {
+  const termino = getValorElemento('patio-buscar').trim().toLowerCase();
+  const mecFiltro = getValorElemento('patio-filtro-mecanico', 'todos');
+  const orden = getValorElemento('patio-orden', 'recientes');
+
+  let filtrados = (Array.isArray(lista) ? lista : []).filter(item => {
+    if (mecFiltro === '__SIN_ASIGNAR__') {
+      if (String(item.mecanico_asignado || '').trim() !== '') return false;
+    } else if (mecFiltro && mecFiltro !== 'todos') {
+      if (String(item.mecanico_asignado || '').trim().toLowerCase() !== mecFiltro.toLowerCase()) return false;
+    }
+
+    if (termino) {
+      const texto = `#${item.servicio_id} ${item.placas || ''} ${item.marca || ''} ${item.modelo || ''} ${item.anio || ''} ${item.cliente_nombre || ''} ${item.cliente_telefono || ''} ${item.diagnostico || ''} ${item.mecanico_asignado || ''}`.toLowerCase();
+      if (!texto.includes(termino)) return false;
+    }
+    return true;
+  });
+
+  if (orden === 'antiguos') {
+    filtrados = [...filtrados].sort((a, b) => {
+      const fA = String(a.fecha || '');
+      const fB = String(b.fecha || '');
+      if (fA !== fB) return fA.localeCompare(fB);
+      return Number(a.servicio_id || 0) - Number(b.servicio_id || 0);
+    });
+  } else if (orden === 'monto') {
+    filtrados = [...filtrados].sort((a, b) => {
+      const tA = (Number(a.costo_piezas) || 0) + (Number(a.costo_mano_obra) || 0);
+      const tB = (Number(b.costo_piezas) || 0) + (Number(b.costo_mano_obra) || 0);
+      return tB - tA;
+    });
+  } else {
+    filtrados = ordenarPorFechaReciente(filtrados);
+  }
+
+  return filtrados;
+}
+
+function aplicarFiltrosPatio() {
+  if (patioModoActual === 'kanban') {
+    renderizarTableroKanban();
+  } else {
+    renderizarListaEstadoPatio(patioListaCacheActual, getValorElemento('select-filtro-estado'));
+  }
+}
+
+async function avanzarEstadoPatio(servicioId, nuevoEstado, pedirConfirmacion = true) {
+  if (pedirConfirmacion && !confirm(`¿Confirmas cambiar la orden #${Number(servicioId)} al estado "${nuevoEstado}"?`)) {
+    return;
+  }
+
+  try {
+    const res = await fetchSeguro(`/api/servicios/${Number(servicioId)}/estado`, {
+      method: 'PUT',
+      body: JSON.stringify({ estado: nuevoEstado })
+    });
+    const data = await leerJsonSeguro(res);
+    if (!res.ok) {
+      alert(data.error || 'No se pudo actualizar el estado.');
+      return;
+    }
+    await cargarPatioCompleto();
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error actualizando estado en patio:', err);
+      alert('Error de conexión al cambiar el estado.');
+    }
+  }
+}
+
+function renderizarTableroKanban() {
+  const filtrados = filtrarYOrdenarItemsPatio(patioActivosGlobal);
+
+  ESTADOS_PATIO_KANBAN.forEach(estado => {
+    const cls = normalizarClaseEstado(estado);
+    const bodyEl = document.getElementById(`kanban-col-${cls}`);
+    const badgeEl = document.getElementById(`kanban-badge-${cls}`);
+    const subEl = document.getElementById(`kanban-sub-${cls}`);
+    if (!bodyEl) return;
+
+    const itemsCol = filtrados.filter(item => item.estado === estado);
+    const totalCol = itemsCol.reduce((acc, it) => acc + (Number(it.costo_piezas) || 0) + (Number(it.costo_mano_obra) || 0), 0);
+
+    if (badgeEl) badgeEl.innerText = itemsCol.length;
+    if (subEl) subEl.innerText = formatearMoneda(totalCol);
+
+    if (itemsCol.length === 0) {
+      bodyEl.innerHTML = '<div class="kanban-empty">Sin vehículos en esta etapa<br><small>Arrastra una tarjeta aquí</small></div>';
+      return;
+    }
+
+    bodyEl.innerHTML = itemsCol.map(item => {
+      const total = (Number(item.costo_piezas) || 0) + (Number(item.costo_mano_obra) || 0);
+      const mecanicoTexto = String(item.mecanico_asignado || '').trim();
+      const evidenciasCount = typeof item.evidencias_count === 'number'
+        ? item.evidencias_count
+        : parseEvidencias(item.evidencias).length;
+      const badgeEstancia = renderBadgeEstanciaPatio(item.fecha, item.estado);
+      const accionSig = obtenerAccionSiguienteEstado(item.estado);
+
+      let btnWhatsApp = '';
+      if (item.estado === 'Cotización') {
+        const urlCot = generarEnlaceWhatsAppCotizacion(
+          item,
+          { nombre: item.cliente_nombre, telefono: item.cliente_telefono },
+          { marca: item.marca, modelo: item.modelo, anio: item.anio, placas: item.placas }
+        );
+        btnWhatsApp = `<a href="${urlCot}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" title="Enviar cotización por WhatsApp" onclick="event.stopPropagation()">💬 Cotiz.</a>`;
+      } else if (item.estado === 'Completado') {
+        const urlListo = generarEnlaceWhatsAppListo(item);
+        btnWhatsApp = `<a href="${urlListo}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" title="Avisar al cliente que su auto está listo" onclick="event.stopPropagation()">💬 Auto listo</a>`;
+      }
+
+      const btnSiguiente = accionSig
+        ? `<button type="button" class="btn btn-sm ${accionSig.clase}" onclick="event.stopPropagation(); avanzarEstadoPatio(${Number(item.servicio_id)}, '${accionSig.siguiente}', true)">${accionSig.etiqueta}</button>`
+        : '';
+
+      return `
+        <article class="kanban-card" draggable="true" data-servicio-id="${Number(item.servicio_id)}" data-estado-actual="${escapeHtml(item.estado)}" onclick="irDirectoAHistorialVehiculo(${Number(item.cliente_id)}, ${Number(item.vehiculo_id)})">
+          <div class="kanban-card-top">
+            <span class="plate-badge-real">${escapeHtml(item.placas)}</span>
+            ${badgeEstancia}
+          </div>
+          <div class="kanban-car-title">${escapeHtml(item.marca)} ${escapeHtml(item.modelo)} <small style="color: var(--text-muted); font-weight: 500;">(${Number(item.anio)})</small></div>
+          <div class="kanban-car-client">
+            <span>👤 ${escapeHtml(item.cliente_nombre)}</span>
+            <span>#${Number(item.servicio_id)}</span>
+          </div>
+          <div class="kanban-car-diag" title="${escapeHtml(item.diagnostico)}">${escapeHtml(item.diagnostico)}</div>
+          <div class="kanban-car-meta">
+            <div>
+              ${mecanicoTexto ? `<span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : '<span style="color: var(--text-muted); font-size: 0.74rem;">Sin mecánico</span>'}
+              ${evidenciasCount > 0 ? `<span style="margin-left: 5px; font-size: 0.74rem; color: var(--text-muted);">📸 ${evidenciasCount}</span>` : ''}
+            </div>
+            <span class="kanban-car-total">${formatearMoneda(total)}</span>
+          </div>
+          <div class="kanban-card-actions">
+            ${btnSiguiente}
+            ${btnWhatsApp}
+            <button type="button" class="btn btn-secondary btn-sm" style="flex: 0 0 auto;" title="Abrir expediente del cliente" onclick="event.stopPropagation(); cargarExpedienteCompleto(${Number(item.cliente_id)}, true)">📂</button>
+          </div>
+        </article>
+      `;
+    }).join('');
+  });
+}
+
 async function filtrarPorEstado(estado, pagina = 1) {
   const contenedor = document.getElementById('contenedor-estado-servicios');
   const pagCont = document.getElementById('paginacion-estado-servicios');
@@ -1669,11 +2016,13 @@ async function filtrarPorEstado(estado, pagina = 1) {
 
   if (!estado) {
     estadoFiltroPagina = 1;
-    contenedor.innerHTML = '<p style="color: var(--text-muted); font-size: 0.9rem;">Selecciona un estado para consultar los vehículos activos.</p>';
+    patioListaCacheActual = [];
+    contenedor.innerHTML = '<p style="color: var(--text-muted); font-size: 0.9rem;">Selecciona un estado para consultar los vehículos.</p>';
     return;
   }
 
   estadoFiltroPagina = Math.max(1, Number(pagina) || 1);
+  renderizarContadoresPatio();
 
   try {
     const res = await fetchSeguro(
@@ -1689,59 +2038,8 @@ async function filtrarPorEstado(estado, pagina = 1) {
       return filtrarPorEstado(estado, paginacion.total_pages);
     }
 
-    const lista = ordenarPorFechaReciente(itemsRaw);
-
-    if (lista.length === 0) {
-      contenedor.innerHTML = `<p style="color: var(--text-muted); font-size: 0.9rem;">No hay órdenes registradas con el estado "${escapeHtml(estado)}".</p>`;
-      return;
-    }
-
-    lista.forEach(item => {
-      const total = (Number(item.costo_piezas) + Number(item.costo_mano_obra)).toFixed(2);
-      const estadoClass = normalizarClaseEstado(item.estado);
-      const textoCreador = escapeHtml(item.creado_por || 'Sistema / Anterior');
-      const textoEditor = item.editado_por ? ` | ✏️ <strong>Editado por:</strong> ${escapeHtml(item.editado_por)}` : '';
-      const esCotizacion = item.estado === 'Cotización';
-      const evidenciasCount = typeof item.evidencias_count === 'number'
-        ? item.evidencias_count
-        : parseEvidencias(item.evidencias).length;
-      const mecanicoTexto = String(item.mecanico_asignado || '').trim();
-
-      const urlWaCot = esCotizacion
-        ? generarEnlaceWhatsAppCotizacion(
-            item,
-            { nombre: item.cliente_nombre, telefono: item.cliente_telefono },
-            { marca: item.marca, modelo: item.modelo, anio: item.anio, placas: item.placas }
-          )
-        : '';
-
-      const card = document.createElement('div');
-      card.className = 'vehicle-card';
-      card.style.marginBottom = '12px';
-      card.innerHTML = `
-        <div class="vehicle-header">
-          <h4>🚘 ${escapeHtml(item.marca)} ${escapeHtml(item.modelo)} (${Number(item.anio)}) — Placas: ${escapeHtml(item.placas)}</h4>
-          <span class="badge badge-${estadoClass}">${escapeHtml(item.estado)}</span>
-        </div>
-        <p style="margin: 4px 0;"><strong>👤 Cliente:</strong> ${escapeHtml(item.cliente_nombre)} | 📞 <strong>Tel:</strong> ${escapeHtml(item.cliente_telefono)}</p>
-        <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${mecanicoTexto ? `| <span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''} ${evidenciasCount > 0 ? `| 📸 <strong>${evidenciasCount} foto(s)</strong>` : ''}</p>
-        <div class="service-card" style="margin-top: 8px;">
-          <p><strong>Diagnóstico / Falla:</strong> ${escapeHtml(item.diagnostico)}</p>
-          <p><strong>Observaciones:</strong> ${escapeHtml(item.trabajo_realizado || 'Pendiente')}</p>
-          <p><strong>Costo Estimado/Total:</strong> $${total} MXN</p>
-          <p style="font-size: 0.78rem; color: var(--text-muted); border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 8px; margin-bottom: 0;">
-            📝 <strong>Registrado por:</strong> ${textoCreador}${textoEditor}
-          </p>
-        </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
-          ${esCotizacion ? `<button type="button" class="btn btn-sm btn-approve" onclick="aprobarCotizacion(${Number(item.servicio_id)}, true)">✅ Aprobar ➔ En Proceso</button>` : ''}
-          ${esCotizacion ? `<a href="${urlWaCot}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Enviar Cotización WA</a>` : ''}
-          <button type="button" class="btn btn-secondary btn-sm" onclick="cargarExpedienteCompleto(${Number(item.cliente_id)}, true)">📂 Ver expediente de ${escapeHtml(item.cliente_nombre)}</button>
-          <button type="button" class="btn btn-sm" onclick="irDirectoAHistorialVehiculo(${Number(item.cliente_id)}, ${Number(item.vehiculo_id)})">🚘 Ver historial de este auto</button>
-        </div>
-      `;
-      contenedor.appendChild(card);
-    });
+    patioListaCacheActual = itemsRaw;
+    renderizarListaEstadoPatio(itemsRaw, estado);
 
     if (pagCont && paginacion && paginacion.total > 0) {
       const inicio = (paginacion.page - 1) * paginacion.limit + 1;
@@ -1757,6 +2055,75 @@ async function filtrarPorEstado(estado, pagina = 1) {
       `;
     }
   } catch (error) { console.error(error); }
+}
+
+function renderizarListaEstadoPatio(itemsRaw, estado) {
+  const contenedor = document.getElementById('contenedor-estado-servicios');
+  if (!contenedor) return;
+  contenedor.innerHTML = '';
+
+  const lista = filtrarYOrdenarItemsPatio(itemsRaw);
+
+  if (lista.length === 0) {
+    contenedor.innerHTML = `<p style="color: var(--text-muted); font-size: 0.9rem;">No hay órdenes en "${escapeHtml(estado || 'este estado')}" que coincidan con los filtros actuales.</p>`;
+    return;
+  }
+
+  lista.forEach(item => {
+    const total = (Number(item.costo_piezas) + Number(item.costo_mano_obra)).toFixed(2);
+    const estadoClass = normalizarClaseEstado(item.estado);
+    const textoCreador = escapeHtml(item.creado_por || 'Sistema / Anterior');
+    const textoEditor = item.editado_por ? ` | ✏️ <strong>Editado por:</strong> ${escapeHtml(item.editado_por)}` : '';
+    const esCotizacion = item.estado === 'Cotización';
+    const esCompletado = item.estado === 'Completado';
+    const evidenciasCount = typeof item.evidencias_count === 'number'
+      ? item.evidencias_count
+      : parseEvidencias(item.evidencias).length;
+    const mecanicoTexto = String(item.mecanico_asignado || '').trim();
+    const badgeEstancia = renderBadgeEstanciaPatio(item.fecha, item.estado);
+    const accionSig = obtenerAccionSiguienteEstado(item.estado);
+
+    const urlWaCot = esCotizacion
+      ? generarEnlaceWhatsAppCotizacion(
+          item,
+          { nombre: item.cliente_nombre, telefono: item.cliente_telefono },
+          { marca: item.marca, modelo: item.modelo, anio: item.anio, placas: item.placas }
+        )
+      : '';
+    const urlWaListo = esCompletado ? generarEnlaceWhatsAppListo(item) : '';
+
+    const card = document.createElement('div');
+    card.className = 'vehicle-card';
+    card.style.marginBottom = '12px';
+    card.innerHTML = `
+      <div class="vehicle-header">
+        <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+          <span class="plate-badge-real">${escapeHtml(item.placas)}</span>
+          <h4 style="margin: 0;">🚘 ${escapeHtml(item.marca)} ${escapeHtml(item.modelo)} (${Number(item.anio)})</h4>
+          ${badgeEstancia}
+        </div>
+        <span class="badge badge-${estadoClass}">${escapeHtml(item.estado)}</span>
+      </div>
+      <p style="margin: 6px 0 4px 0;"><strong>👤 Cliente:</strong> ${escapeHtml(item.cliente_nombre)} | 📞 <strong>Tel:</strong> ${escapeHtml(item.cliente_telefono)} | <strong>Folio:</strong> #${Number(item.servicio_id)}</p>
+      <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${mecanicoTexto ? `| <span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''} ${evidenciasCount > 0 ? `| 📸 <strong>${evidenciasCount} foto(s)</strong>` : ''}</p>
+      <div class="service-card" style="margin-top: 8px;">
+        <p><strong>Diagnóstico / Falla:</strong> ${escapeHtml(item.diagnostico)}</p>
+        <p><strong>Observaciones:</strong> ${escapeHtml(item.trabajo_realizado || 'Pendiente')}</p>
+        <p><strong>Costo Estimado/Total:</strong> $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN</p>
+        <p style="font-size: 0.78rem; color: var(--text-muted); border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 8px; margin-bottom: 0;">
+          📝 <strong>Registrado por:</strong> ${textoCreador}${textoEditor}
+        </p>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+        ${accionSig ? `<button type="button" class="btn btn-sm ${accionSig.clase}" onclick="avanzarEstadoPatio(${Number(item.servicio_id)}, '${accionSig.siguiente}', true)">${accionSig.etiqueta} ➔ ${accionSig.siguiente}</button>` : ''}
+        ${esCotizacion ? `<a href="${urlWaCot}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Enviar Cotización WA</a>` : ''}
+        ${esCompletado ? `<a href="${urlWaListo}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Avisar Auto Listo WA</a>` : ''}
+        <button type="button" class="btn btn-secondary btn-sm" onclick="cargarExpedienteCompleto(${Number(item.cliente_id)}, true)">📂 Ver expediente</button>
+        <button type="button" class="btn btn-sm" onclick="irDirectoAHistorialVehiculo(${Number(item.cliente_id)}, ${Number(item.vehiculo_id)})">🚘 Ver historial del auto</button>
+      </div>
+    `;
+    contenedor.appendChild(card);
+  });
 }
 
 function cambiarPaginaEstado(nuevaPagina) {
