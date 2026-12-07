@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
   <!-- Librerías para generación de PDFs reales (PC y Móvil) -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" defer></script>
@@ -102,7 +102,14 @@
         <button type="button" class="mosaic-tile tile-orange" onclick="navegarA('vista-estados')">
           <div class="tile-icon">📊</div>
           <div class="tile-title">Control de Patio y Cotizaciones</div>
-          <div class="tile-desc">Filtra Cotizaciones, Pendientes, En Proceso, Completados o Entregados con acciones rápidas.</div>
+          <div class="tile-desc">Tablero Kanban de Cotizaciones, En Proceso, Completados y Entregados con avance rápido.</div>
+        </button>
+
+        <button type="button" class="mosaic-tile tile-teal" onclick="navegarA('vista-inventario')">
+          <span id="tile-contador-stock-bajo" class="tile-badge hidden">0</span>
+          <div class="tile-icon">📦</div>
+          <div class="tile-title">Administración de Inventarios</div>
+          <div class="tile-desc">Agrega, edita o elimina productos con precio y stock; se descuentan automáticamente al pasar a En Proceso.</div>
         </button>
 
         <button type="button" id="tile-reportes" class="mosaic-tile tile-cyan hidden" onclick="navegarA('vista-reportes')">
@@ -189,7 +196,7 @@
 
       <div class="card" style="border-left: 5px solid #f59e0b;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-          <h2 style="margin: 0;">🔔 Radar de Mantenimiento y Avisos <span id="contador-alertas" class="badge badge-Pendiente" style="margin-left: 8px;">0</span></h2>
+          <h2 style="margin: 0;">🔔 Radar de Mantenimiento y Avisos <span id="contador-alertas" class="badge badge-warning" style="margin-left: 8px;">0</span></h2>
           <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
             <select id="filtro-alertas-tipo" onchange="renderizarAlertasMantenimiento()" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
               <option value="pendientes">Pendientes de avisar</option>
@@ -226,17 +233,12 @@
           </div>
         </div>
 
-        <!-- 5 Tarjetas-Contador clicables en vivo -->
+        <!-- 4 Tarjetas-Contador clicables en vivo -->
         <div id="patio-contadores" class="patio-stats-strip">
           <button type="button" class="patio-stat-card stat-Cotizacion" data-estado="Cotización" onclick="seleccionarEstadoDesdeContador('Cotización')">
             <div class="patio-stat-head"><span class="stat-dot"></span><span>Cotización</span></div>
             <div class="patio-stat-num" id="patio-count-Cotizacion">0</div>
             <div class="patio-stat-amt" id="patio-monto-Cotizacion">$0.00</div>
-          </button>
-          <button type="button" class="patio-stat-card stat-Pendiente" data-estado="Pendiente" onclick="seleccionarEstadoDesdeContador('Pendiente')">
-            <div class="patio-stat-head"><span class="stat-dot"></span><span>Pendiente</span></div>
-            <div class="patio-stat-num" id="patio-count-Pendiente">0</div>
-            <div class="patio-stat-amt" id="patio-monto-Pendiente">$0.00</div>
           </button>
           <button type="button" class="patio-stat-card stat-En-Proceso" data-estado="En Proceso" onclick="seleccionarEstadoDesdeContador('En Proceso')">
             <div class="patio-stat-head"><span class="stat-dot"></span><span>En Proceso</span></div>
@@ -284,15 +286,6 @@
               <div class="kanban-col-body" id="kanban-col-Cotizacion" data-estado="Cotización"></div>
             </div>
 
-            <div class="kanban-col kanban-col-Pendiente" data-estado="Pendiente">
-              <div class="kanban-col-header">
-                <span class="kanban-col-title">🟡 Pendiente</span>
-                <span class="kanban-col-badge" id="kanban-badge-Pendiente">0</span>
-              </div>
-              <div class="kanban-col-sub" id="kanban-sub-Pendiente">$0.00</div>
-              <div class="kanban-col-body" id="kanban-col-Pendiente" data-estado="Pendiente"></div>
-            </div>
-
             <div class="kanban-col kanban-col-En-Proceso" data-estado="En Proceso">
               <div class="kanban-col-header">
                 <span class="kanban-col-title">🔵 En Proceso</span>
@@ -319,7 +312,6 @@
             <div class="search-group" style="flex: 1; max-width: 340px;">
               <select id="select-filtro-estado" onchange="filtrarPorEstado(this.value, 1)">
                 <option value="Cotización">Cotización (Presupuestos)</option>
-                <option value="Pendiente">Pendiente</option>
                 <option value="En Proceso">En Proceso</option>
                 <option value="Completado">Completado (Listo)</option>
                 <option value="Entregado">Entregado (Historial)</option>
@@ -330,6 +322,45 @@
           <div id="contenedor-estado-servicios" class="results-list" style="margin-top: 14px;"></div>
           <div id="paginacion-estado-servicios" class="pagination-bar"></div>
         </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         PANTALLA 4B: ADMINISTRACIÓN DE INVENTARIOS
+         ========================================================= -->
+    <section id="vista-inventario" class="app-view hidden">
+      <div class="view-header-bar">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <span class="view-breadcrumb">Módulo: Administración de Inventarios</span>
+      </div>
+
+      <div class="card inv-card-shell">
+        <div class="patio-topbar">
+          <div>
+            <h2 style="margin: 0;">📦 Administración de Inventarios</h2>
+            <p class="patio-subtitle">Controla precios y existencias. El stock se descuenta automáticamente cuando una orden pasa a <strong>En Proceso</strong>.</p>
+          </div>
+          <div class="patio-topbar-actions">
+            <button type="button" class="btn btn-sm" onclick="abrirModalProductoInventario()">➕ Nuevo Producto</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cargarInventario(true)">🔄 Actualizar</button>
+          </div>
+        </div>
+
+        <div id="inv-kpis" class="kpi-grid"></div>
+
+        <div class="patio-toolbar">
+          <div class="patio-toolbar-search">
+            <input type="text" id="inv-buscar" placeholder="🔍 Buscar producto por nombre, código/SKU o categoría..." oninput="renderizarTablaInventario()">
+          </div>
+          <select id="inv-filtro-stock" class="patio-toolbar-select" onchange="renderizarTablaInventario()" aria-label="Filtrar por nivel de stock">
+            <option value="todos">📦 Todo el inventario</option>
+            <option value="disponible">🟢 Con stock suficiente</option>
+            <option value="bajo">🟡 Stock bajo</option>
+            <option value="agotado">🔴 Agotado (0)</option>
+          </select>
+        </div>
+
+        <div id="inv-tabla-contenedor" class="table-responsive"></div>
       </div>
     </section>
 
@@ -380,7 +411,6 @@
               <select id="rep-estado">
                 <option value="todos">Todos los estados</option>
                 <option value="Cotización">Solo Cotizaciones</option>
-                <option value="Pendiente">Pendiente</option>
                 <option value="En Proceso">En Proceso</option>
                 <option value="Completado">Completado</option>
                 <option value="Entregado">Entregado</option>
@@ -713,12 +743,25 @@
         <label>Comentarios Generales y Observaciones del Trabajo</label>
         <textarea id="srv-trabajo" rows="2" maxlength="1000" placeholder="Observaciones adicionales, estado del vehículo, etc."></textarea>
         
-        <!-- SECCIÓN DINÁMICA: Añadir Refacciones -->
+        <!-- SECCIÓN DINÁMICA: Añadir Refacciones (Desde Inventario o Manual) -->
         <label style="color: var(--accent); margin-top: 15px;">🛠️ Refacciones / Piezas Utilizadas</label>
+
+        <div class="inv-picker-box">
+          <div style="font-size: 0.8rem; font-weight: 700; color: var(--evidence-title); margin-bottom: 6px;">📦 Seleccionar producto del Inventario (descuenta stock al pasar a En Proceso)</div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <select id="ref-inv-producto" style="flex: 2.5; min-width: 210px;">
+              <option value="">-- Selecciona un producto del inventario --</option>
+            </select>
+            <input type="number" id="ref-inv-cantidad" min="1" value="1" placeholder="Cant." style="width: 86px; flex: 0 0 auto;">
+            <button type="button" id="btn-agregar-ref-inventario" class="btn btn-sm" style="background-color: #14b8a6; color: #042f2e;">📦 Agregar</button>
+          </div>
+        </div>
+
+        <div style="font-size: 0.78rem; color: var(--text-muted); margin: 8px 0 4px 0;">O agrega una refacción externa / manual (no afecta inventario):</div>
         <div style="display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
-          <input type="text" id="ref-nombre" maxlength="120" placeholder="Nombre/Descripción de la pieza (ej. Aceite 5W30)" style="flex: 2; min-width: 180px;">
+          <input type="text" id="ref-nombre" maxlength="120" placeholder="Nombre/Descripción manual (ej. Pieza especial)" style="flex: 2; min-width: 180px;">
           <input type="number" step="0.01" min="0" id="ref-precio" placeholder="Precio ($)" style="flex: 1; min-width: 100px;">
-          <button type="button" id="btn-agregar-refaccion" class="btn btn-sm" style="background-color: #3b82f6;">➕ Agregar</button>
+          <button type="button" id="btn-agregar-refaccion" class="btn btn-sm" style="background-color: #3b82f6;">➕ Manual</button>
         </div>
         
         <div id="lista-refacciones" style="margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px;"></div>
@@ -741,9 +784,8 @@
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
           <div>
             <label>Estado del Servicio</label>
-            <select id="srv-estado">
+            <select id="srv-estado" onchange="actualizarAvisoStockModal()">
               <option value="Cotización">Cotización (Presupuesto Previo)</option>
-              <option value="Pendiente">Pendiente</option>
               <option value="En Proceso">En Proceso</option>
               <option value="Completado">Completado</option>
               <option value="Entregado">Entregado</option>
@@ -755,6 +797,7 @@
             <datalist id="datalist-mecanicos"></datalist>
           </div>
         </div>
+        <p id="srv-stock-aviso" class="srv-stock-note hidden"></p>
 
         <!-- BLOQUE DE EVIDENCIA FOTOGRÁFICA -->
         <div class="evidence-box">
@@ -810,6 +853,60 @@
     </div>
   </div>
 
+  <!-- MODAL: Agregar / Editar Producto de Inventario -->
+  <div id="modal-producto-inventario" class="modal hidden">
+    <div class="modal-content" style="max-width: 540px;">
+      <h3 id="modal-inv-titulo">📦 Nuevo Producto de Inventario</h3>
+      <form id="form-producto-inventario">
+        <input type="hidden" id="inv-id">
+
+        <label>Nombre del Producto / Refacción *</label>
+        <input type="text" id="inv-nombre" required maxlength="180" placeholder="Ej. Aceite Sintético 5W-30 1L">
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label>Código / SKU (Opcional)</label>
+            <input type="text" id="inv-codigo" maxlength="60" placeholder="Ej. ACE-5W30">
+          </div>
+          <div>
+            <label>Categoría</label>
+            <input type="text" id="inv-categoria" list="datalist-categorias-inv" maxlength="80" placeholder="Ej. Aceites y Lubricantes">
+            <datalist id="datalist-categorias-inv">
+              <option value="Aceites y Lubricantes"></option>
+              <option value="Filtros"></option>
+              <option value="Frenos"></option>
+              <option value="Suspensión y Dirección"></option>
+              <option value="Motor y Afinación"></option>
+              <option value="Eléctrico y Baterías"></option>
+              <option value="Consumibles"></option>
+              <option value="General"></option>
+            </datalist>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+          <div>
+            <label>Precio Unitario ($) *</label>
+            <input type="number" id="inv-precio" required step="0.01" min="0" placeholder="0.00">
+          </div>
+          <div>
+            <label>Cantidad en Stock *</label>
+            <input type="number" id="inv-cantidad" required min="0" step="1" placeholder="0">
+          </div>
+          <div>
+            <label>Alerta Stock Mín.</label>
+            <input type="number" id="inv-stock-minimo" min="0" step="1" value="3">
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="submit" id="btn-guardar-producto-inv" class="btn">💾 Guardar Producto</button>
+          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL LIGHTBOX: Visor de Evidencia Fotográfica -->
   <div id="modal-lightbox" class="modal hidden" onclick="cerrarLightbox()">
     <div class="lightbox-content" onclick="event.stopPropagation()">
@@ -819,6 +916,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

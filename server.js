@@ -118,7 +118,8 @@ const uploadMiddleware = multer
     })
   : null;
 
-const ESTADOS_VALIDOS = ['Cotización', 'Pendiente', 'En Proceso', 'Completado', 'Entregado'];
+const ESTADOS_VALIDOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
+const ESTADOS_DESCUENTAN_STOCK = new Set(['En Proceso', 'Completado', 'Entregado']);
 const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic'];
 
 const CONFIG_DEFAULT = {
@@ -180,7 +181,7 @@ if (usePostgres) {
     const comandosInit = [
       `CREATE TABLE IF NOT EXISTS clientes (id SERIAL PRIMARY KEY, nombre VARCHAR(255) NOT NULL, telefono VARCHAR(50) NOT NULL UNIQUE, email VARCHAR(255), notas TEXT, fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `CREATE TABLE IF NOT EXISTS vehiculos (id SERIAL PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, marca VARCHAR(100) NOT NULL, modelo VARCHAR(100) NOT NULL, anio INTEGER NOT NULL, placas VARCHAR(50) NOT NULL UNIQUE, kilometraje INTEGER DEFAULT 0)`,
-      `CREATE TABLE IF NOT EXISTS servicios (id SERIAL PRIMARY KEY, vehiculo_id INTEGER NOT NULL REFERENCES vehiculos(id) ON DELETE CASCADE, fecha VARCHAR(50) NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas NUMERIC(10,2) DEFAULT 0, costo_mano_obra NUMERIC(10,2) DEFAULT 0, estado VARCHAR(50) DEFAULT 'Pendiente', refacciones TEXT, creado_por VARCHAR(100), editado_por VARCHAR(100), proximo_servicio_fecha VARCHAR(50), proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado VARCHAR(120) DEFAULT '')`,
+      `CREATE TABLE IF NOT EXISTS servicios (id SERIAL PRIMARY KEY, vehiculo_id INTEGER NOT NULL REFERENCES vehiculos(id) ON DELETE CASCADE, fecha VARCHAR(50) NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas NUMERIC(10,2) DEFAULT 0, costo_mano_obra NUMERIC(10,2) DEFAULT 0, estado VARCHAR(50) DEFAULT 'En Proceso', refacciones TEXT, creado_por VARCHAR(100), editado_por VARCHAR(100), proximo_servicio_fecha VARCHAR(50), proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado VARCHAR(120) DEFAULT '', stock_descontado INTEGER DEFAULT 0)`,
       // Migraciones seguras para bases de datos ya existentes
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS refacciones TEXT`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS creado_por VARCHAR(100)`,
@@ -192,6 +193,9 @@ if (usePostgres) {
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS kilometraje_ingreso INTEGER DEFAULT 0`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS evidencias TEXT DEFAULT '[]'`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS mecanico_asignado VARCHAR(120) DEFAULT ''`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS stock_descontado INTEGER DEFAULT 0`,
+      `UPDATE servicios SET estado = 'En Proceso' WHERE estado = 'Pendiente'`,
+      `CREATE TABLE IF NOT EXISTS inventario (id SERIAL PRIMARY KEY, codigo VARCHAR(60) DEFAULT '', nombre VARCHAR(180) NOT NULL, categoria VARCHAR(80) DEFAULT 'General', precio NUMERIC(10,2) NOT NULL DEFAULT 0, cantidad INTEGER NOT NULL DEFAULT 0, stock_minimo INTEGER DEFAULT 3, fecha_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `CREATE TABLE IF NOT EXISTS usuarios (id SERIAL PRIMARY KEY, username VARCHAR(50) NOT NULL UNIQUE, password VARCHAR(255) NOT NULL, rol VARCHAR(20) DEFAULT 'empleado')`,
       `CREATE TABLE IF NOT EXISTS configuracion (id INTEGER PRIMARY KEY, nombre_taller VARCHAR(150) DEFAULT 'Tu Taller Mecánico', subtitulo VARCHAR(200) DEFAULT 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ', telefono VARCHAR(60) DEFAULT '', direccion VARCHAR(255) DEFAULT '', logo_url TEXT DEFAULT '', logo_public_id VARCHAR(255) DEFAULT '', tema_default VARCHAR(30) DEFAULT 'default')`,
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS telefono VARCHAR(60) DEFAULT ''`,
@@ -207,7 +211,8 @@ if (usePostgres) {
       `CREATE INDEX IF NOT EXISTS idx_servicios_estado ON servicios(estado)`,
       `CREATE INDEX IF NOT EXISTS idx_servicios_fecha ON servicios(fecha)`,
       `CREATE INDEX IF NOT EXISTS idx_servicios_proximo ON servicios(proximo_servicio_fecha)`,
-      `CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`
+      `CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`,
+      `CREATE INDEX IF NOT EXISTS idx_inventario_nombre ON inventario(nombre)`
     ];
 
     for (const sql of comandosInit) {
@@ -244,7 +249,7 @@ if (usePostgres) {
         db.run('PRAGMA foreign_keys = ON');
         db.run(`CREATE TABLE IF NOT EXISTS clientes (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, telefono TEXT NOT NULL UNIQUE, email TEXT, notas TEXT, fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP)`);
         db.run(`CREATE TABLE IF NOT EXISTS vehiculos (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL, marca TEXT NOT NULL, modelo TEXT NOT NULL, anio INTEGER NOT NULL, placas TEXT NOT NULL UNIQUE, kilometraje INTEGER DEFAULT 0, FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE)`);
-        db.run(`CREATE TABLE IF NOT EXISTS servicios (id INTEGER PRIMARY KEY AUTOINCREMENT, vehiculo_id INTEGER NOT NULL, fecha TEXT NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas REAL DEFAULT 0, costo_mano_obra REAL DEFAULT 0, estado TEXT DEFAULT 'Pendiente', refacciones TEXT, creado_por TEXT, editado_por TEXT, proximo_servicio_fecha TEXT, proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado TEXT DEFAULT '', FOREIGN KEY (vehiculo_id) REFERENCES vehiculos(id) ON DELETE CASCADE)`);
+        db.run(`CREATE TABLE IF NOT EXISTS servicios (id INTEGER PRIMARY KEY AUTOINCREMENT, vehiculo_id INTEGER NOT NULL, fecha TEXT NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas REAL DEFAULT 0, costo_mano_obra REAL DEFAULT 0, estado TEXT DEFAULT 'En Proceso', refacciones TEXT, creado_por TEXT, editado_por TEXT, proximo_servicio_fecha TEXT, proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado TEXT DEFAULT '', stock_descontado INTEGER DEFAULT 0, FOREIGN KEY (vehiculo_id) REFERENCES vehiculos(id) ON DELETE CASCADE)`);
         db.run(`ALTER TABLE servicios ADD COLUMN refacciones TEXT`, () => {});
         db.run(`ALTER TABLE servicios ADD COLUMN creado_por TEXT`, () => {});
         db.run(`ALTER TABLE servicios ADD COLUMN editado_por TEXT`, () => {});
@@ -255,6 +260,9 @@ if (usePostgres) {
         db.run(`ALTER TABLE servicios ADD COLUMN kilometraje_ingreso INTEGER DEFAULT 0`, () => {});
         db.run(`ALTER TABLE servicios ADD COLUMN evidencias TEXT DEFAULT '[]'`, () => {});
         db.run(`ALTER TABLE servicios ADD COLUMN mecanico_asignado TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN stock_descontado INTEGER DEFAULT 0`, () => {});
+        db.run(`UPDATE servicios SET estado = 'En Proceso' WHERE estado = 'Pendiente'`, () => {});
+        db.run(`CREATE TABLE IF NOT EXISTS inventario (id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT DEFAULT '', nombre TEXT NOT NULL, categoria TEXT DEFAULT 'General', precio REAL NOT NULL DEFAULT 0, cantidad INTEGER NOT NULL DEFAULT 0, stock_minimo INTEGER DEFAULT 3, fecha_actualizacion DATETIME DEFAULT CURRENT_TIMESTAMP)`);
         db.run(`CREATE TABLE IF NOT EXISTS configuracion (id INTEGER PRIMARY KEY, nombre_taller TEXT DEFAULT 'Tu Taller Mecánico', subtitulo TEXT DEFAULT 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ', telefono TEXT DEFAULT '', direccion TEXT DEFAULT '', logo_url TEXT DEFAULT '', logo_public_id TEXT DEFAULT '', tema_default TEXT DEFAULT 'default')`);
         db.run(`ALTER TABLE configuracion ADD COLUMN telefono TEXT DEFAULT ''`, () => {});
         db.run(`ALTER TABLE configuracion ADD COLUMN direccion TEXT DEFAULT ''`, () => {});
@@ -269,6 +277,7 @@ if (usePostgres) {
         db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_fecha ON servicios(fecha)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_proximo ON servicios(proximo_servicio_fecha)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_inventario_nombre ON inventario(nombre)`);
         db.run(`CREATE TABLE IF NOT EXISTS usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, rol TEXT DEFAULT 'empleado')`, (err) => {
           if (err) return reject(err);
           Promise.all([crearAdminPorDefecto(), inicializarConfiguracion()])
@@ -333,6 +342,111 @@ function sanitizarJsonArray(raw, maxItems = 50) {
     return JSON.stringify(parsed.slice(0, maxItems));
   } catch (e) {
     return '[]';
+  }
+}
+
+function sanitizarRefacciones(raw, maxItems = 100) {
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(parsed)) return '[]';
+    const limpias = [];
+    for (const item of parsed.slice(0, maxItems)) {
+      if (!item || typeof item !== 'object') continue;
+      const descripcion = String(item.descripcion || '').trim().slice(0, 150);
+      if (!descripcion) continue;
+      const prodId = parseInt(item.producto_id, 10);
+      if (!isNaN(prodId) && prodId > 0) {
+        const cantidad = Math.max(1, parseInt(item.cantidad, 10) || 1);
+        const precioRaw = Math.max(0, parseFloat(item.precio) || 0);
+        const precioUnitario = item.precio_unitario !== undefined
+          ? Math.max(0, parseFloat(item.precio_unitario) || 0)
+          : Number((precioRaw / cantidad).toFixed(2));
+        limpias.push({
+          producto_id: prodId,
+          descripcion,
+          cantidad,
+          precio_unitario: Number(precioUnitario.toFixed(2)),
+          precio: Number((precioUnitario * cantidad).toFixed(2))
+        });
+      } else {
+        const precio = Math.max(0, parseFloat(item.precio) || 0);
+        limpias.push({
+          descripcion,
+          precio: Number(precio.toFixed(2))
+        });
+      }
+    }
+    return JSON.stringify(limpias);
+  } catch (e) {
+    return '[]';
+  }
+}
+
+function extraerMapaCantidadesInventario(raw) {
+  const mapa = new Map();
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(parsed)) return mapa;
+    parsed.forEach(item => {
+      if (!item || typeof item !== 'object') return;
+      const prodId = parseInt(item.producto_id, 10);
+      if (isNaN(prodId) || prodId <= 0) return;
+      const cantidad = Math.max(1, parseInt(item.cantidad, 10) || 1);
+      const prev = mapa.get(prodId) || { cantidad: 0, descripcion: String(item.descripcion || `Producto #${prodId}`) };
+      prev.cantidad += cantidad;
+      mapa.set(prodId, prev);
+    });
+  } catch (e) {}
+  return mapa;
+}
+
+async function ajustarStockInventario(mapaAnterior, mapaNuevo) {
+  const ids = new Set([...mapaAnterior.keys(), ...mapaNuevo.keys()]);
+  if (ids.size === 0) return;
+
+  const cambios = [];
+  for (const prodId of ids) {
+    const prevQty = mapaAnterior.get(prodId)?.cantidad || 0;
+    const newQty = mapaNuevo.get(prodId)?.cantidad || 0;
+    const delta = newQty - prevQty;
+    if (delta === 0) continue;
+    const nombreFallback = mapaNuevo.get(prodId)?.descripcion || mapaAnterior.get(prodId)?.descripcion || `Producto #${prodId}`;
+    cambios.push({ prodId, delta, nombreFallback });
+  }
+
+  if (cambios.length === 0) return;
+
+  // 1. Pre-validación de stock antes de modificar ningún producto
+  for (const cambio of cambios) {
+    if (cambio.delta > 0) {
+      const rows = await queryDB('SELECT id, nombre, cantidad FROM inventario WHERE id = $1', [cambio.prodId]);
+      if (rows.length === 0) {
+        const err = new Error(`El producto "${cambio.nombreFallback}" ya no existe en el inventario.`);
+        err.statusCode = 400;
+        throw err;
+      }
+      const disponible = Number(rows[0].cantidad) || 0;
+      if (disponible < cambio.delta) {
+        const err = new Error(`Stock insuficiente para "${rows[0].nombre}": disponible ${disponible}, requerido ${cambio.delta}.`);
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+  }
+
+  // 2. Aplicar descuentos y/o devoluciones exactas
+  for (const cambio of cambios) {
+    if (cambio.delta > 0) {
+      await queryDB(
+        'UPDATE inventario SET cantidad = cantidad - $1, fecha_actualizacion = CURRENT_TIMESTAMP WHERE id = $2',
+        [cambio.delta, cambio.prodId]
+      );
+    } else if (cambio.delta < 0) {
+      await queryDB(
+        'UPDATE inventario SET cantidad = cantidad + $1, fecha_actualizacion = CURRENT_TIMESTAMP WHERE id = $2',
+        [Math.abs(cambio.delta), cambio.prodId]
+      );
+    }
   }
 }
 
@@ -958,6 +1072,114 @@ app.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
   }
 });
 
+// --- RUTAS DE ADMINISTRACIÓN DE INVENTARIO ---
+app.get('/api/inventario', verificarToken, async (req, res) => {
+  try {
+    const rows = await queryDB(
+      'SELECT id, codigo, nombre, categoria, precio, cantidad, stock_minimo, fecha_actualizacion FROM inventario ORDER BY nombre ASC, id DESC'
+    );
+    res.json(rows.map(r => ({
+      ...r,
+      precio: Number(r.precio) || 0,
+      cantidad: Number(r.cantidad) || 0,
+      stock_minimo: Number(r.stock_minimo) || 0
+    })));
+  } catch (err) {
+    console.error('Error en GET /api/inventario:', err.message);
+    res.status(500).json({ error: 'Error al consultar el inventario.' });
+  }
+});
+
+app.post('/api/inventario', verificarToken, async (req, res) => {
+  const codigo = String(req.body.codigo || '').trim().toUpperCase().slice(0, 60);
+  const nombre = String(req.body.nombre || '').trim().slice(0, 180);
+  const categoria = String(req.body.categoria || 'General').trim().slice(0, 80) || 'General';
+  const precio = Math.max(0, Number((parseFloat(req.body.precio) || 0).toFixed(2)));
+  const cantidad = Math.max(0, parseInt(req.body.cantidad, 10) || 0);
+  const stock_minimo = Math.max(0, parseInt(req.body.stock_minimo, 10) || 3);
+
+  if (!nombre) {
+    return res.status(400).json({ error: 'El nombre del producto es obligatorio.' });
+  }
+
+  try {
+    if (codigo) {
+      const dup = await queryDB('SELECT id FROM inventario WHERE LOWER(codigo) = LOWER($1) LIMIT 1', [codigo]);
+      if (dup.length > 0) {
+        return res.status(400).json({ error: `Ya existe un producto con el código "${codigo}".` });
+      }
+    }
+
+    const rows = await queryDB(
+      `INSERT INTO inventario (codigo, nombre, categoria, precio, cantidad, stock_minimo)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [codigo, nombre, categoria, precio, cantidad, stock_minimo]
+    );
+    res.json({ id: rows[0]?.id, message: 'Producto agregado al inventario.' });
+  } catch (err) {
+    console.error('Error en POST /api/inventario:', err.message);
+    res.status(500).json({ error: 'Error al guardar el producto en inventario.' });
+  }
+});
+
+app.put('/api/inventario/:id', verificarToken, async (req, res) => {
+  const prodId = parseInt(req.params.id, 10);
+  const codigo = String(req.body.codigo || '').trim().toUpperCase().slice(0, 60);
+  const nombre = String(req.body.nombre || '').trim().slice(0, 180);
+  const categoria = String(req.body.categoria || 'General').trim().slice(0, 80) || 'General';
+  const precio = Math.max(0, Number((parseFloat(req.body.precio) || 0).toFixed(2)));
+  const cantidad = Math.max(0, parseInt(req.body.cantidad, 10) || 0);
+  const stock_minimo = Math.max(0, parseInt(req.body.stock_minimo, 10) || 3);
+
+  if (isNaN(prodId) || !nombre) {
+    return res.status(400).json({ error: 'Datos del producto inválidos.' });
+  }
+
+  try {
+    const existe = await queryDB('SELECT id FROM inventario WHERE id = $1', [prodId]);
+    if (existe.length === 0) {
+      return res.status(404).json({ error: 'Producto no encontrado.' });
+    }
+    if (codigo) {
+      const dup = await queryDB('SELECT id FROM inventario WHERE LOWER(codigo) = LOWER($1) AND id != $2 LIMIT 1', [codigo, prodId]);
+      if (dup.length > 0) {
+        return res.status(400).json({ error: `El código "${codigo}" ya pertenece a otro producto.` });
+      }
+    }
+
+    await queryDB(
+      `UPDATE inventario
+       SET codigo = $1, nombre = $2, categoria = $3, precio = $4, cantidad = $5,
+           stock_minimo = $6, fecha_actualizacion = CURRENT_TIMESTAMP
+       WHERE id = $7`,
+      [codigo, nombre, categoria, precio, cantidad, stock_minimo, prodId]
+    );
+    res.json({ message: 'Producto actualizado correctamente.' });
+  } catch (err) {
+    console.error('Error en PUT /api/inventario/:id:', err.message);
+    res.status(500).json({ error: 'Error al actualizar el producto.' });
+  }
+});
+
+app.delete('/api/inventario/:id', verificarToken, async (req, res) => {
+  const prodId = parseInt(req.params.id, 10);
+  if (isNaN(prodId)) {
+    return res.status(400).json({ error: 'ID de producto inválido.' });
+  }
+
+  try {
+    const existe = await queryDB('SELECT id FROM inventario WHERE id = $1', [prodId]);
+    if (existe.length === 0) {
+      return res.status(404).json({ error: 'Producto no encontrado.' });
+    }
+    await queryDB('DELETE FROM inventario WHERE id = $1', [prodId]);
+    res.json({ message: 'Producto eliminado del inventario.' });
+  } catch (err) {
+    console.error('Error en DELETE /api/inventario/:id:', err.message);
+    res.status(500).json({ error: 'Error al eliminar el producto.' });
+  }
+});
+
 // --- RUTAS DE ÓRDENES DE SERVICIO Y COTIZACIONES ---
 app.post('/api/servicios', verificarToken, async (req, res) => {
   const vehiculo_id = parseInt(req.body.vehiculo_id, 10);
@@ -966,8 +1188,8 @@ app.post('/api/servicios', verificarToken, async (req, res) => {
   const trabajo_realizado = String(req.body.trabajo_realizado || '').trim();
   const costo_piezas = Math.max(0, parseFloat(req.body.costo_piezas) || 0);
   const costo_mano_obra = Math.max(0, parseFloat(req.body.costo_mano_obra) || 0);
-  const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'Pendiente';
-  const refacciones = sanitizarJsonArray(req.body.refacciones, 100);
+  const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
+  const refacciones = sanitizarRefacciones(req.body.refacciones, 100);
   const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
   const kilometraje_ingreso = Math.max(0, parseInt(req.body.kilometraje_ingreso, 10) || 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
@@ -984,17 +1206,34 @@ app.post('/api/servicios', verificarToken, async (req, res) => {
     return res.status(400).json({ error: 'El motivo de ingreso / falla es obligatorio.' });
   }
 
+  const debeDescontar = ESTADOS_DESCUENTAN_STOCK.has(estado);
+  const mapaAnterior = new Map();
+  const mapaNuevo = debeDescontar ? extraerMapaCantidadesInventario(refacciones) : new Map();
+  let stockModificado = false;
+
   try {
+    if (mapaNuevo.size > 0) {
+      await ajustarStockInventario(mapaAnterior, mapaNuevo);
+      stockModificado = true;
+    }
+
+    const stock_descontado = debeDescontar ? 1 : 0;
     const rows = await queryDB(
-      `INSERT INTO servicios (vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias, mecanico_asignado)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $13, $14, $15)`,
-      [vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, kilometraje_ingreso, evidencias, mecanico_asignado]
+      `INSERT INTO servicios (vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias, mecanico_asignado, stock_descontado)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $13, $14, $15, $16)`,
+      [vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, kilometraje_ingreso, evidencias, mecanico_asignado, stock_descontado]
     );
 
     await actualizarKilometrajeVehiculoSiMayor(vehiculo_id, kilometraje_ingreso);
 
     res.json({ id: rows[0]?.id, message: 'Orden registrada.' });
   } catch (err) {
+    if (stockModificado) {
+      await ajustarStockInventario(mapaNuevo, mapaAnterior).catch(() => {});
+    }
+    if (err.statusCode === 400) {
+      return res.status(400).json({ error: err.message });
+    }
     console.error('Error registrando orden:', err.message);
     res.status(500).json({ error: `Error al guardar la orden (${err.code || 'DB'}).` });
   }
@@ -1008,8 +1247,8 @@ app.put('/api/servicios/:id', verificarToken, async (req, res) => {
   const trabajo_realizado = String(req.body.trabajo_realizado || '').trim();
   const costo_piezas = Math.max(0, parseFloat(req.body.costo_piezas) || 0);
   const costo_mano_obra = Math.max(0, parseFloat(req.body.costo_mano_obra) || 0);
-  const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'Pendiente';
-  const refacciones = sanitizarJsonArray(req.body.refacciones, 100);
+  const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
+  const refacciones = sanitizarRefacciones(req.body.refacciones, 100);
   const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
   const kilometraje_ingreso = Math.max(0, parseInt(req.body.kilometraje_ingreso, 10) || 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
@@ -1026,15 +1265,33 @@ app.put('/api/servicios/:id', verificarToken, async (req, res) => {
     return res.status(400).json({ error: 'El motivo de ingreso / falla es obligatorio.' });
   }
 
+  let stockModificado = false;
+  let mapaAnterior = new Map();
+  let mapaNuevo = new Map();
+
   try {
+    const existentes = await queryDB('SELECT id, estado, refacciones, stock_descontado FROM servicios WHERE id = $1', [srvId]);
+    if (existentes.length === 0) {
+      return res.status(404).json({ error: 'Orden de servicio no encontrada.' });
+    }
+    const ordenActual = existentes[0];
+    const anteriorDescontado = Number(ordenActual.stock_descontado) === 1;
+    const nuevoDescontado = ESTADOS_DESCUENTAN_STOCK.has(estado);
+
+    mapaAnterior = anteriorDescontado ? extraerMapaCantidadesInventario(ordenActual.refacciones) : new Map();
+    mapaNuevo = nuevoDescontado ? extraerMapaCantidadesInventario(refacciones) : new Map();
+
+    await ajustarStockInventario(mapaAnterior, mapaNuevo);
+    stockModificado = true;
+
     await queryDB(
       `UPDATE servicios
        SET fecha = $1, diagnostico = $2, trabajo_realizado = $3, costo_piezas = $4, costo_mano_obra = $5,
            estado = $6, refacciones = $7, editado_por = $8, proximo_servicio_fecha = $9,
            proximo_servicio_km = $10, proximo_motivo = $11, kilometraje_ingreso = $12,
-           evidencias = $13, mecanico_asignado = $14
-       WHERE id = $15`,
-      [fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, editado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, kilometraje_ingreso, evidencias, mecanico_asignado, srvId]
+           evidencias = $13, mecanico_asignado = $14, stock_descontado = $15
+       WHERE id = $16`,
+      [fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, editado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, kilometraje_ingreso, evidencias, mecanico_asignado, nuevoDescontado ? 1 : 0, srvId]
     );
 
     if (!isNaN(vehiculo_id)) {
@@ -1043,12 +1300,18 @@ app.put('/api/servicios/:id', verificarToken, async (req, res) => {
 
     res.json({ message: 'Servicio actualizado.' });
   } catch (err) {
+    if (stockModificado) {
+      await ajustarStockInventario(mapaNuevo, mapaAnterior).catch(() => {});
+    }
+    if (err.statusCode === 400) {
+      return res.status(400).json({ error: err.message });
+    }
     console.error('Error actualizando orden:', err.message);
     res.status(500).json({ error: `Error al actualizar la orden (${err.code || 'DB'}).` });
   }
 });
 
-// Cambio rápido de estado (ej. aprobar Cotización -> En Proceso)
+// Cambio rápido de estado (ej. aprobar Cotización -> En Proceso con descuento automático de stock)
 app.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   const estado = String(req.body.estado || '').trim();
@@ -1058,10 +1321,41 @@ app.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
     return res.status(400).json({ error: 'ID de orden o estado inválido.' });
   }
 
+  let stockModificado = false;
+  let mapaAnterior = new Map();
+  let mapaNuevo = new Map();
+
   try {
-    await queryDB('UPDATE servicios SET estado = $1, editado_por = $2 WHERE id = $3', [estado, editado_por, srvId]);
-    res.json({ message: `Estado actualizado a ${estado}.` });
+    const existentes = await queryDB('SELECT id, estado, refacciones, stock_descontado FROM servicios WHERE id = $1', [srvId]);
+    if (existentes.length === 0) {
+      return res.status(404).json({ error: 'Orden de servicio no encontrada.' });
+    }
+    const ordenActual = existentes[0];
+    const anteriorDescontado = Number(ordenActual.stock_descontado) === 1;
+    const nuevoDescontado = ESTADOS_DESCUENTAN_STOCK.has(estado);
+
+    if (anteriorDescontado !== nuevoDescontado) {
+      mapaAnterior = anteriorDescontado ? extraerMapaCantidadesInventario(ordenActual.refacciones) : new Map();
+      mapaNuevo = nuevoDescontado ? extraerMapaCantidadesInventario(ordenActual.refacciones) : new Map();
+      await ajustarStockInventario(mapaAnterior, mapaNuevo);
+      stockModificado = true;
+    }
+
+    await queryDB(
+      'UPDATE servicios SET estado = $1, editado_por = $2, stock_descontado = $3 WHERE id = $4',
+      [estado, editado_por, nuevoDescontado ? 1 : 0, srvId]
+    );
+    res.json({
+      message: `Estado actualizado a ${estado}.`,
+      stock_descontado: nuevoDescontado ? 1 : 0
+    });
   } catch (err) {
+    if (stockModificado) {
+      await ajustarStockInventario(mapaNuevo, mapaAnterior).catch(() => {});
+    }
+    if (err.statusCode === 400) {
+      return res.status(400).json({ error: err.message });
+    }
     console.error('Error cambiando estado rápido:', err.message);
     res.status(500).json({ error: 'Error al cambiar el estado de la orden.' });
   }
@@ -1129,7 +1423,7 @@ app.get('/api/servicios/patio/tablero', verificarToken, async (req, res) => {
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
          JOIN clientes c ON v.cliente_id = c.id
-         WHERE s.estado IN ('Cotización', 'Pendiente', 'En Proceso', 'Completado')
+         WHERE s.estado IN ('Cotización', 'En Proceso', 'Completado')
          ORDER BY s.fecha DESC, s.id DESC`
       )
     ]);
@@ -1296,7 +1590,7 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
       const piezas = Number(o.costo_piezas) || 0;
       const obra = Number(o.costo_mano_obra) || 0;
       const total = piezas + obra;
-      const est = o.estado || 'Pendiente';
+      const est = o.estado || 'En Proceso';
 
       if (!porEstadoMap[est]) {
         porEstadoMap[est] = { estado: est, cantidad: 0, piezas: 0, mano_obra: 0, total: 0 };
@@ -1349,10 +1643,11 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
               if (!nombreOrig) return;
               const clave = nombreOrig.toLowerCase();
               const precio = Number(r.precio) || 0;
+              const cantVendida = Math.max(1, parseInt(r.cantidad, 10) || 1);
               if (!topRefaccionesMap[clave]) {
                 topRefaccionesMap[clave] = { descripcion: nombreOrig, cantidad: 0, total: 0 };
               }
-              topRefaccionesMap[clave].cantidad += 1;
+              topRefaccionesMap[clave].cantidad += cantVendida;
               topRefaccionesMap[clave].total += precio;
             });
           }

@@ -21,6 +21,8 @@ let patioMontosGlobal = {};
 let patioListaCacheActual = [];
 let patioDragServicioId = null;
 let patioDragEstadoOrigen = null;
+let inventarioGlobal = [];
+let servicioEditandoStockOriginal = new Map();
 let infraConfigGlobal = { baseDatos: 'Verificando...', cloudinaryActivo: false };
 let configTallerGlobal = {
   nombre_taller: 'Tu Taller Mecánico',
@@ -119,7 +121,7 @@ function ordenarPorFechaReciente(lista) {
 }
 
 function normalizarClaseEstado(estado) {
-  return String(estado || 'Pendiente')
+  return String(estado || 'En Proceso')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, '-');
@@ -236,7 +238,7 @@ function navegarA(vistaDestino) {
 
   const mainCont = document.getElementById('main-container');
   if (mainCont) {
-    if (vistaDestino === 'vista-reportes' || vistaDestino === 'vista-estados') {
+    if (vistaDestino === 'vista-reportes' || vistaDestino === 'vista-estados' || vistaDestino === 'vista-inventario') {
       mainCont.classList.add('container-wide');
     } else {
       mainCont.classList.remove('container-wide');
@@ -262,6 +264,8 @@ function navegarA(vistaDestino) {
   } else if (vistaDestino === 'vista-estados') {
     cargarListaMecanicos();
     cargarPatioCompleto();
+  } else if (vistaDestino === 'vista-inventario') {
+    cargarInventario(true);
   } else if (vistaDestino === 'vista-reportes') {
     cargarEstadoInfraestructura();
     cargarListaMecanicos();
@@ -487,10 +491,82 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('btn-agregar-refaccion').addEventListener('click', agregarRefaccionDinamica);
+  document.getElementById('btn-agregar-ref-inventario')?.addEventListener('click', agregarRefaccionDesdeInventario);
+  document.getElementById('ref-inv-cantidad')?.addEventListener('keyup', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      agregarRefaccionDesdeInventario();
+    }
+  });
   document.getElementById('ref-precio').addEventListener('keyup', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       agregarRefaccionDinamica();
+    }
+  });
+
+  // --- DELEGACIÓN Y FORMULARIO DE INVENTARIO ---
+  document.getElementById('inv-tabla-contenedor')?.addEventListener('click', (e) => {
+    const btnEdit = e.target.closest('.js-inv-edit');
+    if (btnEdit) {
+      editarProductoInventarioPorId(Number(btnEdit.dataset.invId));
+      return;
+    }
+    const btnDel = e.target.closest('.js-inv-del');
+    if (btnDel) {
+      eliminarProductoInventario(Number(btnDel.dataset.invId));
+      return;
+    }
+    const btnStep = e.target.closest('.js-inv-step');
+    if (btnStep) {
+      ajustarCantidadRapidaInventario(Number(btnStep.dataset.invId), Number(btnStep.dataset.delta));
+    }
+  });
+
+  document.getElementById('form-producto-inventario')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btnGuardar = document.getElementById('btn-guardar-producto-inv');
+    const prodId = getValorElemento('inv-id').trim();
+    const payload = {
+      nombre: getValorElemento('inv-nombre').trim(),
+      codigo: getValorElemento('inv-codigo').trim(),
+      categoria: getValorElemento('inv-categoria').trim() || 'General',
+      precio: Math.max(0, parseFloat(getValorElemento('inv-precio')) || 0),
+      cantidad: Math.max(0, parseInt(getValorElemento('inv-cantidad'), 10) || 0),
+      stock_minimo: Math.max(0, parseInt(getValorElemento('inv-stock-minimo'), 10) || 0)
+    };
+
+    if (!payload.nombre) {
+      alert('El nombre del producto es obligatorio.');
+      return;
+    }
+
+    if (btnGuardar) {
+      btnGuardar.disabled = true;
+      btnGuardar.innerText = 'Guardando...';
+    }
+
+    try {
+      const method = prodId ? 'PUT' : 'POST';
+      const url = prodId ? `/api/inventario/${Number(prodId)}` : '/api/inventario';
+      const res = await fetchSeguro(url, { method, body: JSON.stringify(payload) });
+      const data = await leerJsonSeguro(res);
+      if (res.ok) {
+        cerrarModales();
+        await cargarInventario(true);
+      } else {
+        alert(data.error || 'No se pudo guardar el producto.');
+      }
+    } catch (err) {
+      if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+        console.error('Error guardando producto:', err);
+        alert('Error de conexión al guardar el producto.');
+      }
+    } finally {
+      if (btnGuardar) {
+        btnGuardar.disabled = false;
+        btnGuardar.innerText = '💾 Guardar Producto';
+      }
     }
   });
 
@@ -615,7 +691,7 @@ document.addEventListener('DOMContentLoaded', () => {
         evidencias: JSON.stringify(Array.isArray(evidenciasTemporales) ? evidenciasTemporales : []),
         costo_piezas: Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0),
         costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
-        estado: getValorElemento('srv-estado', 'Pendiente'),
+        estado: getValorElemento('srv-estado', 'En Proceso'),
         mecanico_asignado: getValorElemento('srv-mecanico').trim(),
         proximo_servicio_fecha: getValorElemento('srv-proximo-fecha'),
         proximo_servicio_km: Math.max(0, parseInt(getValorElemento('srv-proximo-km'), 10) || 0),
@@ -645,6 +721,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           cargarAlertasMantenimiento();
           cargarListaMecanicos();
+          cargarInventario(vistaActual === 'vista-inventario');
         } else {
           alert(result.error || `No se pudo guardar la orden (Código ${res.status}).`);
         }
@@ -917,6 +994,7 @@ function verificarSesionActiva() {
     cargarAlertasMantenimiento();
     cargarEstadoInfraestructura();
     cargarListaMecanicos();
+    cargarInventario(false);
   } else {
     document.getElementById('login-overlay').classList.remove('hidden');
     document.getElementById('main-container').style.display = 'none';
@@ -932,10 +1010,10 @@ async function cargarEstadoInfraestructura() {
     if (bar) {
       const dbBadge = infraConfigGlobal.baseDatos.includes('PostgreSQL')
         ? '<span class="badge badge-Completado">🗄️ BD: PostgreSQL (Nube)</span>'
-        : '<span class="badge badge-Pendiente">🗄️ BD: SQLite (Local)</span>';
+        : '<span class="badge badge-warning">🗄️ BD: SQLite (Local)</span>';
       const cloudBadge = infraConfigGlobal.cloudinaryActivo
         ? '<span class="badge badge-Completado">☁️ Fotos: Cloudinary Activo</span>'
-        : '<span class="badge badge-Pendiente">☁️ Fotos: Modo Temporal (Configura Cloudinary)</span>';
+        : '<span class="badge badge-warning">☁️ Fotos: Modo Temporal (Configura Cloudinary)</span>';
       bar.innerHTML = `${dbBadge} ${cloudBadge}`;
     }
   } catch (e) {}
@@ -956,6 +1034,8 @@ function cerrarSesion() {
   patioConteosGlobal = {};
   patioMontosGlobal = {};
   patioListaCacheActual = [];
+  inventarioGlobal = [];
+  servicioEditandoStockOriginal = new Map();
   vistaActual = 'vista-menu';
   vistaAnterior = 'vista-menu';
   localStorage.removeItem('taller_token');
@@ -1095,7 +1175,10 @@ function generarEnlaceWhatsAppCotizacion(servicio, cliente, vehiculo) {
 
   let desglose = '';
   if (refs.length > 0) {
-    desglose = refs.map(r => `• ${r.descripcion}: $${Number(r.precio).toFixed(2)}`).join('\n');
+    desglose = refs.map(r => {
+      const qtyTxt = Number(r.cantidad) > 1 ? ` (x${Number(r.cantidad)})` : '';
+      return `• ${r.descripcion}${qtyTxt}: $${Number(r.precio).toFixed(2)}`;
+    }).join('\n');
   } else if (Number(servicio.costo_piezas) > 0) {
     desglose = `• Refacciones: $${Number(servicio.costo_piezas).toFixed(2)}`;
   }
@@ -1206,6 +1289,321 @@ async function marcarAvisoEnviado(servicioId, estadoEnviado) {
   }
 }
 
+// =========================================================================
+// MÓDULO DE ADMINISTRACIÓN DE INVENTARIOS Y STOCK AUTOMÁTICO
+// =========================================================================
+async function cargarInventario(renderizar = false) {
+  try {
+    const res = await fetchSeguro('/api/inventario');
+    if (!res.ok) return;
+    const data = await leerJsonSeguro(res);
+    inventarioGlobal = Array.isArray(data) ? data : [];
+
+    const bajos = inventarioGlobal.filter(p => Number(p.cantidad) <= Number(p.stock_minimo || 0)).length;
+    const tileBadge = document.getElementById('tile-contador-stock-bajo');
+    if (tileBadge) {
+      tileBadge.innerText = bajos;
+      tileBadge.classList.toggle('hidden', bajos === 0);
+    }
+
+    poblarSelectorInventarioOrden();
+
+    if (renderizar || vistaActual === 'vista-inventario') {
+      renderizarVistaInventario();
+    }
+  } catch (err) {
+    console.error('Error cargando inventario:', err);
+  }
+}
+
+function renderizarVistaInventario() {
+  const kpisEl = document.getElementById('inv-kpis');
+  if (kpisEl) {
+    const totalProductos = inventarioGlobal.length;
+    const totalUnidades = inventarioGlobal.reduce((acc, p) => acc + (Number(p.cantidad) || 0), 0);
+    const valorTotal = inventarioGlobal.reduce((acc, p) => acc + ((Number(p.precio) || 0) * (Number(p.cantidad) || 0)), 0);
+    const stockBajo = inventarioGlobal.filter(p => Number(p.cantidad) > 0 && Number(p.cantidad) <= Number(p.stock_minimo || 0)).length;
+    const agotados = inventarioGlobal.filter(p => Number(p.cantidad) <= 0).length;
+
+    kpisEl.innerHTML = `
+      <div class="kpi-card" style="border-top-color: #14b8a6;">
+        <div class="kpi-label">Productos Registrados</div>
+        <div class="kpi-value">${totalProductos}</div>
+        <div class="kpi-sub">En catálogo del taller</div>
+      </div>
+      <div class="kpi-card" style="border-top-color: #3b82f6;">
+        <div class="kpi-label">Unidades en Stock</div>
+        <div class="kpi-value">${totalUnidades.toLocaleString('es-MX')}</div>
+        <div class="kpi-sub">Piezas disponibles</div>
+      </div>
+      <div class="kpi-card" style="border-top-color: #10b981;">
+        <div class="kpi-label">Valor del Inventario</div>
+        <div class="kpi-value" style="color: var(--kpi-green);">${formatearMoneda(valorTotal)}</div>
+        <div class="kpi-sub">Precio × Existencias</div>
+      </div>
+      <div class="kpi-card" style="border-top-color: ${agotados > 0 ? '#ef4444' : '#f59e0b'};">
+        <div class="kpi-label">Alertas de Stock</div>
+        <div class="kpi-value" style="color: ${agotados > 0 ? '#f87171' : '#fbbf24'};">${stockBajo + agotados}</div>
+        <div class="kpi-sub">${agotados} agotado(s) · ${stockBajo} bajo mínimo</div>
+      </div>
+    `;
+  }
+  renderizarTablaInventario();
+}
+
+function renderizarTablaInventario() {
+  const cont = document.getElementById('inv-tabla-contenedor');
+  if (!cont) return;
+
+  const termino = getValorElemento('inv-buscar').trim().toLowerCase();
+  const filtroStock = getValorElemento('inv-filtro-stock', 'todos');
+
+  const filtrados = inventarioGlobal.filter(p => {
+    const qty = Number(p.cantidad) || 0;
+    const min = Number(p.stock_minimo) || 0;
+    if (filtroStock === 'agotado' && qty > 0) return false;
+    if (filtroStock === 'bajo' && !(qty > 0 && qty <= min)) return false;
+    if (filtroStock === 'disponible' && qty <= min) return false;
+
+    if (termino) {
+      const texto = `${p.codigo || ''} ${p.nombre || ''} ${p.categoria || ''}`.toLowerCase();
+      if (!texto.includes(termino)) return false;
+    }
+    return true;
+  });
+
+  if (filtrados.length === 0) {
+    cont.innerHTML = inventarioGlobal.length === 0
+      ? '<p style="color: var(--text-muted); font-size: 0.9rem; padding: 12px 0;">Aún no hay productos en el inventario. Haz clic en <strong>"➕ Nuevo Producto"</strong> para agregar el primero.</p>'
+      : '<p style="color: var(--text-muted); font-size: 0.9rem; padding: 12px 0;">No se encontraron productos con ese criterio de búsqueda.</p>';
+    return;
+  }
+
+  const rowsHtml = filtrados.map(p => {
+    const qty = Number(p.cantidad) || 0;
+    const min = Number(p.stock_minimo) || 0;
+    const precio = Number(p.precio) || 0;
+    const valorLinea = qty * precio;
+
+    let badgeStock = `<span class="badge badge-Completado">${qty} disp.</span>`;
+    if (qty <= 0) {
+      badgeStock = '<span class="badge badge-danger">0 · Agotado</span>';
+    } else if (qty <= min) {
+      badgeStock = `<span class="badge badge-warning">${qty} · Bajo</span>`;
+    }
+
+    return `
+      <tr>
+        <td class="nowrap-cell">${p.codigo ? `<span class="plate-pill">${escapeHtml(p.codigo)}</span>` : '<span style="color: var(--text-muted);">—</span>'}</td>
+        <td><strong>${escapeHtml(p.nombre)}</strong></td>
+        <td class="nowrap-cell"><span style="font-size: 0.82rem; color: var(--text-muted);">${escapeHtml(p.categoria || 'General')}</span></td>
+        <td class="num-col">${formatearMoneda(precio)}</td>
+        <td class="nowrap-cell">
+          <div class="stock-adjust-group">
+            <button type="button" class="btn-stock-step js-inv-step" data-inv-id="${Number(p.id)}" data-delta="-1" title="Restar 1" ${qty <= 0 ? 'disabled' : ''}>−</button>
+            ${badgeStock}
+            <button type="button" class="btn-stock-step js-inv-step" data-inv-id="${Number(p.id)}" data-delta="1" title="Sumar 1">+</button>
+          </div>
+        </td>
+        <td class="num-col"><strong>${formatearMoneda(valorLinea)}</strong></td>
+        <td class="nowrap-cell">
+          <div style="display: flex; gap: 6px;">
+            <button type="button" class="btn btn-secondary btn-sm js-inv-edit" data-inv-id="${Number(p.id)}">✏️ Editar</button>
+            <button type="button" class="btn btn-danger btn-sm js-inv-del" data-inv-id="${Number(p.id)}">🗑️</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  cont.innerHTML = `
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Código</th>
+          <th>Producto</th>
+          <th>Categoría</th>
+          <th class="num-col">Precio Unit.</th>
+          <th>Stock</th>
+          <th class="num-col">Valor Total</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `;
+}
+
+function abrirModalProductoInventario(producto = null) {
+  const form = document.getElementById('form-producto-inventario');
+  if (form) form.reset();
+
+  if (producto) {
+    document.getElementById('modal-inv-titulo').innerText = '✏️ Editar Producto de Inventario';
+    setValorElemento('inv-id', producto.id);
+    setValorElemento('inv-nombre', producto.nombre || '');
+    setValorElemento('inv-codigo', producto.codigo || '');
+    setValorElemento('inv-categoria', producto.categoria || 'General');
+    setValorElemento('inv-precio', Number(producto.precio) || 0);
+    setValorElemento('inv-cantidad', Number(producto.cantidad) || 0);
+    setValorElemento('inv-stock-minimo', Number(producto.stock_minimo ?? 3));
+  } else {
+    document.getElementById('modal-inv-titulo').innerText = '📦 Nuevo Producto de Inventario';
+    setValorElemento('inv-id', '');
+    setValorElemento('inv-categoria', 'General');
+    setValorElemento('inv-stock-minimo', 3);
+  }
+
+  document.getElementById('modal-producto-inventario')?.classList.remove('hidden');
+  setTimeout(() => document.getElementById('inv-nombre')?.focus(), 50);
+}
+
+function editarProductoInventarioPorId(id) {
+  const prod = inventarioGlobal.find(p => Number(p.id) === Number(id));
+  if (prod) abrirModalProductoInventario(prod);
+}
+
+async function ajustarCantidadRapidaInventario(id, delta) {
+  const prod = inventarioGlobal.find(p => Number(p.id) === Number(id));
+  if (!prod) return;
+  const nuevaCantidad = Math.max(0, (Number(prod.cantidad) || 0) + Number(delta));
+  if (nuevaCantidad === Number(prod.cantidad)) return;
+
+  try {
+    const res = await fetchSeguro(`/api/inventario/${Number(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        codigo: prod.codigo || '',
+        nombre: prod.nombre,
+        categoria: prod.categoria || 'General',
+        precio: Number(prod.precio) || 0,
+        cantidad: nuevaCantidad,
+        stock_minimo: Number(prod.stock_minimo ?? 3)
+      })
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      await cargarInventario(true);
+    } else {
+      alert(data.error || 'No se pudo ajustar el stock.');
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error ajustando stock rápido:', err);
+    }
+  }
+}
+
+async function eliminarProductoInventario(id) {
+  const prod = inventarioGlobal.find(p => Number(p.id) === Number(id));
+  const nombre = prod ? prod.nombre : `#${id}`;
+  if (!confirm(`¿Seguro que deseas eliminar "${nombre}" del inventario?`)) return;
+
+  try {
+    const res = await fetchSeguro(`/api/inventario/${Number(id)}`, { method: 'DELETE' });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      await cargarInventario(true);
+    } else {
+      alert(data.error || 'No se pudo eliminar el producto.');
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error eliminando producto:', err);
+    }
+  }
+}
+
+function poblarSelectorInventarioOrden() {
+  const select = document.getElementById('ref-inv-producto');
+  if (!select) return;
+
+  const valorPrevio = select.value;
+  const opciones = inventarioGlobal.map(p => {
+    const stockBD = Number(p.cantidad) || 0;
+    const reservadoPorEstaOrden = servicioEditandoStockOriginal.get(Number(p.id)) || 0;
+    const stockEfectivo = stockBD + reservadoPorEstaOrden;
+    const skuTxt = p.codigo ? `[${p.codigo}] ` : '';
+    const stockTxt = stockEfectivo > 0 ? `Stock: ${stockEfectivo}` : 'AGOTADO';
+    return `<option value="${Number(p.id)}">${escapeHtml(skuTxt + p.nombre)} — ${formatearMoneda(p.precio)} (${stockTxt})</option>`;
+  }).join('');
+
+  select.innerHTML = `<option value="">-- Selecciona un producto del inventario --</option>${opciones}`;
+  if (valorPrevio) select.value = valorPrevio;
+}
+
+function agregarRefaccionDesdeInventario() {
+  const selectEl = document.getElementById('ref-inv-producto');
+  const cantEl = document.getElementById('ref-inv-cantidad');
+  const prodId = parseInt(selectEl?.value, 10);
+  const cantidad = Math.max(1, parseInt(cantEl?.value, 10) || 1);
+
+  if (isNaN(prodId) || prodId <= 0) {
+    alert('Selecciona un producto del inventario primero.');
+    return;
+  }
+
+  const prod = inventarioGlobal.find(p => Number(p.id) === prodId);
+  if (!prod) {
+    alert('Producto no encontrado en el inventario.');
+    return;
+  }
+
+  if (!Array.isArray(refaccionesTemporales)) refaccionesTemporales = [];
+
+  const yaEnOrden = refaccionesTemporales
+    .filter(r => Number(r.producto_id) === prodId)
+    .reduce((acc, r) => acc + (Math.max(1, parseInt(r.cantidad, 10) || 1)), 0);
+
+  const stockDisponible = (Number(prod.cantidad) || 0) + (servicioEditandoStockOriginal.get(prodId) || 0);
+  const estadoSeleccionado = getValorElemento('srv-estado', 'En Proceso');
+
+  if (estadoSeleccionado !== 'Cotización' && (yaEnOrden + cantidad) > stockDisponible) {
+    alert(`Stock insuficiente para "${prod.nombre}". Disponible: ${stockDisponible}, ya agregados: ${yaEnOrden}.`);
+    return;
+  }
+
+  const existente = refaccionesTemporales.find(r => Number(r.producto_id) === prodId);
+  if (existente) {
+    existente.cantidad = (Math.max(1, parseInt(existente.cantidad, 10) || 1)) + cantidad;
+    existente.precio_unitario = Number(prod.precio) || 0;
+    existente.precio = Number((existente.cantidad * existente.precio_unitario).toFixed(2));
+  } else {
+    const unit = Number(prod.precio) || 0;
+    refaccionesTemporales.push({
+      producto_id: prodId,
+      descripcion: prod.nombre,
+      cantidad,
+      precio_unitario: unit,
+      precio: Number((unit * cantidad).toFixed(2))
+    });
+  }
+
+  if (selectEl) selectEl.value = '';
+  if (cantEl) cantEl.value = 1;
+  renderizarRefaccionesFormulario();
+}
+
+function actualizarAvisoStockModal() {
+  const avisoEl = document.getElementById('srv-stock-aviso');
+  if (!avisoEl) return;
+
+  const tieneInv = Array.isArray(refaccionesTemporales) && refaccionesTemporales.some(r => Number(r.producto_id) > 0);
+  if (!tieneInv) {
+    avisoEl.classList.add('hidden');
+    avisoEl.innerText = '';
+    return;
+  }
+
+  const estado = getValorElemento('srv-estado', 'En Proceso');
+  avisoEl.classList.remove('hidden');
+  if (estado === 'Cotización') {
+    avisoEl.innerText = 'ℹ️ En estado "Cotización" no se descuenta el inventario. El stock se descontará automáticamente cuando la orden pase a "En Proceso".';
+  } else {
+    avisoEl.innerText = `📦 Al guardar en estado "${estado}", el stock de los productos de inventario se descontará/ajustará automáticamente.`;
+  }
+}
+
 // --- LÓGICA DE REFACCIONES DINÁMICAS ---
 function agregarRefaccionDinamica() {
   const nombreInput = document.getElementById('ref-nombre');
@@ -1242,11 +1640,17 @@ function renderizarRefaccionesFormulario() {
   const listaSegura = Array.isArray(refaccionesTemporales) ? refaccionesTemporales : [];
   listaSegura.forEach((item, index) => {
     const precioItem = Number(item.precio) || 0;
+    const esInv = Number(item.producto_id) > 0;
+    const cant = Math.max(1, parseInt(item.cantidad, 10) || 1);
+    const unit = item.precio_unitario !== undefined ? Number(item.precio_unitario) : (precioItem / cant);
     totalPiezas += precioItem;
     const div = document.createElement('div');
     div.className = 'ref-item';
     div.innerHTML = `
-      <span>🔧 ${escapeHtml(item.descripcion)}</span>
+      <span>
+        ${esInv ? '📦' : '🔧'} <strong>${escapeHtml(item.descripcion)}</strong>
+        ${esInv ? `<small style="color: var(--text-muted); margin-left: 6px;">× ${cant} (${formatearMoneda(unit)} c/u · Inventario)</small>` : ''}
+      </span>
       <div>
         <strong>$${precioItem.toFixed(2)}</strong>
         <button type="button" class="ref-item-btn-del" onclick="eliminarRefaccionDinamica(${index})">❌</button>
@@ -1257,6 +1661,7 @@ function renderizarRefaccionesFormulario() {
 
   setValorElemento('srv-costo-piezas', totalPiezas.toFixed(2));
   calcularTotalesFormulario();
+  actualizarAvisoStockModal();
 }
 
 function calcularTotalesFormulario() {
@@ -1479,6 +1884,7 @@ async function aprobarCotizacion(servicioId, recargarEstadoVista = false) {
       await cargarExpedienteCompleto(clienteActualId, !estabaEnHistorial);
       if (estabaEnHistorial) abrirHistorialVehiculo(vehiculoSeleccionadoId);
     }
+    cargarInventario(false);
   } catch (err) {
     console.error('Error aprobando cotización:', err);
   }
@@ -1692,8 +2098,8 @@ function renderizarServicios(servicios, vehiculoObj = null) {
 // =========================================================================
 // CONTROL VISUAL DE PATIO (KANBAN, DRAG & DROP, SEMÁFORO Y VISTA LISTA)
 // =========================================================================
-const ESTADOS_PATIO_KANBAN = ['Cotización', 'Pendiente', 'En Proceso', 'Completado'];
-const ESTADOS_PATIO_TODOS = ['Cotización', 'Pendiente', 'En Proceso', 'Completado', 'Entregado'];
+const ESTADOS_PATIO_KANBAN = ['Cotización', 'En Proceso', 'Completado'];
+const ESTADOS_PATIO_TODOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
 
 function calcularDiasEnPatio(fechaStr) {
   const limpia = String(fechaStr || '').trim().slice(0, 10);
@@ -1715,7 +2121,6 @@ function renderBadgeEstanciaPatio(fechaStr, estado) {
 
 function obtenerAccionSiguienteEstado(estado) {
   if (estado === 'Cotización') return { siguiente: 'En Proceso', etiqueta: '✅ Aprobar', clase: 'btn-approve' };
-  if (estado === 'Pendiente') return { siguiente: 'En Proceso', etiqueta: '🔧 Iniciar', clase: '' };
   if (estado === 'En Proceso') return { siguiente: 'Completado', etiqueta: '✔ Terminar', clase: 'btn-approve' };
   if (estado === 'Completado') return { siguiente: 'Entregado', etiqueta: '🚗 Entregar', clase: 'btn-secondary' };
   return null;
@@ -1793,7 +2198,7 @@ async function cargarPatioCompleto() {
     if (patioModoActual === 'kanban') {
       renderizarTableroKanban();
     } else {
-      const sel = getValorElemento('select-filtro-estado') || 'Pendiente';
+      const sel = getValorElemento('select-filtro-estado') || 'En Proceso';
       setValorElemento('select-filtro-estado', sel);
       await filtrarPorEstado(sel, estadoFiltroPagina);
     }
@@ -1847,7 +2252,7 @@ function cambiarModoPatio(modo) {
   if (patioModoActual === 'kanban') {
     renderizarTableroKanban();
   } else {
-    const sel = getValorElemento('select-filtro-estado') || 'Pendiente';
+    const sel = getValorElemento('select-filtro-estado') || 'En Proceso';
     setValorElemento('select-filtro-estado', sel);
     filtrarPorEstado(sel, 1);
   }
@@ -1923,6 +2328,7 @@ async function avanzarEstadoPatio(servicioId, nuevoEstado, pedirConfirmacion = t
       return;
     }
     await cargarPatioCompleto();
+    cargarInventario(false);
   } catch (err) {
     if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
       console.error('Error actualizando estado en patio:', err);
@@ -2108,7 +2514,7 @@ function renderizarListaEstadoPatio(itemsRaw, estado) {
       <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${mecanicoTexto ? `| <span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''} ${evidenciasCount > 0 ? `| 📸 <strong>${evidenciasCount} foto(s)</strong>` : ''}</p>
       <div class="service-card" style="margin-top: 8px;">
         <p><strong>Diagnóstico / Falla:</strong> ${escapeHtml(item.diagnostico)}</p>
-        <p><strong>Observaciones:</strong> ${escapeHtml(item.trabajo_realizado || 'Pendiente')}</p>
+        <p><strong>Observaciones:</strong> ${escapeHtml(item.trabajo_realizado || 'Sin observaciones')}</p>
         <p><strong>Costo Estimado/Total:</strong> $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN</p>
         <p style="font-size: 0.78rem; color: var(--text-muted); border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 8px; margin-bottom: 0;">
           📝 <strong>Registrado por:</strong> ${textoCreador}${textoEditor}
@@ -2287,7 +2693,8 @@ async function descargarNotaPDF(servicio, vehiculoObj = null) {
   const filas = [];
   if (listaRefacciones.length > 0) {
     listaRefacciones.forEach(item => {
-      filas.push([`Refaccion: ${item.descripcion}`, formatearMoneda(item.precio)]);
+      const qtyTxt = Number(item.cantidad) > 1 ? ` (x${Number(item.cantidad)})` : '';
+      filas.push([`Refaccion: ${item.descripcion}${qtyTxt}`, formatearMoneda(item.precio)]);
     });
   } else if (Number(servicio.costo_piezas) > 0) {
     filas.push(['Refacciones y Consumibles (General)', formatearMoneda(servicio.costo_piezas)]);
@@ -2490,7 +2897,8 @@ function imprimirNotaClasica(servicio) {
   let filasTabla = '';
   if (listaRefacciones.length > 0) {
     listaRefacciones.forEach(item => {
-      filasTabla += `<tr><td>🔧 Refacción: ${escapeHtml(item.descripcion)}</td><td style="text-align: right;">$${Number(item.precio).toFixed(2)}</td></tr>`;
+      const qtyTxt = Number(item.cantidad) > 1 ? ` (x${Number(item.cantidad)})` : '';
+      filasTabla += `<tr><td>🔧 Refacción: ${escapeHtml(item.descripcion)}${qtyTxt}</td><td style="text-align: right;">$${Number(item.precio).toFixed(2)}</td></tr>`;
     });
   } else if (Number(servicio.costo_piezas) > 0) {
     filasTabla += `<tr><td>🔧 Refacciones y Consumibles (General)</td><td style="text-align: right;">$${Number(servicio.costo_piezas).toFixed(2)}</td></tr>`;
@@ -3186,6 +3594,7 @@ function abrirModalServicio(vehiculoId = null, servicio = null) {
   if (form) form.reset();
   refaccionesTemporales = [];
   evidenciasTemporales = [];
+  servicioEditandoStockOriginal = new Map();
   const estadoSubidaEl = document.getElementById('evi-estado-subida');
   if (estadoSubidaEl) estadoSubidaEl.innerText = '';
 
@@ -3201,7 +3610,7 @@ function abrirModalServicio(vehiculoId = null, servicio = null) {
     setValorElemento('srv-diagnostico', servicio.diagnostico || '');
     setValorElemento('srv-trabajo', servicio.trabajo_realizado || '');
     setValorElemento('srv-costo-obra', servicio.costo_mano_obra || 0);
-    setValorElemento('srv-estado', servicio.estado || 'Pendiente');
+    setValorElemento('srv-estado', servicio.estado || 'En Proceso');
     setValorElemento('srv-mecanico', servicio.mecanico_asignado || '');
     setValorElemento('srv-proximo-fecha', servicio.proximo_servicio_fecha || '');
     setValorElemento('srv-proximo-km', servicio.proximo_servicio_km || '');
@@ -3215,6 +3624,15 @@ function abrirModalServicio(vehiculoId = null, servicio = null) {
         precio: costoPiezasGuardado
       }];
     }
+    if (Number(servicio.stock_descontado) === 1) {
+      refaccionesTemporales.forEach(item => {
+        const prodId = Number(item.producto_id);
+        if (prodId > 0) {
+          const cant = Math.max(1, parseInt(item.cantidad, 10) || 1);
+          servicioEditandoStockOriginal.set(prodId, (servicioEditandoStockOriginal.get(prodId) || 0) + cant);
+        }
+      });
+    }
     evidenciasTemporales = parseEvidencias(servicio.evidencias);
   } else {
     document.getElementById('modal-srv-titulo').innerText = 'Nueva Orden de Servicio / Cotización';
@@ -3223,13 +3641,15 @@ function abrirModalServicio(vehiculoId = null, servicio = null) {
     setValorElemento('srv-fecha', obtenerFechaLocalISO());
     setValorElemento('srv-km-ingreso', vehiculoObj && Number(vehiculoObj.kilometraje) > 0 ? Number(vehiculoObj.kilometraje) : '');
     setValorElemento('srv-costo-obra', 0);
-    setValorElemento('srv-estado', 'Pendiente');
+    setValorElemento('srv-estado', 'En Proceso');
     setValorElemento('srv-mecanico', '');
     setValorElemento('srv-proximo-fecha', '');
     setValorElemento('srv-proximo-km', '');
     setValorElemento('srv-proximo-motivo', '');
   }
 
+  poblarSelectorInventarioOrden();
+  cargarInventario(false);
   renderizarRefaccionesFormulario();
   renderizarEvidenciasFormulario();
   document.getElementById('modal-servicio').classList.remove('hidden');
@@ -3242,5 +3662,6 @@ function cerrarModales() {
   document.getElementById('modal-usuarios').classList.add('hidden');
   document.getElementById('modal-cambiar-password')?.classList.add('hidden');
   document.getElementById('modal-config-taller')?.classList.add('hidden');
+  document.getElementById('modal-producto-inventario')?.classList.add('hidden');
   cerrarLightbox();
 }
