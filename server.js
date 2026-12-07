@@ -1175,6 +1175,7 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
   const desde = String(req.query.desde || '').trim();
   const hasta = String(req.query.hasta || '').trim();
   const estado = String(req.query.estado || 'todos').trim();
+  const mecanicoFiltro = String(req.query.mecanico || 'todos').trim();
 
   const condiciones = [];
   const params = [];
@@ -1190,6 +1191,14 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
   if (estado && estado !== 'todos' && ESTADOS_VALIDOS.includes(estado)) {
     params.push(estado);
     condiciones.push(`s.estado = $${params.length}`);
+  }
+  if (mecanicoFiltro && mecanicoFiltro !== 'todos') {
+    if (mecanicoFiltro === '__SIN_ASIGNAR__') {
+      condiciones.push(`(s.mecanico_asignado IS NULL OR TRIM(s.mecanico_asignado) = '')`);
+    } else {
+      params.push(mecanicoFiltro.toLowerCase());
+      condiciones.push(`LOWER(TRIM(COALESCE(s.mecanico_asignado, ''))) = $${params.length}`);
+    }
   }
 
   const whereSQL = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
@@ -1223,6 +1232,7 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
     const porUsuarioMap = {};
     const porMecanicoMap = {};
     const topRefaccionesMap = {};
+    const seriesCrudas = [];
 
     ordenes.forEach(o => {
       const piezas = Number(o.costo_piezas) || 0;
@@ -1249,6 +1259,11 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
         totalPiezas += piezas;
         totalManoObra += obra;
         totalIngresos += total;
+
+        const fechaStr = String(o.fecha || '').trim().slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(fechaStr)) {
+          seriesCrudas.push({ fecha: fechaStr, piezas, mano_obra: obra, total });
+        }
 
         const creador = o.creado_por || 'Sin asignar';
         if (!porUsuarioMap[creador]) {
@@ -1287,10 +1302,52 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
       }
     });
 
+    // Construir serie de tendencia temporal (por día o por mes según amplitud del periodo)
+    const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const fechasOrdenadas = seriesCrudas.map(s => s.fecha).sort();
+    const diasUnicos = new Set(fechasOrdenadas).size;
+    let spanDias = 0;
+    if (fechasOrdenadas.length >= 2) {
+      const fMin = new Date(fechasOrdenadas[0] + 'T00:00:00Z');
+      const fMax = new Date(fechasOrdenadas[fechasOrdenadas.length - 1] + 'T00:00:00Z');
+      spanDias = Math.round((fMax - fMin) / (1000 * 60 * 60 * 24));
+    }
+    const granularidad = (spanDias <= 45 && diasUnicos <= 31) ? 'dia' : 'mes';
+    const tendenciaMap = {};
+
+    seriesCrudas.forEach(item => {
+      const clave = granularidad === 'dia' ? item.fecha : item.fecha.slice(0, 7);
+      if (!tendenciaMap[clave]) {
+        let etiqueta = clave;
+        if (granularidad === 'dia') {
+          const [, mm, dd] = clave.split('-');
+          etiqueta = `${dd}/${mm}`;
+        } else {
+          const [yyyy, mm] = clave.split('-');
+          etiqueta = `${MESES_CORTOS[Math.max(0, parseInt(mm, 10) - 1)] || mm} ${yyyy.slice(2)}`;
+        }
+        tendenciaMap[clave] = { clave, etiqueta, ordenes: 0, piezas: 0, mano_obra: 0, total: 0 };
+      }
+      tendenciaMap[clave].ordenes += 1;
+      tendenciaMap[clave].piezas += item.piezas;
+      tendenciaMap[clave].mano_obra += item.mano_obra;
+      tendenciaMap[clave].total += item.total;
+    });
+
+    const tendenciaPuntos = Object.values(tendenciaMap)
+      .sort((a, b) => a.clave.localeCompare(b.clave))
+      .slice(-24)
+      .map(p => ({
+        ...p,
+        piezas: Number(p.piezas.toFixed(2)),
+        mano_obra: Number(p.mano_obra.toFixed(2)),
+        total: Number(p.total.toFixed(2))
+      }));
+
     const ticketPromedio = totalOrdenesReales > 0 ? totalIngresos / totalOrdenesReales : 0;
 
     res.json({
-      filtros: { desde, hasta, estado },
+      filtros: { desde, hasta, estado, mecanico: mecanicoFiltro },
       resumen: {
         total_ingresos: Number(totalIngresos.toFixed(2)),
         total_piezas: Number(totalPiezas.toFixed(2)),
@@ -1299,6 +1356,10 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
         ticket_promedio: Number(ticketPromedio.toFixed(2)),
         cotizaciones_cantidad: cotizacionesCantidad,
         cotizaciones_monto: Number(cotizacionesMonto.toFixed(2))
+      },
+      tendencia: {
+        granularidad,
+        puntos: tendenciaPuntos
       },
       por_estado: Object.values(porEstadoMap),
       por_usuario: Object.values(porUsuarioMap).sort((a, b) => b.total - a.total),

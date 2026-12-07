@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
   <!-- Librerías para generación de PDFs reales (PC y Móvil) -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" defer></script>
@@ -238,88 +238,132 @@
         <div id="rep-status-infra" class="infra-status-bar"></div>
       </div>
 
-      <div class="card" style="border-left: 5px solid #06b6d4;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
-          <h2 style="margin: 0;">📈 Reportes Financieros y Operativos</h2>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" id="btn-reporte-pdf" class="btn btn-sm" style="background: #10b981;" onclick="descargarReporteFinancieroPDF()">📄 Descargar PDF</button>
+      <div class="card report-card-shell">
+        <div class="report-topbar">
+          <div>
+            <h2 style="margin: 0;">📈 Reportes Financieros y Operativos</h2>
+            <p id="rep-resumen-filtro" class="report-active-summary">Mostrando: Este Mes · Todos los estados · Todos los mecánicos</p>
+          </div>
+          <div class="report-topbar-actions">
+            <button type="button" id="btn-toggle-filtros" class="btn btn-secondary btn-sm" onclick="togglePanelFiltrosReporte()">🎛️ Ocultar Filtros</button>
+            <button type="button" id="btn-reporte-pdf" class="btn btn-sm" style="background: #10b981; color: #fff;" onclick="descargarReporteFinancieroPDF()">📄 Descargar PDF</button>
             <button type="button" id="btn-reporte-csv" class="btn btn-secondary btn-sm" onclick="exportarReporteCSV()">📊 Exportar Excel (CSV)</button>
           </div>
         </div>
 
-        <!-- Filtros rápidos -->
-        <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;">
-          <button type="button" class="btn-chip" onclick="aplicarRangoReporte('hoy')">Hoy</button>
-          <button type="button" class="btn-chip" onclick="aplicarRangoReporte('7dias')">Últimos 7 días</button>
-          <button type="button" class="btn-chip" onclick="aplicarRangoReporte('mes')">Este Mes</button>
-          <button type="button" class="btn-chip" onclick="aplicarRangoReporte('mes_anterior')">Mes Pasado</button>
-          <button type="button" class="btn-chip" onclick="aplicarRangoReporte('anio')">Este Año</button>
-          <button type="button" class="btn-chip" onclick="aplicarRangoReporte('todo')">Todo el Historial</button>
-        </div>
+        <!-- Panel colapsable de filtros -->
+        <div id="rep-filtros-panel" class="report-filters-panel">
+          <div id="rep-chips-rango" class="report-chips-row">
+            <button type="button" class="btn-chip" data-rango="hoy" onclick="aplicarRangoReporte('hoy')">Hoy</button>
+            <button type="button" class="btn-chip" data-rango="7dias" onclick="aplicarRangoReporte('7dias')">Últimos 7 días</button>
+            <button type="button" class="btn-chip" data-rango="mes" onclick="aplicarRangoReporte('mes')">Este Mes</button>
+            <button type="button" class="btn-chip" data-rango="mes_anterior" onclick="aplicarRangoReporte('mes_anterior')">Mes Pasado</button>
+            <button type="button" class="btn-chip" data-rango="anio" onclick="aplicarRangoReporte('anio')">Este Año</button>
+            <button type="button" class="btn-chip" data-rango="todo" onclick="aplicarRangoReporte('todo')">Todo el Historial</button>
+          </div>
 
-        <div class="report-filters-grid">
-          <div>
-            <label style="margin-top: 0;">Desde</label>
-            <input type="date" id="rep-desde">
-          </div>
-          <div>
-            <label style="margin-top: 0;">Hasta</label>
-            <input type="date" id="rep-hasta">
-          </div>
-          <div>
-            <label style="margin-top: 0;">Filtrar por Estado</label>
-            <select id="rep-estado">
-              <option value="todos">Todos los estados</option>
-              <option value="Cotización">Solo Cotizaciones</option>
-              <option value="Pendiente">Pendiente</option>
-              <option value="En Proceso">En Proceso</option>
-              <option value="Completado">Completado</option>
-              <option value="Entregado">Entregado</option>
-            </select>
-          </div>
-          <div style="display: flex; align-items: flex-end;">
-            <button type="button" id="btn-generar-reporte" class="btn" style="width: 100%;" onclick="cargarReporteFinanciero()">🔍 Generar Reporte</button>
+          <div class="report-filters-grid">
+            <div>
+              <label for="rep-desde" style="margin-top: 0;">Desde</label>
+              <input type="date" id="rep-desde" onchange="marcarRangoPersonalizado()">
+            </div>
+            <div>
+              <label for="rep-hasta" style="margin-top: 0;">Hasta</label>
+              <input type="date" id="rep-hasta" onchange="marcarRangoPersonalizado()">
+            </div>
+            <div>
+              <label for="rep-estado" style="margin-top: 0;">Estado</label>
+              <select id="rep-estado">
+                <option value="todos">Todos los estados</option>
+                <option value="Cotización">Solo Cotizaciones</option>
+                <option value="Pendiente">Pendiente</option>
+                <option value="En Proceso">En Proceso</option>
+                <option value="Completado">Completado</option>
+                <option value="Entregado">Entregado</option>
+              </select>
+            </div>
+            <div>
+              <label for="rep-mecanico" style="margin-top: 0;">👨‍🔧 Mecánico</label>
+              <select id="rep-mecanico">
+                <option value="todos">Todos los mecánicos</option>
+                <option value="__SIN_ASIGNAR__">Sin asignar</option>
+              </select>
+            </div>
+            <div style="display: flex; align-items: flex-end;">
+              <button type="button" id="btn-generar-reporte" class="btn" style="width: 100%;" onclick="cargarReporteFinanciero()">🔍 Generar Reporte</button>
+            </div>
           </div>
         </div>
 
         <!-- Tarjetas KPI -->
         <div id="rep-kpis" class="kpi-grid"></div>
 
-        <!-- Tablas Analíticas -->
-        <div class="report-two-col">
-          <div class="report-panel">
-            <h3>📌 Resumen por Estado</h3>
-            <div id="rep-por-estado"></div>
-          </div>
-          <div class="report-panel">
-            <h3>👨‍🔧 Productividad por Mecánico</h3>
-            <div id="rep-por-mecanico"></div>
-          </div>
-          <div class="report-panel">
-            <h3>👤 Órdenes Registradas por Usuario</h3>
-            <div id="rep-por-usuario"></div>
-          </div>
+        <!-- Barra visual de proporción Mano de Obra vs Refacciones -->
+        <div id="rep-composicion-bar" class="composition-card hidden"></div>
+
+        <!-- Barra de Sub-Pestañas del Dashboard -->
+        <div class="report-tabs" role="tablist" aria-label="Secciones del reporte">
+          <button type="button" class="report-tab-btn active" data-tab="resumen" onclick="cambiarTabReporte('resumen')">📊 Resumen y Tendencia</button>
+          <button type="button" class="report-tab-btn" data-tab="equipo" onclick="cambiarTabReporte('equipo')">👨‍🔧 Equipo (Mecánicos y Usuarios)</button>
+          <button type="button" class="report-tab-btn" data-tab="ordenes" onclick="cambiarTabReporte('ordenes')">📋 Detalle de Órdenes <span id="rep-tab-count-ordenes" class="tab-count">0</span></button>
         </div>
 
-        <div class="report-panel" style="margin-top: 16px;">
-          <h3>🔧 Top Refacciones Vendidas en el Periodo</h3>
-          <div id="rep-top-refacciones"></div>
-        </div>
+        <!-- PESTAÑA 1: RESUMEN EJECUTIVO Y TENDENCIA -->
+        <div id="rep-tab-resumen" class="report-tab-content">
+          <div class="report-panel" style="margin-bottom: 16px;">
+            <div class="report-panel-header">
+              <h3 style="margin: 0;">📈 Tendencia de Ingresos</h3>
+              <span id="rep-tendencia-sub" class="report-panel-sub"></span>
+            </div>
+            <div id="rep-grafica-tendencia"></div>
+          </div>
 
-        <div class="report-panel" style="margin-top: 16px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
-            <h3 style="margin: 0;">📋 Detalle de Órdenes del Periodo</h3>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <label for="rep-limite-pagina" style="margin: 0; font-size: 0.8rem;">Mostrar:</label>
-              <select id="rep-limite-pagina" onchange="cambiarLimiteReporteOrdenes(this.value)" style="width: auto; padding: 5px 10px; font-size: 0.82rem;">
-                <option value="25" selected>25 por página</option>
-                <option value="50">50 por página</option>
-                <option value="100">100 por página</option>
-              </select>
+          <div class="report-grid-2">
+            <div class="report-panel">
+              <h3>📌 Resumen por Estado</h3>
+              <div id="rep-por-estado" class="table-responsive"></div>
+            </div>
+            <div class="report-panel">
+              <h3>🔧 Top Refacciones Vendidas</h3>
+              <div id="rep-top-refacciones" class="table-responsive"></div>
             </div>
           </div>
-          <div id="rep-tabla-ordenes" class="table-responsive"></div>
-          <div id="rep-paginacion-ordenes" class="pagination-bar"></div>
+        </div>
+
+        <!-- PESTAÑA 2: PRODUCTIVIDAD DEL EQUIPO -->
+        <div id="rep-tab-equipo" class="report-tab-content hidden">
+          <div class="report-grid-team">
+            <div class="report-panel">
+              <h3>👨‍🔧 Productividad por Mecánico</h3>
+              <div id="rep-por-mecanico" class="table-responsive"></div>
+            </div>
+            <div class="report-panel">
+              <h3>👤 Órdenes Registradas por Usuario</h3>
+              <div id="rep-por-usuario" class="table-responsive"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 3: DETALLE DE ÓRDENES -->
+        <div id="rep-tab-ordenes" class="report-tab-content hidden">
+          <div class="report-panel">
+            <div class="report-orders-toolbar">
+              <div class="report-orders-search">
+                <input type="text" id="rep-buscar-orden" placeholder="🔍 Filtrar rápido por folio, cliente, auto, placas o mecánico..." oninput="filtrarOrdenesReporteLocal()">
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span id="rep-ordenes-coincidencias" class="report-panel-sub"></span>
+                <label for="rep-limite-pagina" style="margin: 0; font-size: 0.8rem;">Mostrar:</label>
+                <select id="rep-limite-pagina" onchange="cambiarLimiteReporteOrdenes(this.value)" style="width: auto; padding: 6px 10px; font-size: 0.82rem;">
+                  <option value="25" selected>25 por página</option>
+                  <option value="50">50 por página</option>
+                  <option value="100">100 por página</option>
+                </select>
+              </div>
+            </div>
+            <div id="rep-tabla-ordenes" class="table-responsive"></div>
+            <div id="rep-paginacion-ordenes" class="pagination-bar"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -671,6 +715,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=13"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

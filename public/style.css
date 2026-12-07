@@ -5,6 +5,7 @@
    ========================================================= */
 :root,
 [data-theme="default"] {
+  color-scheme: dark;
   --bg-main: #0b0f17;
   --bg-gradient: radial-gradient(circle at top, #151e30 0%, #0b0f17 65%);
   --bg-card: rgba(20, 27, 41, 0.88);
@@ -50,6 +51,7 @@
    TEMA 2: MODO OSCURO (CARBÓN MINIMALISTA)
    ========================================================= */
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-main: #09090b;
   --bg-gradient: linear-gradient(180deg, #121217 0%, #09090b 100%);
   --bg-card: #141418;
@@ -95,6 +97,7 @@
    TEMA 3: MODO CLARO (TALLER DÍA — ALTA LEGIBILIDAD)
    ========================================================= */
 [data-theme="light"] {
+  color-scheme: light;
   --bg-main: #f1f5f9;
   --bg-gradient: linear-gradient(180deg, #e2e8f0 0%, #f8fafc 45%, #f1f5f9 100%);
   --bg-card: #ffffff;
@@ -140,6 +143,7 @@
    TEMA 4: MODERNO FUTURISTA (TELEMETRÍA AUTOMOTRIZ)
    ========================================================= */
 [data-theme="futuristic"] {
+  color-scheme: dark;
   --bg-main: #040814;
   --bg-gradient: radial-gradient(circle at 18% 0%, rgba(0, 229, 255, 0.16) 0%, transparent 45%),
                  radial-gradient(circle at 85% 15%, rgba(124, 58, 237, 0.18) 0%, transparent 42%),
@@ -275,6 +279,11 @@ body {
   max-width: 1140px;
   margin: 0 auto;
   padding: 18px 20px 40px 20px;
+  transition: max-width 0.2s ease;
+}
+
+.container.container-wide {
+  max-width: 1380px;
 }
 
 .quick-links-bar {
@@ -627,6 +636,13 @@ input:focus, select:focus, textarea:focus {
 
 .btn-chip:hover {
   opacity: 0.85;
+}
+
+.btn-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--btn-text);
+  box-shadow: 0 0 12px var(--accent-soft);
 }
 
 .ref-item-btn-del {
@@ -982,60 +998,230 @@ hr {
   font-weight: bold;
 }
 
-/* --- REPORTES FINANCIEROS --- */
+/* --- REPORTES FINANCIEROS (DASHBOARD PRO) --- */
+.report-card-shell {
+  border-left: 5px solid #06b6d4;
+}
+
+.report-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.report-topbar-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.report-active-summary {
+  margin: 4px 0 0 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.report-filters-panel {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+
+.report-chips-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
 .report-filters-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
   gap: 10px;
-  margin-bottom: 18px;
 }
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 
 .kpi-card {
+  min-width: 0;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-top: 3px solid var(--accent);
   border-radius: 10px;
-  padding: 14px;
+  padding: 14px 15px;
 }
 
 .kpi-label {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
 
 .kpi-value {
-  font-size: 1.45rem;
+  font-size: clamp(1.12rem, 1.55vw, 1.45rem);
   font-weight: 800;
   color: var(--text-strong);
   margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  word-break: break-word;
 }
 
 .kpi-sub {
   font-size: 0.78rem;
   color: var(--text-muted);
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
-.report-two-col {
+/* Barra visual de composición Mano de Obra vs Refacciones */
+.composition-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+
+.composition-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.82rem;
+}
+
+.composition-track {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.composition-seg-obra {
+  background: linear-gradient(90deg, #2563eb, #38bdf8);
+  height: 100%;
+  transition: width 0.35s ease;
+}
+
+.composition-seg-piezas {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+  height: 100%;
+  transition: width 0.35s ease;
+}
+
+.composition-legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+
+/* Sub-pestañas del Dashboard */
+.report-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.report-tab-btn {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  padding: 9px 14px;
+  border-radius: 9px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.2s ease;
+}
+
+.report-tab-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.report-tab-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--btn-text);
+  box-shadow: 0 4px 14px var(--accent-soft);
+}
+
+.tab-count {
+  background: rgba(0, 0, 0, 0.22);
+  color: inherit;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.report-grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.report-grid-team {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 16px;
 }
 
 .report-panel {
+  min-width: 0;
+  overflow: hidden;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 14px;
+  padding: 14px 16px;
+}
+
+.report-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.report-panel-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
 .report-panel h3 {
@@ -1044,8 +1230,116 @@ hr {
   margin-bottom: 10px;
 }
 
-.table-responsive {
+/* Gráfica de tendencia en barras CSS puro */
+.trend-chart-wrap {
   overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.trend-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  min-height: 175px;
+  padding: 18px 6px 4px 6px;
+}
+
+.trend-bar-col {
+  flex: 1 0 54px;
+  max-width: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.trend-bar-val {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trend-bar-track {
+  width: 100%;
+  max-width: 44px;
+  height: 118px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px 8px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.trend-bar-stack-piezas {
+  width: 100%;
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  transition: height 0.35s ease;
+}
+
+.trend-bar-stack-obra {
+  width: 100%;
+  background: linear-gradient(180deg, #38bdf8, #2563eb);
+  transition: height 0.35s ease;
+}
+
+.trend-bar-label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.trend-bar-orders {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+/* Mini barras de participación en tablas */
+.mini-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 110px;
+}
+
+.mini-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.mini-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.report-orders-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.report-orders-search {
+  flex: 1;
+  min-width: 240px;
+  max-width: 460px;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .data-table {
@@ -1056,19 +1350,39 @@ hr {
 
 .data-table th,
 .data-table td {
-  padding: 8px 10px;
+  padding: 9px 10px;
   border-bottom: 1px solid var(--border);
   text-align: left;
+  vertical-align: middle;
 }
 
 .data-table th {
   color: var(--text-muted);
   font-weight: 700;
   background: var(--bg-subtle);
+  white-space: nowrap;
+}
+
+.data-table td.num-col,
+.data-table th.num-col {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table td.nowrap-cell {
+  white-space: nowrap;
 }
 
 .data-table tr:hover td {
   background: var(--bg-subtle);
+}
+
+@media (max-width: 960px) {
+  .report-grid-2,
+  .report-grid-team {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* --- PAGINACIÓN --- */
