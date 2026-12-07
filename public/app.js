@@ -58,7 +58,7 @@ function obtenerContactoTallerLinea() {
 }
 
 // --- GESTIÓN DE TEMAS VISUALES ---
-const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic'];
+const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic', 'classic'];
 
 function aplicarTema(tema, guardarPreferencia = true) {
   const temaFinal = TEMAS_VALIDOS.includes(tema) ? tema : 'default';

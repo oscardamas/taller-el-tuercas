@@ -1,4 +1,4 @@
-/* style.css - Sistema Multi-Tema (Industrial Default, Oscuro, Claro y Futurista) (v10) */
+/* style.css - Sistema Multi-Tema (Industrial, Oscuro, Claro, Futurista y Clásico Win95) (v17) */
 
 /* =========================================================
    TEMA 1: DEFAULT (INDUSTRIAL AUTOMOTRIZ — ORIGINAL)
@@ -185,6 +185,52 @@
   --orders-pill-border: rgba(0, 229, 255, 0.45);
   --orders-pill-text: #67e8f9;
   --header-glow: 0 0 18px rgba(0, 210, 255, 0.45);
+}
+
+/* =========================================================
+   TEMA 5: CLÁSICO RETRO (WINDOWS 95 / SISTEMA CLÁSICO)
+   ========================================================= */
+[data-theme="classic"] {
+  color-scheme: light;
+  --bg-main: #008080;
+  --bg-gradient: linear-gradient(180deg, #008080 0%, #007373 100%);
+  --bg-card: #c0c0c0;
+  --bg-panel: #d4d0c8;
+  --bg-subtle: #dfdfdf;
+  --bg-details: #ffffff;
+  --bg-input: #ffffff;
+  --bg-readonly: #dfdfdf;
+  --bg-modal: #c0c0c0;
+  --bg-overlay: rgba(0, 64, 64, 0.72);
+  --border: #808080;
+  --border-hover: #000080;
+  --text-main: #000000;
+  --text-strong: #000000;
+  --text-muted: #404040;
+  --accent: #000080;
+  --accent-hover: #1084d0;
+  --accent-soft: #d9e6f6;
+  --btn-text: #ffffff;
+  --btn-sec-bg: #c0c0c0;
+  --btn-sec-hover: #d4d0c8;
+  --shadow-card: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080, inset 2px 2px 0 #dfdfdf, inset -2px -2px 0 #404040, 2px 2px 0 rgba(0, 0, 0, 0.35);
+  --shadow-hover: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080, inset 2px 2px 0 #dfdfdf, inset -2px -2px 0 #404040, 3px 3px 0 rgba(0, 0, 0, 0.45);
+  --plate-bg: #ffffff;
+  --plate-text: #000000;
+  --kpi-green: #006400;
+  --kpi-purple: #660099;
+  --evidence-title: #000080;
+  --reminder-title: #8a4b00;
+  --chip-bg: #dfdfdf;
+  --chip-border: #808080;
+  --chip-text: #000000;
+  --veh-chip-bg: #e6eef8;
+  --veh-chip-border: #000080;
+  --veh-chip-text: #000080;
+  --orders-pill-bg: #e6eef8;
+  --orders-pill-border: #000080;
+  --orders-pill-text: #000080;
+  --header-glow: none;
 }
 
 /* =========================================================
@@ -1946,6 +1992,246 @@ footer {
   background: var(--bg-subtle);
   border: 1px solid var(--border);
   color: var(--text-muted);
+}
+
+/* =========================================================
+   ESTILOS ESPECÍFICOS DEL TEMA CLÁSICO RETRO (WINDOWS 95)
+   ========================================================= */
+[data-theme="classic"] body {
+  font-family: 'Tahoma', 'MS Sans Serif', 'Segoe UI', Arial, sans-serif;
+}
+
+[data-theme="classic"] .card,
+[data-theme="classic"] .modal-content,
+[data-theme="classic"] .login-box,
+[data-theme="classic"] .quick-links-bar,
+[data-theme="classic"] .mosaic-tile,
+[data-theme="classic"] .kanban-col,
+[data-theme="classic"] .kpi-card,
+[data-theme="classic"] .patio-stat-card,
+[data-theme="classic"] .composition-card,
+[data-theme="classic"] .lightbox-content {
+  border-radius: 0 !important;
+  backdrop-filter: none !important;
+  background: var(--bg-card);
+  border: 1px solid #000000;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080, inset 2px 2px 0 #dfdfdf, inset -2px -2px 0 #404040, 2px 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="classic"] .header-brand {
+  background: #c0c0c0;
+  border: 1px solid #000000;
+  border-top: 4px solid #000080;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080, 2px 2px 0 rgba(0, 0, 0, 0.35);
+  padding: 14px 18px;
+}
+
+[data-theme="classic"] .view-header-bar {
+  background: #c0c0c0;
+  border: 1px solid #000000;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+  padding: 8px 12px;
+}
+
+[data-theme="classic"] #vista-menu > div:first-child h2 {
+  color: #ffffff !important;
+  text-shadow: 1px 1px 0 #003333;
+}
+
+[data-theme="classic"] #vista-menu > div:first-child p,
+[data-theme="classic"] footer {
+  color: #e6ffff !important;
+  text-shadow: 1px 1px 0 #003333;
+}
+
+/* Barras de título clásicas azul marino Windows 95 */
+[data-theme="classic"] .login-box h2,
+[data-theme="classic"] .modal-content h3 {
+  background: linear-gradient(90deg, #000080 0%, #1084d0 100%);
+  color: #ffffff;
+  padding: 6px 10px;
+  margin: 0 0 14px 0;
+  font-size: 0.96rem;
+  letter-spacing: 0.3px;
+  text-align: left;
+  border: 1px solid #000040;
+}
+
+[data-theme="classic"] .kanban-col-header {
+  background: linear-gradient(90deg, #000080 0%, #1084d0 100%);
+  color: #ffffff;
+  padding: 5px 8px;
+  margin: 0 0 6px 0;
+}
+
+[data-theme="classic"] .kanban-col-title {
+  color: #ffffff;
+}
+
+[data-theme="classic"] .kanban-col-badge {
+  background: #c0c0c0;
+  color: #000000;
+  border-radius: 0;
+  border: 1px solid #404040;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+}
+
+/* Campos hundidos 3D (inset) */
+[data-theme="classic"] input,
+[data-theme="classic"] select,
+[data-theme="classic"] textarea,
+[data-theme="classic"] .theme-select {
+  border-radius: 0 !important;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #808080;
+  box-shadow: inset 1px 1px 0 #404040, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #808080;
+}
+
+[data-theme="classic"] .report-panel,
+[data-theme="classic"] .client-details,
+[data-theme="classic"] .vehicle-banner,
+[data-theme="classic"] .vehicle-card,
+[data-theme="classic"] .vehicle-row,
+[data-theme="classic"] .service-card,
+[data-theme="classic"] .result-item,
+[data-theme="classic"] .alert-card,
+[data-theme="classic"] .ref-item,
+[data-theme="classic"] .kanban-card,
+[data-theme="classic"] .patio-toolbar,
+[data-theme="classic"] .report-filters-panel {
+  border-radius: 0 !important;
+  background: #ffffff;
+  border: 1px solid #808080;
+  box-shadow: inset 1px 1px 0 #808080, inset -1px -1px 0 #ffffff;
+}
+
+[data-theme="classic"] .kanban-card:hover,
+[data-theme="classic"] .mosaic-tile:hover,
+[data-theme="classic"] .vehicle-row:hover {
+  transform: none;
+  border-color: #000080;
+}
+
+/* Botones clásicos táctiles 3D */
+[data-theme="classic"] .btn,
+[data-theme="classic"] .btn-secondary,
+[data-theme="classic"] .quick-link-btn,
+[data-theme="classic"] .btn-chip,
+[data-theme="classic"] .report-tab-btn,
+[data-theme="classic"] .patio-mode-btn,
+[data-theme="classic"] .btn-stock-step,
+[data-theme="classic"] .veh-chip-btn {
+  border-radius: 0 !important;
+  border: 1px solid #000000;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080, inset 2px 2px 0 #dfdfdf, inset -2px -2px 0 #404040;
+}
+
+[data-theme="classic"] .btn:active:not(:disabled),
+[data-theme="classic"] .btn-secondary:active:not(:disabled),
+[data-theme="classic"] .btn-chip.active,
+[data-theme="classic"] .report-tab-btn.active,
+[data-theme="classic"] .patio-mode-btn.active {
+  box-shadow: inset 1px 1px 0 #404040, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #808080;
+}
+
+[data-theme="classic"] .btn {
+  background: #000080;
+  color: #ffffff;
+}
+
+[data-theme="classic"] .btn:hover:not(:disabled) {
+  background: #1084d0;
+}
+
+[data-theme="classic"] .btn-secondary,
+[data-theme="classic"] .quick-link-btn,
+[data-theme="classic"] .btn-chip,
+[data-theme="classic"] .report-tab-btn {
+  background: #c0c0c0;
+  color: #000000;
+}
+
+[data-theme="classic"] .btn-secondary:hover,
+[data-theme="classic"] .quick-link-btn:hover,
+[data-theme="classic"] .report-tab-btn:hover {
+  background: #d4d0c8;
+}
+
+[data-theme="classic"] .btn-chip.active,
+[data-theme="classic"] .report-tab-btn.active,
+[data-theme="classic"] .patio-mode-btn.active {
+  background: #000080;
+  color: #ffffff;
+}
+
+[data-theme="classic"] .btn-whatsapp,
+[data-theme="classic"] .btn-approve {
+  background: #008000;
+  color: #ffffff;
+}
+
+[data-theme="classic"] .btn-danger {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+[data-theme="classic"] .patio-mode-switch {
+  border-radius: 0;
+  background: #c0c0c0;
+  border: 1px solid #808080;
+}
+
+/* Tablas clásicas con encabezados tipo botón Win95 */
+[data-theme="classic"] .data-table th {
+  background: #c0c0c0;
+  color: #000000;
+  border: 1px solid #808080;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #404040;
+}
+
+[data-theme="classic"] .data-table td {
+  background: #ffffff;
+  color: #000000;
+  border-bottom: 1px solid #c0c0c0;
+}
+
+[data-theme="classic"] .data-table tr:hover td {
+  background: #e6eef8;
+}
+
+/* Badges y semáforos con alto contraste en tema clásico */
+[data-theme="classic"] .badge,
+[data-theme="classic"] .plate-pill,
+[data-theme="classic"] .plate-badge-real,
+[data-theme="classic"] .stay-pill,
+[data-theme="classic"] .mechanic-pill,
+[data-theme="classic"] .tile-badge,
+[data-theme="classic"] .tile-icon {
+  border-radius: 0 !important;
+}
+
+[data-theme="classic"] .badge-Cotizacion { background: #f3e8ff; color: #581c87; border: 1px solid #7e22ce; }
+[data-theme="classic"] .badge-warning { background: #fef3c7; color: #78350f; border: 1px solid #b45309; }
+[data-theme="classic"] .badge-danger { background: #fee2e2; color: #991b1b; border: 1px solid #b91c1c; }
+[data-theme="classic"] .badge-En-Proceso { background: #dbeafe; color: #1e3a8a; border: 1px solid #1d4ed8; }
+[data-theme="classic"] .badge-Completado { background: #dcfce7; color: #14532d; border: 1px solid #15803d; }
+[data-theme="classic"] .badge-Entregado { background: #e5e7eb; color: #1f2937; border: 1px solid #6b7280; }
+
+[data-theme="classic"] .stay-fresh { background: #dcfce7; color: #14532d; border-color: #15803d; }
+[data-theme="classic"] .stay-warn { background: #fef3c7; color: #78350f; border-color: #b45309; }
+[data-theme="classic"] .stay-urgent { background: #fee2e2; color: #991b1b; border-color: #b91c1c; }
+
+[data-theme="classic"] .tile-icon {
+  background: #dfdfdf;
+  border: 1px solid #808080;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+}
+
+[data-theme="classic"] .plate-badge-real {
+  background: #ffffff;
+  color: #000000;
+  border: 2px solid #000080;
 }
 
 @media (max-width: 1120px) {

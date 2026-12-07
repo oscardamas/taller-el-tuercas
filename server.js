@@ -120,7 +120,7 @@ const uploadMiddleware = multer
 
 const ESTADOS_VALIDOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
 const ESTADOS_DESCUENTAN_STOCK = new Set(['En Proceso', 'Completado', 'Entregado']);
-const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic'];
+const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic', 'classic'];
 
 const CONFIG_DEFAULT = {
   id: 1,
