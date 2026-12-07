@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=13">
   <!-- Librerías para generación de PDFs reales (PC y Móvil) -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" defer></script>
@@ -23,8 +23,9 @@
     </div>
 
     <div class="login-box">
-      <h2>⚙️ Acceso al Sistema</h2>
-      <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 18px;">Tu Taller Mecánico — Panel Administrativo</p>
+      <img id="login-logo-img" class="login-logo hidden" src="" alt="Logo del taller">
+      <h2 id="login-taller-titulo">⚙️ Acceso al Sistema</h2>
+      <p id="login-taller-subtitulo" style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 18px;">Tu Taller Mecánico — Panel Administrativo</p>
       <form id="form-login">
         <label style="text-align: left;">Usuario</label>
         <input type="text" id="login-user" required maxlength="50" placeholder="Ingresa tu usuario" autocomplete="username">
@@ -55,14 +56,18 @@
           <option value="futuristic">⚡ Futurista Automotriz</option>
         </select>
         <button type="button" id="btn-home-top" class="btn btn-secondary btn-sm hidden" onclick="navegarA('vista-menu')">🏠 Menú</button>
+        <button type="button" id="btn-admin-config" class="btn btn-secondary btn-sm hidden">⚙️ Taller</button>
         <button type="button" id="btn-admin-usuarios" class="btn btn-secondary btn-sm hidden">👥 Usuarios</button>
+        <button type="button" id="btn-cambiar-password" class="btn btn-secondary btn-sm">🔑 Contraseña</button>
         <button type="button" id="btn-logout" class="btn btn-sm btn-danger">🚪 Salir</button>
       </div>
     </nav>
 
-    <header>
-      <h1>⚙️ TU TALLER MECÁNICO ⚙️</h1>
-      <p class="subtitle">SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM</p>
+    <header class="header-brand">
+      <img id="header-logo-img" class="header-logo hidden" src="" alt="Logo del taller">
+      <h1 id="header-taller-nombre">⚙️ TU TALLER MECÁNICO ⚙️</h1>
+      <p id="header-taller-subtitulo" class="subtitle">SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM</p>
+      <p id="header-taller-contacto" class="header-contact hidden"></p>
     </header>
 
     <!-- =========================================================
@@ -110,6 +115,12 @@
           <div class="tile-icon">👥</div>
           <div class="tile-title">Administrar Usuarios</div>
           <div class="tile-desc">Crea o elimina cuentas de acceso para mecánicos y administradores.</div>
+        </button>
+
+        <button type="button" id="tile-admin-config" class="mosaic-tile tile-rose hidden" onclick="abrirModalConfigTaller()">
+          <div class="tile-icon">⚙️</div>
+          <div class="tile-title">Personalizar Taller y Logo</div>
+          <div class="tile-desc">Edita el nombre, subtítulo, teléfono, dirección, logo y tema por defecto para tu taller y PDFs.</div>
         </button>
       </div>
     </main>
@@ -214,6 +225,7 @@
           </select>
         </div>
         <div id="contenedor-estado-servicios" class="results-list" style="margin-top: 16px;"></div>
+        <div id="paginacion-estado-servicios" class="pagination-bar"></div>
       </div>
     </section>
 
@@ -280,7 +292,11 @@
             <div id="rep-por-estado"></div>
           </div>
           <div class="report-panel">
-            <h3>👨‍🔧 Productividad por Usuario</h3>
+            <h3>👨‍🔧 Productividad por Mecánico</h3>
+            <div id="rep-por-mecanico"></div>
+          </div>
+          <div class="report-panel">
+            <h3>👤 Órdenes Registradas por Usuario</h3>
             <div id="rep-por-usuario"></div>
           </div>
         </div>
@@ -291,8 +307,19 @@
         </div>
 
         <div class="report-panel" style="margin-top: 16px;">
-          <h3>📋 Detalle de Órdenes del Periodo</h3>
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+            <h3 style="margin: 0;">📋 Detalle de Órdenes del Periodo</h3>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <label for="rep-limite-pagina" style="margin: 0; font-size: 0.8rem;">Mostrar:</label>
+              <select id="rep-limite-pagina" onchange="cambiarLimiteReporteOrdenes(this.value)" style="width: auto; padding: 5px 10px; font-size: 0.82rem;">
+                <option value="25" selected>25 por página</option>
+                <option value="50">50 por página</option>
+                <option value="100">100 por página</option>
+              </select>
+            </div>
+          </div>
           <div id="rep-tabla-ordenes" class="table-responsive"></div>
+          <div id="rep-paginacion-ordenes" class="pagination-bar"></div>
         </div>
       </div>
     </section>
@@ -396,6 +423,77 @@
     </div>
   </div>
 
+  <!-- MODAL: Configuración y Branding del Taller (Solo Admin) -->
+  <div id="modal-config-taller" class="modal hidden">
+    <div class="modal-content" style="max-width: 580px; max-height: 92vh; overflow-y: auto;">
+      <h3>⚙️ Personalizar Taller y Logo</h3>
+      <form id="form-config-taller">
+        <input type="hidden" id="cfg-logo-url">
+        <input type="hidden" id="cfg-logo-public-id">
+
+        <div class="logo-preview-box">
+          <img id="cfg-logo-preview" class="logo-preview-img hidden" src="" alt="Vista previa del logo">
+          <p id="cfg-logo-empty" style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">Sin logo configurado (se mostrará el encabezado de texto).</p>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; width: 100%;">
+            <input type="file" id="cfg-logo-archivo" accept="image/png,image/jpeg,image/webp" style="flex: 1; min-width: 180px; padding: 6px; font-size: 0.84rem;">
+            <button type="button" id="btn-subir-logo" class="btn btn-sm" style="background: #0284c7;">⬆ Subir Logo</button>
+            <button type="button" id="btn-quitar-logo" class="btn btn-secondary btn-sm">🗑️ Quitar</button>
+          </div>
+          <span id="cfg-logo-estado" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px;"></span>
+        </div>
+
+        <label>Nombre del Taller *</label>
+        <input type="text" id="cfg-nombre" required maxlength="150" placeholder="Ej. Taller Automotriz El Tuercas">
+
+        <label>Subtítulo / Slogan</label>
+        <input type="text" id="cfg-subtitulo" maxlength="200" placeholder="Ej. SERVICIO MECÁNICO INTEGRAL Y DIAGNÓSTICO">
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label>Teléfono del Taller</label>
+            <input type="text" id="cfg-telefono" maxlength="60" placeholder="Ej. 984 123 4567">
+          </div>
+          <div>
+            <label>Tema por Defecto</label>
+            <select id="cfg-tema-default">
+              <option value="default">⚙️ Industrial (Default)</option>
+              <option value="dark">🌙 Modo Oscuro</option>
+              <option value="light">☀️ Modo Claro</option>
+              <option value="futuristic">⚡ Futurista Automotriz</option>
+            </select>
+          </div>
+        </div>
+
+        <label>Dirección del Taller</label>
+        <input type="text" id="cfg-direccion" maxlength="255" placeholder="Ej. Av. Juárez #123, Col. Centro">
+
+        <div class="modal-actions">
+          <button type="submit" id="btn-guardar-config" class="btn">💾 Guardar Configuración</button>
+          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Cambiar Contraseña -->
+  <div id="modal-cambiar-password" class="modal hidden">
+    <div class="modal-content">
+      <h3>🔑 Cambiar Contraseña</h3>
+      <form id="form-cambiar-password">
+        <label>Contraseña Actual *</label>
+        <input type="password" id="pass-actual" required maxlength="100" autocomplete="current-password" placeholder="Ingresa tu contraseña actual">
+        <label>Nueva Contraseña * (mín. 6 caracteres)</label>
+        <input type="password" id="pass-nueva" required minlength="6" maxlength="100" autocomplete="new-password" placeholder="Nueva contraseña">
+        <label>Confirmar Nueva Contraseña *</label>
+        <input type="password" id="pass-confirmar" required minlength="6" maxlength="100" autocomplete="new-password" placeholder="Repite la nueva contraseña">
+        <div class="modal-actions">
+          <button type="submit" id="btn-guardar-password" class="btn">Guardar Contraseña</button>
+          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL: Editar Cliente -->
   <div id="modal-cliente" class="modal hidden">
     <div class="modal-content">
@@ -492,14 +590,23 @@
           </div>
         </div>
 
-        <label>Estado del Servicio</label>
-        <select id="srv-estado">
-          <option value="Cotización">Cotización (Presupuesto Previo)</option>
-          <option value="Pendiente">Pendiente</option>
-          <option value="En Proceso">En Proceso</option>
-          <option value="Completado">Completado</option>
-          <option value="Entregado">Entregado</option>
-        </select>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label>Estado del Servicio</label>
+            <select id="srv-estado">
+              <option value="Cotización">Cotización (Presupuesto Previo)</option>
+              <option value="Pendiente">Pendiente</option>
+              <option value="En Proceso">En Proceso</option>
+              <option value="Completado">Completado</option>
+              <option value="Entregado">Entregado</option>
+            </select>
+          </div>
+          <div>
+            <label>👨‍🔧 Mecánico Asignado</label>
+            <input type="text" id="srv-mecanico" list="datalist-mecanicos" maxlength="120" placeholder="Nombre del mecánico (opcional)">
+            <datalist id="datalist-mecanicos"></datalist>
+          </div>
+        </div>
 
         <!-- BLOQUE DE EVIDENCIA FOTOGRÁFICA -->
         <div class="evidence-box">
@@ -564,6 +671,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

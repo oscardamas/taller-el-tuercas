@@ -1,4 +1,4 @@
-// app.js - Omnicanal, Cotizaciones, KM Automático, Evidencia Fotográfica, PDFs Reales, Reportes y Multi-Tema (v10)
+// app.js - Omnicanal, Cotizaciones, KM Automático, Evidencia Fotográfica, PDFs Reales, Reportes, Branding y Mecánicos (v12)
 let clienteActualId = null;
 let clienteDataGlobal = null;
 let vehiculoSeleccionadoId = null;
@@ -6,7 +6,21 @@ let refaccionesTemporales = [];
 let evidenciasTemporales = [];
 let alertasMantenimientoGlobal = [];
 let reporteActualGlobal = null;
+let listaMecanicosGlobal = [];
+let estadoFiltroPagina = 1;
+const ESTADO_FILTRO_LIMIT = 20;
+let reporteOrdenesPagina = 1;
+let reporteOrdenesLimite = 25;
 let infraConfigGlobal = { baseDatos: 'Verificando...', cloudinaryActivo: false };
+let configTallerGlobal = {
+  nombre_taller: 'Tu Taller Mecánico',
+  subtitulo: 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM',
+  telefono: '',
+  direccion: '',
+  logo_url: '',
+  logo_public_id: '',
+  tema_default: 'default'
+};
 
 // Estado de navegación entre pantallas
 let vistaActual = 'vista-menu';
@@ -14,16 +28,32 @@ let vistaAnterior = 'vista-menu';
 
 // --- PARÁMETROS AJUSTABLES DE RECORDATORIOS Y DOCUMENTOS ---
 const CODIGO_PAIS_WHATSAPP = '52';
-const NOMBRE_TALLER = 'Tu Taller Mecánico';
 const DOMINIO_TALLER = 'www.tutallermecanicomx.com';
+
+function obtenerNombreTaller() {
+  return String(configTallerGlobal.nombre_taller || 'Tu Taller Mecánico').trim() || 'Tu Taller Mecánico';
+}
+
+function obtenerSubtituloTaller() {
+  return String(configTallerGlobal.subtitulo || `SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — ${DOMINIO_TALLER.toUpperCase()}`).trim();
+}
+
+function obtenerContactoTallerLinea() {
+  const partes = [];
+  if (configTallerGlobal.telefono) partes.push(`Tel: ${configTallerGlobal.telefono}`);
+  if (configTallerGlobal.direccion) partes.push(configTallerGlobal.direccion);
+  return partes.join('  |  ');
+}
 
 // --- GESTIÓN DE TEMAS VISUALES ---
 const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic'];
 
-function aplicarTema(tema) {
+function aplicarTema(tema, guardarPreferencia = true) {
   const temaFinal = TEMAS_VALIDOS.includes(tema) ? tema : 'default';
   document.documentElement.setAttribute('data-theme', temaFinal);
-  localStorage.setItem('taller_tema', temaFinal);
+  if (guardarPreferencia) {
+    localStorage.setItem('taller_tema', temaFinal);
+  }
 
   const selLogin = document.getElementById('select-tema-login');
   const selApp = document.getElementById('select-tema-app');
@@ -32,12 +62,16 @@ function aplicarTema(tema) {
 }
 
 function cambiarTema(tema) {
-  aplicarTema(tema);
+  aplicarTema(tema, true);
 }
 
 function inicializarTema() {
-  const guardado = localStorage.getItem('taller_tema') || 'default';
-  aplicarTema(guardado);
+  const guardado = localStorage.getItem('taller_tema');
+  if (guardado) {
+    aplicarTema(guardado, false);
+  } else {
+    aplicarTema('default', false);
+  }
 }
 
 // Aplicar tema de inmediato para evitar parpadeos al cargar
@@ -48,6 +82,18 @@ let token = localStorage.getItem('taller_token');
 let rolUsuario = localStorage.getItem('taller_rol');
 
 // --- HELPERS GENERALES ---
+function obtenerFechaLocalISO(fechaBase = new Date()) {
+  const anio = fechaBase.getFullYear();
+  const mes = String(fechaBase.getMonth() + 1).padStart(2, '0');
+  const dia = String(fechaBase.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+}
+
+function esUrlImagenSegura(url) {
+  const limpia = String(url || '').trim();
+  return /^https?:\/\/[^\s"'<>]+$/i.test(limpia) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(limpia);
+}
+
 function ordenarPorFechaReciente(lista) {
   if (!Array.isArray(lista)) return [];
   return [...lista].sort((a, b) => {
@@ -135,10 +181,15 @@ async function fetchSeguro(url, options = {}) {
   const config = { ...options, headers };
 
   const res = await fetch(url, config);
-  if (res.status === 401 || res.status === 403) {
+  if (res.status === 401) {
     cerrarSesion();
-    alert('Tu sesión ha expirado o no tienes permisos para realizar esta acción.');
+    alert('Tu sesión ha expirado. Inicia sesión nuevamente.');
     throw new Error('No autorizado');
+  }
+  if (res.status === 403) {
+    const errData = await leerJsonSeguro(res);
+    alert(errData.error || 'No tienes permisos para realizar esta acción.');
+    throw new Error('Sin permisos');
   }
   return res;
 }
@@ -212,6 +263,7 @@ function volverVistaAnterior() {
 
 document.addEventListener('DOMContentLoaded', () => {
   inicializarTema();
+  cargarConfiguracionPublica();
   verificarSesionActiva();
 
   // --- EVENTOS DE LOGIN Y SESIÓN ---
@@ -246,6 +298,140 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-logout').addEventListener('click', cerrarSesion);
   document.getElementById('btn-admin-usuarios').addEventListener('click', abrirModalUsuarios);
+  document.getElementById('btn-admin-config')?.addEventListener('click', abrirModalConfigTaller);
+  document.getElementById('btn-cambiar-password')?.addEventListener('click', abrirModalCambiarPassword);
+  document.getElementById('btn-subir-logo')?.addEventListener('click', subirLogoTaller);
+  document.getElementById('btn-quitar-logo')?.addEventListener('click', quitarLogoFormulario);
+
+  // --- GUARDAR CONFIGURACIÓN DEL TALLER (SOLO ADMIN) ---
+  document.getElementById('form-config-taller')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btnGuardar = document.getElementById('btn-guardar-config');
+    const payload = {
+      nombre_taller: getValorElemento('cfg-nombre').trim(),
+      subtitulo: getValorElemento('cfg-subtitulo').trim(),
+      telefono: getValorElemento('cfg-telefono').trim(),
+      direccion: getValorElemento('cfg-direccion').trim(),
+      logo_url: getValorElemento('cfg-logo-url').trim(),
+      logo_public_id: getValorElemento('cfg-logo-public-id').trim(),
+      tema_default: getValorElemento('cfg-tema-default', 'default')
+    };
+
+    if (!payload.nombre_taller) {
+      alert('El nombre del taller es obligatorio.');
+      return;
+    }
+
+    if (btnGuardar) {
+      btnGuardar.disabled = true;
+      btnGuardar.innerText = 'Guardando...';
+    }
+
+    try {
+      const res = await fetchSeguro('/api/config/taller', {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      });
+      const data = await leerJsonSeguro(res);
+      if (res.ok) {
+        aplicarBrandingTaller(data.config || payload);
+        if (!localStorage.getItem('taller_tema')) {
+          aplicarTema(configTallerGlobal.tema_default, false);
+        }
+        cerrarModales();
+        alert(data.message || 'Configuración del taller guardada.');
+      } else {
+        alert(data.error || 'No se pudo guardar la configuración del taller.');
+      }
+    } catch (err) {
+      if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+        console.error('Error guardando configuración:', err);
+        alert('Error de conexión al guardar la configuración.');
+      }
+    } finally {
+      if (btnGuardar) {
+        btnGuardar.disabled = false;
+        btnGuardar.innerText = '💾 Guardar Configuración';
+      }
+    }
+  });
+
+  // Delegación segura para visor de evidencias (evita interpolación JS en atributos onclick)
+  document.addEventListener('click', (e) => {
+    const trigger = e.target.closest('.js-lightbox-trigger');
+    if (!trigger) return;
+    const url = trigger.dataset.lightboxUrl || '';
+    const caption = trigger.dataset.lightboxCaption || '';
+    if (url) abrirLightbox(url, caption);
+  });
+
+  // Delegación segura para acciones de usuarios en modal de administración
+  document.getElementById('lista-usuarios')?.addEventListener('click', (e) => {
+    const btnReset = e.target.closest('.js-btn-reset-pass');
+    if (btnReset) {
+      restablecerPasswordUsuario(Number(btnReset.dataset.userId), btnReset.dataset.username || '');
+      return;
+    }
+    const btnDel = e.target.closest('.js-btn-del-user');
+    if (btnDel) {
+      eliminarUsuario(Number(btnDel.dataset.userId));
+    }
+  });
+
+  // --- CAMBIO DE CONTRASEÑA PROPIA ---
+  document.getElementById('form-cambiar-password')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const passwordActual = getValorElemento('pass-actual');
+    const passwordNueva = getValorElemento('pass-nueva');
+    const passwordConfirmar = getValorElemento('pass-confirmar');
+    const btnGuardar = document.getElementById('btn-guardar-password');
+
+    if (passwordNueva.length < 6) {
+      alert('La nueva contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+    if (passwordNueva !== passwordConfirmar) {
+      alert('La confirmación de la nueva contraseña no coincide.');
+      return;
+    }
+    if (passwordActual === passwordNueva) {
+      alert('La nueva contraseña debe ser diferente a la actual.');
+      return;
+    }
+
+    if (btnGuardar) {
+      btnGuardar.disabled = true;
+      btnGuardar.innerText = 'Guardando...';
+    }
+
+    try {
+      const res = await fetchSeguro('/api/usuarios/cambiar-password', {
+        method: 'PUT',
+        body: JSON.stringify({
+          password_actual: passwordActual,
+          password_nueva: passwordNueva
+        })
+      });
+      const data = await leerJsonSeguro(res);
+      if (res.ok) {
+        document.getElementById('form-cambiar-password').reset();
+        cerrarModales();
+        alert(data.message || 'Contraseña actualizada correctamente.');
+      } else {
+        alert(data.error || 'No se pudo actualizar la contraseña.');
+      }
+    } catch (err) {
+      if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+        console.error('Error cambiando contraseña:', err);
+        alert('Error de conexión al cambiar la contraseña.');
+      }
+    } finally {
+      if (btnGuardar) {
+        btnGuardar.disabled = false;
+        btnGuardar.innerText = 'Guardar Contraseña';
+      }
+    }
+  });
 
   // --- EVENTOS DE ADMINISTRACIÓN DE USUARIOS ---
   document.getElementById('form-nuevo-usuario').addEventListener('submit', async (e) => {
@@ -398,7 +584,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const data = {
         vehiculo_id: vehiculoId,
-        fecha: getValorElemento('srv-fecha') || new Date().toISOString().split('T')[0],
+        fecha: getValorElemento('srv-fecha') || obtenerFechaLocalISO(),
         kilometraje_ingreso: Math.max(0, parseInt(getValorElemento('srv-km-ingreso'), 10) || 0),
         diagnostico: diagnostico,
         trabajo_realizado: getValorElemento('srv-trabajo').trim(),
@@ -407,6 +593,7 @@ document.addEventListener('DOMContentLoaded', () => {
         costo_piezas: Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0),
         costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
         estado: getValorElemento('srv-estado', 'Pendiente'),
+        mecanico_asignado: getValorElemento('srv-mecanico').trim(),
         proximo_servicio_fecha: getValorElemento('srv-proximo-fecha'),
         proximo_servicio_km: Math.max(0, parseInt(getValorElemento('srv-proximo-km'), 10) || 0),
         proximo_motivo: getValorElemento('srv-proximo-motivo').trim()
@@ -434,12 +621,13 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
           cargarAlertasMantenimiento();
+          cargarListaMecanicos();
         } else {
           alert(result.error || `No se pudo guardar la orden (Código ${res.status}).`);
         }
       } catch (err) {
         console.error('Error al guardar orden:', err);
-        if (err.message !== 'No autorizado') {
+        if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
           alert(`Error de conexión al guardar la orden: ${err.message}`);
         }
       } finally {
@@ -464,6 +652,196 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
+// --- CONFIGURACIÓN Y BRANDING DEL TALLER ---
+async function cargarConfiguracionPublica() {
+  try {
+    const res = await fetch('/api/config/publica');
+    if (!res.ok) return;
+    const cfg = await leerJsonSeguro(res);
+    aplicarBrandingTaller(cfg);
+    if (!localStorage.getItem('taller_tema') && cfg.tema_default) {
+      aplicarTema(cfg.tema_default, false);
+    }
+  } catch (e) {
+    console.warn('No se pudo cargar la configuración pública del taller.');
+  }
+}
+
+function aplicarBrandingTaller(cfg = {}) {
+  configTallerGlobal = {
+    nombre_taller: String(cfg.nombre_taller || configTallerGlobal.nombre_taller || 'Tu Taller Mecánico').trim(),
+    subtitulo: String(cfg.subtitulo || configTallerGlobal.subtitulo || '').trim(),
+    telefono: String(cfg.telefono || '').trim(),
+    direccion: String(cfg.direccion || '').trim(),
+    logo_url: esUrlImagenSegura(cfg.logo_url) ? String(cfg.logo_url).trim() : '',
+    logo_public_id: String(cfg.logo_public_id || '').trim(),
+    tema_default: TEMAS_VALIDOS.includes(cfg.tema_default) ? cfg.tema_default : 'default'
+  };
+
+  const nombre = obtenerNombreTaller();
+  const subtitulo = obtenerSubtituloTaller();
+  const contacto = obtenerContactoTallerLinea();
+  const tieneLogo = Boolean(configTallerGlobal.logo_url);
+
+  document.title = `${nombre} - Gestión Automotriz`;
+
+  const loginSub = document.getElementById('login-taller-subtitulo');
+  if (loginSub) loginSub.innerText = `${nombre} — Panel Administrativo`;
+
+  const loginLogo = document.getElementById('login-logo-img');
+  if (loginLogo) {
+    if (tieneLogo) {
+      loginLogo.src = configTallerGlobal.logo_url;
+      loginLogo.classList.remove('hidden');
+    } else {
+      loginLogo.src = '';
+      loginLogo.classList.add('hidden');
+    }
+  }
+
+  const headerLogo = document.getElementById('header-logo-img');
+  if (headerLogo) {
+    if (tieneLogo) {
+      headerLogo.src = configTallerGlobal.logo_url;
+      headerLogo.classList.remove('hidden');
+    } else {
+      headerLogo.src = '';
+      headerLogo.classList.add('hidden');
+    }
+  }
+
+  const headerNombre = document.getElementById('header-taller-nombre');
+  if (headerNombre) headerNombre.innerText = tieneLogo ? nombre.toUpperCase() : `⚙️ ${nombre.toUpperCase()} ⚙️`;
+
+  const headerSub = document.getElementById('header-taller-subtitulo');
+  if (headerSub) headerSub.innerText = subtitulo;
+
+  const headerContacto = document.getElementById('header-taller-contacto');
+  if (headerContacto) {
+    if (contacto) {
+      headerContacto.innerText = contacto;
+      headerContacto.classList.remove('hidden');
+    } else {
+      headerContacto.innerText = '';
+      headerContacto.classList.add('hidden');
+    }
+  }
+}
+
+function actualizarPreviewLogoFormulario(url) {
+  const img = document.getElementById('cfg-logo-preview');
+  const empty = document.getElementById('cfg-logo-empty');
+  const segura = esUrlImagenSegura(url) ? url : '';
+  if (img && empty) {
+    if (segura) {
+      img.src = segura;
+      img.classList.remove('hidden');
+      empty.classList.add('hidden');
+    } else {
+      img.src = '';
+      img.classList.add('hidden');
+      empty.classList.remove('hidden');
+    }
+  }
+}
+
+function abrirModalConfigTaller() {
+  setValorElemento('cfg-nombre', configTallerGlobal.nombre_taller || '');
+  setValorElemento('cfg-subtitulo', configTallerGlobal.subtitulo || '');
+  setValorElemento('cfg-telefono', configTallerGlobal.telefono || '');
+  setValorElemento('cfg-direccion', configTallerGlobal.direccion || '');
+  setValorElemento('cfg-logo-url', configTallerGlobal.logo_url || '');
+  setValorElemento('cfg-logo-public-id', configTallerGlobal.logo_public_id || '');
+  setValorElemento('cfg-tema-default', configTallerGlobal.tema_default || 'default');
+  const fileInput = document.getElementById('cfg-logo-archivo');
+  if (fileInput) fileInput.value = '';
+  const estado = document.getElementById('cfg-logo-estado');
+  if (estado) estado.innerText = '';
+  actualizarPreviewLogoFormulario(configTallerGlobal.logo_url || '');
+  document.getElementById('modal-config-taller')?.classList.remove('hidden');
+}
+
+function quitarLogoFormulario() {
+  setValorElemento('cfg-logo-url', '');
+  setValorElemento('cfg-logo-public-id', '');
+  const estado = document.getElementById('cfg-logo-estado');
+  if (estado) estado.innerText = 'Logo quitado. Presiona "Guardar Configuración" para aplicar.';
+  actualizarPreviewLogoFormulario('');
+}
+
+async function subirLogoTaller() {
+  const inputFile = document.getElementById('cfg-logo-archivo');
+  const btnSubir = document.getElementById('btn-subir-logo');
+  const estado = document.getElementById('cfg-logo-estado');
+
+  if (!inputFile || !inputFile.files || inputFile.files.length === 0) {
+    alert('Selecciona una imagen (PNG, JPG o WEBP) antes de subir el logo.');
+    return;
+  }
+
+  const archivo = inputFile.files[0];
+  if (btnSubir) btnSubir.disabled = true;
+  if (estado) estado.innerText = 'Subiendo logo...';
+
+  try {
+    let archivoFinal = archivo;
+    let nombreFinal = archivo.name || `logo_${Date.now()}.png`;
+
+    if (!infraConfigGlobal.cloudinaryActivo && archivo.size > 400 * 1024) {
+      archivoFinal = await comprimirImagenArchivo(archivo, 520, 0.8);
+      nombreFinal = `logo_${Date.now()}.jpg`;
+    }
+
+    const formData = new FormData();
+    formData.append('logo', archivoFinal, nombreFinal);
+
+    const res = await fetchSeguro('/api/config/logo', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await leerJsonSeguro(res);
+
+    if (!res.ok) {
+      if (estado) estado.innerText = '❌ Error al subir logo';
+      alert(data.error || 'No se pudo subir el logo.');
+      return;
+    }
+
+    setValorElemento('cfg-logo-url', data.url || '');
+    setValorElemento('cfg-logo-public-id', data.public_id || '');
+    actualizarPreviewLogoFormulario(data.url || '');
+    inputFile.value = '';
+    if (estado) {
+      estado.innerText = data.almacenamiento === 'cloudinary'
+        ? '✔ Logo subido a Cloudinary. Presiona "Guardar Configuración" para aplicarlo.'
+        : '✔ Logo cargado (modo temporal). Presiona "Guardar Configuración" para aplicarlo.';
+    }
+  } catch (err) {
+    if (estado) estado.innerText = '❌ Error al subir logo';
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error subiendo logo:', err);
+      alert(`Error al subir logo: ${err.message}`);
+    }
+  } finally {
+    if (btnSubir) btnSubir.disabled = false;
+  }
+}
+
+async function cargarListaMecanicos() {
+  try {
+    const res = await fetchSeguro('/api/mecanicos/lista');
+    if (!res.ok) return;
+    const lista = await leerJsonSeguro(res);
+    listaMecanicosGlobal = Array.isArray(lista) ? lista : [];
+    const datalist = document.getElementById('datalist-mecanicos');
+    if (datalist) {
+      datalist.innerHTML = listaMecanicosGlobal
+        .map(nombre => `<option value="${escapeHtml(nombre)}"></option>`)
+        .join('');
+    }
+  } catch (e) {}
+}
+
 // --- FUNCIONES DE SEGURIDAD Y SESIÓN ---
 function verificarSesionActiva() {
   if (token) {
@@ -471,22 +849,29 @@ function verificarSesionActiva() {
     document.getElementById('main-container').style.display = 'block';
 
     const btnAdmin = document.getElementById('btn-admin-usuarios');
+    const btnAdminConfig = document.getElementById('btn-admin-config');
     const tileAdmin = document.getElementById('tile-admin-usuarios');
+    const tileAdminConfig = document.getElementById('tile-admin-config');
     const tileReportes = document.getElementById('tile-reportes');
 
     if (rolUsuario === 'admin') {
       btnAdmin?.classList.remove('hidden');
+      btnAdminConfig?.classList.remove('hidden');
       tileAdmin?.classList.remove('hidden');
+      tileAdminConfig?.classList.remove('hidden');
       tileReportes?.classList.remove('hidden');
     } else {
       btnAdmin?.classList.add('hidden');
+      btnAdminConfig?.classList.add('hidden');
       tileAdmin?.classList.add('hidden');
+      tileAdminConfig?.classList.add('hidden');
       tileReportes?.classList.add('hidden');
     }
 
     navegarA('vista-menu');
     cargarAlertasMantenimiento();
     cargarEstadoInfraestructura();
+    cargarListaMecanicos();
   } else {
     document.getElementById('login-overlay').classList.remove('hidden');
     document.getElementById('main-container').style.display = 'none';
@@ -530,6 +915,13 @@ async function abrirModalUsuarios() {
   document.getElementById('modal-usuarios').classList.remove('hidden');
 }
 
+function abrirModalCambiarPassword() {
+  const form = document.getElementById('form-cambiar-password');
+  if (form) form.reset();
+  document.getElementById('modal-cambiar-password')?.classList.remove('hidden');
+  setTimeout(() => document.getElementById('pass-actual')?.focus(), 50);
+}
+
 async function cargarUsuarios() {
   const contenedor = document.getElementById('lista-usuarios');
   contenedor.innerHTML = '<p style="color: var(--text-muted);">Cargando usuarios...</p>';
@@ -537,13 +929,42 @@ async function cargarUsuarios() {
     const res = await fetchSeguro('/api/usuarios');
     const usuarios = await leerJsonSeguro(res);
     contenedor.innerHTML = (Array.isArray(usuarios) ? usuarios : []).map(u => `
-      <div class="result-item" style="display:flex; justify-content:space-between; align-items:center; cursor: default;">
+      <div class="result-item" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; cursor: default;">
         <span>👤 <strong>${escapeHtml(u.username)}</strong> <small style="color: var(--text-muted);">(${escapeHtml(u.rol)})</small></span>
-        <button type="button" class="ref-item-btn-del" onclick="eliminarUsuario(${Number(u.id)})">Borrar</button>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button type="button" class="btn btn-secondary btn-sm js-btn-reset-pass" data-user-id="${Number(u.id)}" data-username="${escapeHtml(u.username)}">🔑 Clave</button>
+          <button type="button" class="ref-item-btn-del js-btn-del-user" data-user-id="${Number(u.id)}">Borrar</button>
+        </div>
       </div>
     `).join('');
   } catch (e) {
     contenedor.innerHTML = '<p style="color: #ef4444;">Error al cargar la lista.</p>';
+  }
+}
+
+async function restablecerPasswordUsuario(id, username) {
+  const nueva = prompt(`Ingresa la nueva contraseña para "${username}" (mínimo 6 caracteres):`);
+  if (nueva === null) return;
+  if (nueva.length < 6 || nueva.length > 100) {
+    alert('La contraseña debe tener entre 6 y 100 caracteres.');
+    return;
+  }
+  try {
+    const res = await fetchSeguro(`/api/usuarios/${Number(id)}/password`, {
+      method: 'PUT',
+      body: JSON.stringify({ password_nueva: nueva })
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      alert(data.message || `Contraseña de ${username} actualizada.`);
+    } else {
+      alert(data.error || 'No se pudo restablecer la contraseña.');
+    }
+  } catch (e) {
+    if (e.message !== 'No autorizado' && e.message !== 'Sin permisos') {
+      console.error(e);
+      alert('Error de conexión al restablecer la contraseña.');
+    }
   }
 }
 
@@ -566,7 +987,7 @@ function establecerFechaProxima(meses) {
   const fechaBaseInput = getValorElemento('srv-fecha');
   const fechaBase = fechaBaseInput ? new Date(fechaBaseInput + 'T12:00:00') : new Date();
   fechaBase.setMonth(fechaBase.getMonth() + meses);
-  setValorElemento('srv-proximo-fecha', fechaBase.toISOString().split('T')[0]);
+  setValorElemento('srv-proximo-fecha', obtenerFechaLocalISO(fechaBase));
 }
 
 async function cargarAlertasMantenimiento() {
@@ -609,7 +1030,7 @@ function generarEnlaceWhatsApp(alerta) {
     ? ` (o al alcanzar los ${Number(alerta.proximo_servicio_km).toLocaleString()} km)`
     : '';
 
-  const mensaje = `Hola *${alerta.cliente_nombre}*, te saludamos de *${NOMBRE_TALLER}* 🔧. Te recordamos que tu *${alerta.marca} ${alerta.modelo}* (Placas: *${alerta.placas}*) tiene programado ${servicioDetalle} para la fecha *${alerta.proximo_servicio_fecha}*${kmDetalle}. ¿Gustas que te agendemos una cita?`;
+  const mensaje = `Hola *${alerta.cliente_nombre}*, te saludamos de *${obtenerNombreTaller()}* 🔧. Te recordamos que tu *${alerta.marca} ${alerta.modelo}* (Placas: *${alerta.placas}*) tiene programado ${servicioDetalle} para la fecha *${alerta.proximo_servicio_fecha}*${kmDetalle}. ¿Gustas que te agendemos una cita?`;
 
   return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(mensaje)}`;
 }
@@ -627,7 +1048,7 @@ function generarEnlaceWhatsAppCotizacion(servicio, cliente, vehiculo) {
   }
 
   const mensaje =
-    `Hola *${cliente.nombre}*, te enviamos la cotización de *${NOMBRE_TALLER}* 🔧\n\n` +
+    `Hola *${cliente.nombre}*, te enviamos la cotización de *${obtenerNombreTaller()}* 🔧\n\n` +
     `🚗 *Vehículo:* ${vehiculo.marca || ''} ${vehiculo.modelo || ''} (${vehiculo.anio || ''}) — Placas: *${vehiculo.placas || 'N/A'}*\n` +
     `📋 *Motivo:* ${servicio.diagnostico}\n\n` +
     (desglose ? `*Refacciones:*\n${desglose}\n` : '') +
@@ -865,7 +1286,7 @@ async function subirEvidenciasSeleccionadas() {
         public_id: data.public_id || null,
         tipo: data.tipo || tipo,
         descripcion: data.descripcion || descripcion,
-        fecha: data.fecha || new Date().toISOString().split('T')[0]
+        fecha: data.fecha || obtenerFechaLocalISO()
       });
     }
 
@@ -878,7 +1299,7 @@ async function subirEvidenciasSeleccionadas() {
   } catch (err) {
     console.error('Error en subida de evidencia:', err);
     estadoEl.innerText = '❌ Error al subir';
-    if (err.message !== 'No autorizado') {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
       alert(`Error al subir fotografía: ${err.message}`);
     }
   } finally {
@@ -912,19 +1333,24 @@ function renderizarEvidenciasFormulario() {
     return;
   }
 
-  cont.innerHTML = evidenciasTemporales.map((evi, idx) => `
-    <div class="evidence-thumb">
-      <button type="button" class="evidence-del-btn" title="Quitar foto" onclick="eliminarEvidenciaTemporal(${idx})">✖</button>
-      <img src="${escapeHtml(evi.url)}" alt="${escapeHtml(evi.tipo)}" onclick="abrirLightbox('${escapeHtml(evi.url)}', '${escapeHtml(evi.tipo)}${evi.descripcion ? ' — ' + escapeHtml(evi.descripcion) : ''}')">
-      <div class="evidence-thumb-meta">
-        <strong>${escapeHtml(evi.tipo || 'Foto')}</strong>
-        <span>${escapeHtml(evi.descripcion || evi.fecha || '')}</span>
+  cont.innerHTML = evidenciasTemporales.map((evi, idx) => {
+    const urlSegura = esUrlImagenSegura(evi.url) ? evi.url : '';
+    const captionTexto = `${evi.tipo || 'Foto'}${evi.descripcion ? ' — ' + evi.descripcion : ''}`;
+    return `
+      <div class="evidence-thumb">
+        <button type="button" class="evidence-del-btn" title="Quitar foto" onclick="eliminarEvidenciaTemporal(${idx})">✖</button>
+        <img class="js-lightbox-trigger" src="${escapeHtml(urlSegura)}" alt="${escapeHtml(evi.tipo)}" data-lightbox-url="${escapeHtml(urlSegura)}" data-lightbox-caption="${escapeHtml(captionTexto)}">
+        <div class="evidence-thumb-meta">
+          <strong>${escapeHtml(evi.tipo || 'Foto')}</strong>
+          <span>${escapeHtml(evi.descripcion || evi.fecha || '')}</span>
+        </div>
       </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 function abrirLightbox(url, caption = '') {
+  if (!esUrlImagenSegura(url)) return;
   const img = document.getElementById('lightbox-img');
   const cap = document.getElementById('lightbox-caption');
   if (img) img.src = url;
@@ -984,7 +1410,7 @@ async function aprobarCotizacion(servicioId, recargarEstadoVista = false) {
 
     if (recargarEstadoVista) {
       const sel = document.getElementById('select-filtro-estado');
-      filtrarPorEstado(sel ? sel.value : 'Cotización');
+      filtrarPorEstado(sel ? sel.value : 'Cotización', estadoFiltroPagina);
     } else if (clienteActualId) {
       const estabaEnHistorial = vistaActual === 'vista-vehiculo-historial' && vehiculoSeleccionadoId;
       await cargarExpedienteCompleto(clienteActualId, !estabaEnHistorial);
@@ -1153,25 +1579,30 @@ function renderizarServicios(servicios, vehiculoObj = null) {
 
     const bloqueEvidencias = evidencias.length > 0
       ? `<div class="service-evidencias-strip">
-           ${evidencias.map(evi => `
-             <div class="service-evidencia-mini" onclick="abrirLightbox('${escapeHtml(evi.url)}', '${escapeHtml(evi.tipo || 'Evidencia')}${evi.descripcion ? ' — ' + escapeHtml(evi.descripcion) : ''}')">
-               <img src="${escapeHtml(evi.url)}" alt="${escapeHtml(evi.tipo || 'Foto')}">
-               <span class="service-evidencia-tag">${escapeHtml(evi.tipo || 'Foto')}</span>
-             </div>
-           `).join('')}
+           ${evidencias.filter(evi => esUrlImagenSegura(evi.url)).map(evi => {
+             const captionTexto = `${evi.tipo || 'Evidencia'}${evi.descripcion ? ' — ' + evi.descripcion : ''}`;
+             return `
+               <div class="service-evidencia-mini js-lightbox-trigger" data-lightbox-url="${escapeHtml(evi.url)}" data-lightbox-caption="${escapeHtml(captionTexto)}">
+                 <img src="${escapeHtml(evi.url)}" alt="${escapeHtml(evi.tipo || 'Foto')}">
+                 <span class="service-evidencia-tag">${escapeHtml(evi.tipo || 'Foto')}</span>
+               </div>
+             `;
+           }).join('')}
          </div>`
       : '';
 
     const urlWaCot = (esCotizacion && clienteDataGlobal && vehiculoObj)
       ? generarEnlaceWhatsAppCotizacion(s, clienteDataGlobal, vehiculoObj)
       : '';
+    const mecanicoTexto = String(s.mecanico_asignado || '').trim();
 
     return `
       <div class="service-card">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-          <div>
+          <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
             <strong>📅 Fecha: ${escapeHtml(s.fecha)}</strong>
-            ${kmIngreso > 0 ? `<span style="margin-left: 10px; font-size: 0.83rem; color: var(--text-muted);">🛣️ ${kmIngreso.toLocaleString()} km</span>` : ''}
+            ${kmIngreso > 0 ? `<span style="font-size: 0.83rem; color: var(--text-muted);">🛣️ ${kmIngreso.toLocaleString()} km</span>` : ''}
+            ${mecanicoTexto ? `<span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''}
           </div>
           <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
             <span class="badge badge-${estadoClass}">${escapeHtml(s.estado)}</span>
@@ -1195,20 +1626,36 @@ function renderizarServicios(servicios, vehiculoObj = null) {
   }).join('');
 }
 
-// --- CONTROL DE PATIO Y ÓRDENES POR ESTADO (INCLUYE COTIZACIONES) ---
-async function filtrarPorEstado(estado) {
+// --- CONTROL DE PATIO Y ÓRDENES POR ESTADO (CON PAGINACIÓN REAL EN SERVIDOR) ---
+async function filtrarPorEstado(estado, pagina = 1) {
   const contenedor = document.getElementById('contenedor-estado-servicios');
+  const pagCont = document.getElementById('paginacion-estado-servicios');
   contenedor.innerHTML = '';
+  if (pagCont) pagCont.innerHTML = '';
 
   if (!estado) {
+    estadoFiltroPagina = 1;
     contenedor.innerHTML = '<p style="color: var(--text-muted); font-size: 0.9rem;">Selecciona un estado para consultar los vehículos activos.</p>';
     return;
   }
 
+  estadoFiltroPagina = Math.max(1, Number(pagina) || 1);
+
   try {
-    const res = await fetchSeguro(`/api/servicios/estado/${encodeURIComponent(estado)}`);
+    const res = await fetchSeguro(
+      `/api/servicios/estado/${encodeURIComponent(estado)}?page=${estadoFiltroPagina}&limit=${ESTADO_FILTRO_LIMIT}`
+    );
     const data = await leerJsonSeguro(res);
-    const lista = ordenarPorFechaReciente(Array.isArray(data) ? data : []);
+
+    const esPaginado = data && !Array.isArray(data) && Array.isArray(data.items);
+    const itemsRaw = esPaginado ? data.items : (Array.isArray(data) ? data : []);
+    const paginacion = esPaginado ? data.paginacion : null;
+
+    if (esPaginado && itemsRaw.length === 0 && estadoFiltroPagina > 1 && paginacion && paginacion.total > 0) {
+      return filtrarPorEstado(estado, paginacion.total_pages);
+    }
+
+    const lista = ordenarPorFechaReciente(itemsRaw);
 
     if (lista.length === 0) {
       contenedor.innerHTML = `<p style="color: var(--text-muted); font-size: 0.9rem;">No hay órdenes registradas con el estado "${escapeHtml(estado)}".</p>`;
@@ -1221,7 +1668,10 @@ async function filtrarPorEstado(estado) {
       const textoCreador = escapeHtml(item.creado_por || 'Sistema / Anterior');
       const textoEditor = item.editado_por ? ` | ✏️ <strong>Editado por:</strong> ${escapeHtml(item.editado_por)}` : '';
       const esCotizacion = item.estado === 'Cotización';
-      const evidencias = parseEvidencias(item.evidencias);
+      const evidenciasCount = typeof item.evidencias_count === 'number'
+        ? item.evidencias_count
+        : parseEvidencias(item.evidencias).length;
+      const mecanicoTexto = String(item.mecanico_asignado || '').trim();
 
       const urlWaCot = esCotizacion
         ? generarEnlaceWhatsAppCotizacion(
@@ -1240,7 +1690,7 @@ async function filtrarPorEstado(estado) {
           <span class="badge badge-${estadoClass}">${escapeHtml(item.estado)}</span>
         </div>
         <p style="margin: 4px 0;"><strong>👤 Cliente:</strong> ${escapeHtml(item.cliente_nombre)} | 📞 <strong>Tel:</strong> ${escapeHtml(item.cliente_telefono)}</p>
-        <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${evidencias.length > 0 ? `| 📸 <strong>${evidencias.length} foto(s)</strong>` : ''}</p>
+        <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${mecanicoTexto ? `| <span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''} ${evidenciasCount > 0 ? `| 📸 <strong>${evidenciasCount} foto(s)</strong>` : ''}</p>
         <div class="service-card" style="margin-top: 8px;">
           <p><strong>Diagnóstico / Falla:</strong> ${escapeHtml(item.diagnostico)}</p>
           <p><strong>Observaciones:</strong> ${escapeHtml(item.trabajo_realizado || 'Pendiente')}</p>
@@ -1258,7 +1708,28 @@ async function filtrarPorEstado(estado) {
       `;
       contenedor.appendChild(card);
     });
+
+    if (pagCont && paginacion && paginacion.total > 0) {
+      const inicio = (paginacion.page - 1) * paginacion.limit + 1;
+      const fin = Math.min(paginacion.total, paginacion.page * paginacion.limit);
+      pagCont.innerHTML = `
+        <span class="pagination-info">Mostrando <strong>${inicio}–${fin}</strong> de <strong>${paginacion.total}</strong> órdenes (Página ${paginacion.page} de ${paginacion.total_pages})</span>
+        ${paginacion.total_pages > 1 ? `
+          <div class="pagination-actions">
+            <button type="button" class="btn btn-secondary btn-sm" ${paginacion.page <= 1 ? 'disabled' : ''} onclick="cambiarPaginaEstado(${paginacion.page - 1})">⬅ Anterior</button>
+            <button type="button" class="btn btn-secondary btn-sm" ${paginacion.page >= paginacion.total_pages ? 'disabled' : ''} onclick="cambiarPaginaEstado(${paginacion.page + 1})">Siguiente ➡</button>
+          </div>
+        ` : ''}
+      `;
+    }
   } catch (error) { console.error(error); }
+}
+
+function cambiarPaginaEstado(nuevaPagina) {
+  const estado = getValorElemento('select-filtro-estado');
+  if (!estado) return;
+  filtrarPorEstado(estado, nuevaPagina);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 async function irDirectoAHistorialVehiculo(clienteId, vehiculoId) {
@@ -1318,21 +1789,36 @@ async function descargarNotaPDF(servicio, vehiculoObj = null) {
   const tituloDoc = esCotizacion ? 'COTIZACION DE SERVICIO' : 'NOTA DE SERVICIO AUTOMOTRIZ';
   const total = (Number(servicio.costo_piezas) + Number(servicio.costo_mano_obra)).toFixed(2);
   const atendidoPor = servicio.editado_por || servicio.creado_por || 'Personal Autorizado';
+  const mecanicoAsignado = String(servicio.mecanico_asignado || '').trim();
   const kmMostrar = Number(servicio.kilometraje_ingreso) || Number(vehiculo.kilometraje) || 0;
+  const nombreTaller = obtenerNombreTaller().toUpperCase();
+  const contactoTaller = obtenerContactoTallerLinea();
+  const subtituloPdf = contactoTaller || obtenerSubtituloTaller();
 
-  // Encabezado profesional
+  // Encabezado profesional (con logo si está configurado)
   doc.setFillColor(255, 69, 0);
   doc.rect(0, 0, 216, 4, 'F');
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.setTextColor(255, 69, 0);
-  doc.text('TU TALLER MECANICO', 14, 16);
+  let textoInicioX = 14;
+  if (configTallerGlobal.logo_url) {
+    const logoLoaded = await cargarImagenParaPDF(configTallerGlobal.logo_url);
+    if (logoLoaded) {
+      const logoH = 14;
+      const logoW = Math.min(34, logoH * (logoLoaded.ratio || 1));
+      doc.addImage(logoLoaded.dataUrl, 'JPEG', 14, 8, logoW, logoH);
+      textoInicioX = 14 + logoW + 4;
+    }
+  }
 
-  doc.setFontSize(9);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(255, 69, 0);
+  doc.text(nombreTaller.slice(0, 34), textoInicioX, 15);
+
+  doc.setFontSize(8.5);
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'normal');
-  doc.text(`SERVICIO MECANICO AUTOMOTRIZ  |  ${DOMINIO_TALLER}`, 14, 21);
+  doc.text(subtituloPdf.slice(0, 62), textoInicioX, 20.5);
 
   // Bloque Folio derecha
   doc.setFont('helvetica', 'bold');
@@ -1373,7 +1859,8 @@ async function descargarNotaPDF(servicio, vehiculoObj = null) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Estado: ${servicio.estado}   |   Atendido por: ${atendidoPor}`, 14, cursorY);
+  const lineaEstado = `Estado: ${servicio.estado}   |   Atendido por: ${atendidoPor}${mecanicoAsignado ? `   |   Mecanico: ${mecanicoAsignado}` : ''}`;
+  doc.text(lineaEstado, 14, cursorY);
   cursorY += 6;
 
   doc.setFont('helvetica', 'bold');
@@ -1503,7 +1990,7 @@ async function descargarNotaPDF(servicio, vehiculoObj = null) {
   doc.save(`${prefijo}_${Number(servicio.id)}_${nombreLimpio}.pdf`);
 }
 
-function descargarHistorialVehiculoPDF(vehiculo) {
+async function descargarHistorialVehiculoPDF(vehiculo) {
   if (!clienteDataGlobal || !vehiculo) return;
   if (!window.jspdf || !window.jspdf.jsPDF) {
     alert('La librería PDF aún está cargando. Intenta de nuevo en unos segundos.');
@@ -1513,18 +2000,32 @@ function descargarHistorialVehiculoPDF(vehiculo) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const servicios = ordenarPorFechaReciente(vehiculo.servicios || []);
+  const nombreTaller = obtenerNombreTaller();
+  const contactoTaller = obtenerContactoTallerLinea();
 
   doc.setFillColor(255, 69, 0);
   doc.rect(0, 0, 216, 4, 'F');
+
+  let textoInicioX = 14;
+  if (configTallerGlobal.logo_url) {
+    const logoLoaded = await cargarImagenParaPDF(configTallerGlobal.logo_url);
+    if (logoLoaded) {
+      const logoH = 13;
+      const logoW = Math.min(30, logoH * (logoLoaded.ratio || 1));
+      doc.addImage(logoLoaded.dataUrl, 'JPEG', 14, 8, logoW, logoH);
+      textoInicioX = 14 + logoW + 4;
+    }
+  }
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.setTextColor(255, 69, 0);
-  doc.text('HISTORIAL CLINICO DE VEHICULO', 14, 16);
+  doc.text('HISTORIAL CLINICO DE VEHICULO', textoInicioX, 15);
 
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Tu Taller Mecanico (${DOMINIO_TALLER})  |  Generado: ${new Date().toISOString().split('T')[0]}`, 14, 22);
+  doc.text(`${nombreTaller}${contactoTaller ? '  |  ' + contactoTaller : ''}  |  Generado: ${obtenerFechaLocalISO()}`, textoInicioX, 21);
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
@@ -1540,20 +2041,21 @@ function descargarHistorialVehiculoPDF(vehiculo) {
       s.fecha || '',
       `#${s.id}`,
       s.estado || '',
+      s.mecanico_asignado || '-',
       Number(s.kilometraje_ingreso) > 0 ? `${Number(s.kilometraje_ingreso).toLocaleString()} km` : '-',
-      String(s.diagnostico || '').slice(0, 65),
+      String(s.diagnostico || '').slice(0, 55),
       formatearMoneda(total)
     ];
   });
 
   doc.autoTable({
     startY: 43,
-    head: [['Fecha', 'Folio', 'Estado', 'KM', 'Motivo / Diagnostico', 'Total']],
-    body: filas.length > 0 ? filas : [['-', '-', '-', '-', 'Sin servicios registrados', '$0.00']],
+    head: [['Fecha', 'Folio', 'Estado', 'Mecanico', 'KM', 'Motivo / Diagnostico', 'Total']],
+    body: filas.length > 0 ? filas : [['-', '-', '-', '-', '-', 'Sin servicios registrados', '$0.00']],
     theme: 'striped',
     headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
     bodyStyles: { fontSize: 8 },
-    columnStyles: { 5: { halign: 'right' } },
+    columnStyles: { 6: { halign: 'right' } },
     margin: { left: 14, right: 14 }
   });
 
@@ -1575,6 +2077,12 @@ function imprimirNotaClasica(servicio) {
   const vehiculo = (clienteDataGlobal.vehiculos || []).find(v => Number(v.id) === Number(servicio.vehiculo_id)) || {};
   const total = (Number(servicio.costo_piezas) + Number(servicio.costo_mano_obra)).toFixed(2);
   const atendidoPor = escapeHtml(servicio.editado_por || servicio.creado_por || 'Personal Autorizado');
+  const mecanicoAsignado = escapeHtml(String(servicio.mecanico_asignado || '').trim());
+  const nombreTallerHtml = escapeHtml(obtenerNombreTaller().toUpperCase());
+  const contactoTallerHtml = escapeHtml(obtenerContactoTallerLinea());
+  const logoHtml = configTallerGlobal.logo_url && esUrlImagenSegura(configTallerGlobal.logo_url)
+    ? `<img src="${escapeHtml(configTallerGlobal.logo_url)}" alt="Logo" style="max-height: 68px; max-width: 220px; object-fit: contain; margin-bottom: 8px;"><br>`
+    : '';
   const listaRefacciones = parseRefacciones(servicio.refacciones);
   const kmMostrar = Number(servicio.kilometraje_ingreso) || Number(vehiculo.kilometraje) || 0;
 
@@ -1629,8 +2137,10 @@ function imprimirNotaClasica(servicio) {
     </head>
     <body>
       <div class="header">
-        <h1>⚙️ TU TALLER MECANICO ⚙️</h1>
-        <p>${servicio.estado === 'Cotización' ? 'COTIZACION DE SERVICIO AUTOMOTRIZ' : 'SERVICIO MECANICO AUTOMOTRIZ'}</p>
+        ${logoHtml}
+        <h1>${logoHtml ? nombreTallerHtml : `⚙️ ${nombreTallerHtml} ⚙️`}</h1>
+        <p>${servicio.estado === 'Cotización' ? 'COTIZACION DE SERVICIO AUTOMOTRIZ' : escapeHtml(obtenerSubtituloTaller())}</p>
+        ${contactoTallerHtml ? `<p style="font-size: 12px; color: #475569; margin-top: 3px;">${contactoTallerHtml}</p>` : ''}
         <div class="folio">Orden N°: #${Number(servicio.id)} | Fecha: ${escapeHtml(servicio.fecha)}</div>
       </div>
       <div class="grid">
@@ -1651,7 +2161,7 @@ function imprimirNotaClasica(servicio) {
         <div class="box-title">📋 Detalle del Servicio</div>
         <p><strong>Motivo de Ingreso / Falla Reportada:</strong> ${escapeHtml(servicio.diagnostico)}</p>
         <p><strong>Comentarios Generales:</strong> ${escapeHtml(servicio.trabajo_realizado || 'Sin observaciones registradas')}</p>
-        <p><strong>Estado Actual:</strong> <strong>${escapeHtml(servicio.estado)}</strong> | <strong>Atendido por:</strong> ${atendidoPor}</p>
+        <p><strong>Estado Actual:</strong> <strong>${escapeHtml(servicio.estado)}</strong> | <strong>Atendido por:</strong> ${atendidoPor}${mecanicoAsignado ? ` | <strong>Mecánico:</strong> ${mecanicoAsignado}` : ''}</p>
       </div>
       <table>
         <thead>
@@ -1664,7 +2174,7 @@ function imprimirNotaClasica(servicio) {
         <p>Total Importe: <span class="total-amount">$${total} MXN</span></p>
       </div>
       <div class="footer">
-        <p>Gracias por su confianza. Tu Taller Mecánico — ${DOMINIO_TALLER}</p>
+        <p>Gracias por su confianza. ${escapeHtml(obtenerNombreTaller())}${contactoTallerHtml ? ` — ${contactoTallerHtml}` : ` — ${DOMINIO_TALLER}`}</p>
       </div>
       <script>window.onload = function() { window.print(); };</script>
     </body>
@@ -1679,7 +2189,7 @@ function imprimirNotaClasica(servicio) {
 // =========================================================================
 function aplicarRangoReporte(tipo) {
   const hoy = new Date();
-  const fmt = (d) => d.toISOString().split('T')[0];
+  const fmt = (d) => obtenerFechaLocalISO(d);
   let desde = '';
   let hasta = fmt(hoy);
 
@@ -1782,7 +2292,23 @@ function renderizarReporteFinanciero(data) {
     </table>
   `;
 
-  // 3. Por Usuario
+  // 3. Por Mecánico
+  const mecanicosRows = (data.por_mecanico || []).map(m => `
+    <tr>
+      <td>👨‍🔧 ${escapeHtml(m.mecanico)}</td>
+      <td>${m.ordenes}</td>
+      <td style="text-align: right;">${formatearMoneda(m.mano_obra)}</td>
+      <td style="text-align: right;"><strong>${formatearMoneda(m.total)}</strong></td>
+    </tr>
+  `).join('');
+  const contPorMecanico = document.getElementById('rep-por-mecanico');
+  if (contPorMecanico) {
+    contPorMecanico.innerHTML = mecanicosRows
+      ? `<table class="data-table"><thead><tr><th>Mecánico</th><th>Órdenes</th><th style="text-align:right;">M. Obra</th><th style="text-align:right;">Total</th></tr></thead><tbody>${mecanicosRows}</tbody></table>`
+      : '<p style="color: var(--text-muted); font-size: 0.85rem;">Sin órdenes asignadas en este periodo.</p>';
+  }
+
+  // 4. Por Usuario
   const usuariosRows = (data.por_usuario || []).map(u => `
     <tr>
       <td>👤 ${escapeHtml(u.usuario)}</td>
@@ -1794,7 +2320,7 @@ function renderizarReporteFinanciero(data) {
     ? `<table class="data-table"><thead><tr><th>Usuario</th><th>Órdenes</th><th style="text-align:right;">Total</th></tr></thead><tbody>${usuariosRows}</tbody></table>`
     : '<p style="color: var(--text-muted); font-size: 0.85rem;">Sin órdenes en este periodo.</p>';
 
-  // 4. Top Refacciones
+  // 5. Top Refacciones
   const refRows = (data.top_refacciones || []).map((rf, idx) => `
     <tr>
       <td>${idx + 1}. ${escapeHtml(rf.descripcion)}</td>
@@ -1806,14 +2332,54 @@ function renderizarReporteFinanciero(data) {
     ? `<table class="data-table"><thead><tr><th>Refacción</th><th>Veces Vendida</th><th style="text-align:right;">Importe Acumulado</th></tr></thead><tbody>${refRows}</tbody></table>`
     : '<p style="color: var(--text-muted); font-size: 0.85rem;">No hay refacciones desglosadas en este periodo.</p>';
 
-  // 5. Detalle de Órdenes
-  const ordenRows = (data.ordenes || []).map(o => `
+  // 6. Detalle de Órdenes (con paginación de tabla; PDF y CSV mantienen el periodo completo)
+  reporteOrdenesPagina = 1;
+  renderizarTablaOrdenesReporte();
+}
+
+function cambiarLimiteReporteOrdenes(nuevoLimite) {
+  const lim = parseInt(nuevoLimite, 10);
+  reporteOrdenesLimite = [25, 50, 100].includes(lim) ? lim : 25;
+  reporteOrdenesPagina = 1;
+  renderizarTablaOrdenesReporte();
+}
+
+function cambiarPaginaReporteOrdenes(nuevaPagina) {
+  reporteOrdenesPagina = Math.max(1, Number(nuevaPagina) || 1);
+  renderizarTablaOrdenesReporte();
+}
+
+function renderizarTablaOrdenesReporte() {
+  const tablaCont = document.getElementById('rep-tabla-ordenes');
+  const pagCont = document.getElementById('rep-paginacion-ordenes');
+  if (!tablaCont) return;
+
+  const todasOrdenes = (reporteActualGlobal && Array.isArray(reporteActualGlobal.ordenes))
+    ? reporteActualGlobal.ordenes
+    : [];
+
+  if (todasOrdenes.length === 0) {
+    tablaCont.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">No se encontraron órdenes para los filtros seleccionados.</p>';
+    if (pagCont) pagCont.innerHTML = '';
+    return;
+  }
+
+  const total = todasOrdenes.length;
+  const totalPages = Math.max(1, Math.ceil(total / reporteOrdenesLimite));
+  if (reporteOrdenesPagina > totalPages) reporteOrdenesPagina = totalPages;
+
+  const inicioIdx = (reporteOrdenesPagina - 1) * reporteOrdenesLimite;
+  const finIdx = Math.min(total, inicioIdx + reporteOrdenesLimite);
+  const paginaOrdenes = todasOrdenes.slice(inicioIdx, finIdx);
+
+  const ordenRows = paginaOrdenes.map(o => `
     <tr>
       <td>${escapeHtml(o.fecha)}</td>
       <td>#${Number(o.servicio_id)}</td>
       <td><span class="badge badge-${normalizarClaseEstado(o.estado)}">${escapeHtml(o.estado)}</span></td>
       <td>${escapeHtml(o.cliente_nombre)}</td>
       <td>${escapeHtml(o.vehiculo)} <small class="plate-pill">${escapeHtml(o.placas)}</small></td>
+      <td>${escapeHtml(o.mecanico_asignado || 'Sin asignar')}</td>
       <td style="text-align:right;">${formatearMoneda(o.costo_piezas)}</td>
       <td style="text-align:right;">${formatearMoneda(o.costo_mano_obra)}</td>
       <td style="text-align:right;"><strong>${formatearMoneda(o.total)}</strong></td>
@@ -1821,15 +2387,27 @@ function renderizarReporteFinanciero(data) {
     </tr>
   `).join('');
 
-  document.getElementById('rep-tabla-ordenes').innerHTML = ordenRows
-    ? `<table class="data-table">
-         <thead><tr><th>Fecha</th><th>Folio</th><th>Estado</th><th>Cliente</th><th>Vehículo</th><th style="text-align:right;">Piezas</th><th style="text-align:right;">M. Obra</th><th style="text-align:right;">Total</th><th></th></tr></thead>
-         <tbody>${ordenRows}</tbody>
-       </table>`
-    : '<p style="color: var(--text-muted); font-size: 0.85rem;">No se encontraron órdenes para los filtros seleccionados.</p>';
+  tablaCont.innerHTML = `
+    <table class="data-table">
+      <thead><tr><th>Fecha</th><th>Folio</th><th>Estado</th><th>Cliente</th><th>Vehículo</th><th>Mecánico</th><th style="text-align:right;">Piezas</th><th style="text-align:right;">M. Obra</th><th style="text-align:right;">Total</th><th></th></tr></thead>
+      <tbody>${ordenRows}</tbody>
+    </table>
+  `;
+
+  if (pagCont) {
+    pagCont.innerHTML = `
+      <span class="pagination-info">Mostrando <strong>${inicioIdx + 1}–${finIdx}</strong> de <strong>${total}</strong> órdenes (Página ${reporteOrdenesPagina} de ${totalPages})</span>
+      ${totalPages > 1 ? `
+        <div class="pagination-actions">
+          <button type="button" class="btn btn-secondary btn-sm" ${reporteOrdenesPagina <= 1 ? 'disabled' : ''} onclick="cambiarPaginaReporteOrdenes(${reporteOrdenesPagina - 1})">⬅ Anterior</button>
+          <button type="button" class="btn btn-secondary btn-sm" ${reporteOrdenesPagina >= totalPages ? 'disabled' : ''} onclick="cambiarPaginaReporteOrdenes(${reporteOrdenesPagina + 1})">Siguiente ➡</button>
+        </div>
+      ` : ''}
+    `;
+  }
 }
 
-function descargarReporteFinancieroPDF() {
+async function descargarReporteFinancieroPDF() {
   if (!reporteActualGlobal) {
     alert('Primero genera un reporte.');
     return;
@@ -1843,18 +2421,32 @@ function descargarReporteFinancieroPDF() {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
   const r = reporteActualGlobal.resumen;
   const f = reporteActualGlobal.filtros;
+  const nombreTaller = obtenerNombreTaller().toUpperCase();
+  const contactoTaller = obtenerContactoTallerLinea();
 
   doc.setFillColor(255, 69, 0);
   doc.rect(0, 0, 280, 4, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.setTextColor(255, 69, 0);
-  doc.text('REPORTE FINANCIERO Y OPERATIVO — TU TALLER MECANICO', 14, 15);
 
-  doc.setFontSize(9);
+  let textoInicioX = 14;
+  if (configTallerGlobal.logo_url) {
+    const logoLoaded = await cargarImagenParaPDF(configTallerGlobal.logo_url);
+    if (logoLoaded) {
+      const logoH = 12;
+      const logoW = Math.min(28, logoH * (logoLoaded.ratio || 1));
+      doc.addImage(logoLoaded.dataUrl, 'JPEG', 14, 7.5, logoW, logoH);
+      textoInicioX = 14 + logoW + 4;
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(255, 69, 0);
+  doc.text(`REPORTE FINANCIERO Y OPERATIVO — ${nombreTaller}`, textoInicioX, 14.5);
+
+  doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  doc.text(`Periodo: ${f.desde || 'Inicio'} a ${f.hasta || 'Hoy'}  |  Estado: ${f.estado || 'Todos'}  |  ${DOMINIO_TALLER}`, 14, 21);
+  doc.text(`Periodo: ${f.desde || 'Inicio'} a ${f.hasta || 'Hoy'}  |  Estado: ${f.estado || 'Todos'}${contactoTaller ? '  |  ' + contactoTaller : ''}`, textoInicioX, 20.5);
 
   doc.autoTable({
     startY: 26,
@@ -1879,7 +2471,8 @@ function descargarReporteFinancieroPDF() {
     o.estado,
     o.cliente_nombre,
     `${o.vehiculo} (${o.placas})`,
-    String(o.diagnostico || '').slice(0, 45),
+    o.mecanico_asignado || 'Sin asignar',
+    String(o.diagnostico || '').slice(0, 38),
     formatearMoneda(o.costo_piezas),
     formatearMoneda(o.costo_mano_obra),
     formatearMoneda(o.total)
@@ -1887,12 +2480,12 @@ function descargarReporteFinancieroPDF() {
 
   doc.autoTable({
     startY: doc.lastAutoTable.finalY + 8,
-    head: [['Fecha', 'Folio', 'Estado', 'Cliente', 'Vehiculo', 'Motivo', 'Piezas', 'M. Obra', 'Total']],
-    body: filas.length > 0 ? filas : [['-', '-', '-', '-', '-', 'Sin datos', '$0.00', '$0.00', '$0.00']],
+    head: [['Fecha', 'Folio', 'Estado', 'Cliente', 'Vehiculo', 'Mecanico', 'Motivo', 'Piezas', 'M. Obra', 'Total']],
+    body: filas.length > 0 ? filas : [['-', '-', '-', '-', '-', '-', 'Sin datos', '$0.00', '$0.00', '$0.00']],
     theme: 'striped',
     headStyles: { fillColor: [30, 41, 59], fontSize: 8 },
     bodyStyles: { fontSize: 7.5 },
-    columnStyles: { 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right', fontStyle: 'bold' } },
+    columnStyles: { 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right', fontStyle: 'bold' } },
     margin: { left: 14, right: 14 }
   });
 
@@ -1905,8 +2498,14 @@ function exportarReporteCSV() {
     return;
   }
 
-  const escaparCSV = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
-  const encabezados = ['Fecha', 'Folio', 'Estado', 'Cliente', 'Telefono', 'Vehiculo', 'Placas', 'Diagnostico', 'Piezas', 'Mano de Obra', 'Total', 'Registrado Por'];
+  const escaparCSV = (val) => {
+    let texto = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(texto)) {
+      texto = `'${texto}`;
+    }
+    return `"${texto.replace(/"/g, '""')}"`;
+  };
+  const encabezados = ['Fecha', 'Folio', 'Estado', 'Cliente', 'Telefono', 'Vehiculo', 'Placas', 'Mecanico', 'Diagnostico', 'Piezas', 'Mano de Obra', 'Total', 'Registrado Por'];
   const lineas = [encabezados.map(escaparCSV).join(',')];
 
   reporteActualGlobal.ordenes.forEach(o => {
@@ -1918,6 +2517,7 @@ function exportarReporteCSV() {
       o.cliente_telefono,
       o.vehiculo,
       o.placas,
+      o.mecanico_asignado || 'Sin asignar',
       o.diagnostico,
       o.costo_piezas.toFixed(2),
       o.costo_mano_obra.toFixed(2),
@@ -1927,13 +2527,15 @@ function exportarReporteCSV() {
   });
 
   const blob = new Blob(['\uFEFF' + lineas.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
+  link.href = objectUrl;
   const f = reporteActualGlobal.filtros || {};
   link.download = `Reporte_Taller_${f.desde || 'todo'}_a_${f.hasta || 'hoy'}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 // --- MODALES DE VEHÍCULO Y SERVICIO ---
@@ -1969,26 +2571,35 @@ function abrirModalServicio(vehiculoId = null, servicio = null) {
     document.getElementById('modal-srv-titulo').innerText = 'Editar Orden de Servicio / Cotización';
     setValorElemento('srv-id', servicio.id);
     setValorElemento('srv-vehiculo-id', servicio.vehiculo_id);
-    setValorElemento('srv-fecha', servicio.fecha || new Date().toISOString().split('T')[0]);
+    setValorElemento('srv-fecha', servicio.fecha || obtenerFechaLocalISO());
     setValorElemento('srv-km-ingreso', Number(servicio.kilometraje_ingreso) || (vehiculoObj ? Number(vehiculoObj.kilometraje) || '' : ''));
     setValorElemento('srv-diagnostico', servicio.diagnostico || '');
     setValorElemento('srv-trabajo', servicio.trabajo_realizado || '');
     setValorElemento('srv-costo-obra', servicio.costo_mano_obra || 0);
     setValorElemento('srv-estado', servicio.estado || 'Pendiente');
+    setValorElemento('srv-mecanico', servicio.mecanico_asignado || '');
     setValorElemento('srv-proximo-fecha', servicio.proximo_servicio_fecha || '');
     setValorElemento('srv-proximo-km', servicio.proximo_servicio_km || '');
     setValorElemento('srv-proximo-motivo', servicio.proximo_motivo || '');
 
     refaccionesTemporales = parseRefacciones(servicio.refacciones);
+    const costoPiezasGuardado = Math.max(0, Number(servicio.costo_piezas) || 0);
+    if (refaccionesTemporales.length === 0 && costoPiezasGuardado > 0) {
+      refaccionesTemporales = [{
+        descripcion: 'Refacciones y consumibles (General)',
+        precio: costoPiezasGuardado
+      }];
+    }
     evidenciasTemporales = parseEvidencias(servicio.evidencias);
   } else {
     document.getElementById('modal-srv-titulo').innerText = 'Nueva Orden de Servicio / Cotización';
     setValorElemento('srv-id', '');
     setValorElemento('srv-vehiculo-id', vehiculoId);
-    setValorElemento('srv-fecha', new Date().toISOString().split('T')[0]);
+    setValorElemento('srv-fecha', obtenerFechaLocalISO());
     setValorElemento('srv-km-ingreso', vehiculoObj && Number(vehiculoObj.kilometraje) > 0 ? Number(vehiculoObj.kilometraje) : '');
     setValorElemento('srv-costo-obra', 0);
     setValorElemento('srv-estado', 'Pendiente');
+    setValorElemento('srv-mecanico', '');
     setValorElemento('srv-proximo-fecha', '');
     setValorElemento('srv-proximo-km', '');
     setValorElemento('srv-proximo-motivo', '');
@@ -2004,5 +2615,7 @@ function cerrarModales() {
   document.getElementById('modal-vehiculo').classList.add('hidden');
   document.getElementById('modal-servicio').classList.add('hidden');
   document.getElementById('modal-usuarios').classList.add('hidden');
+  document.getElementById('modal-cambiar-password')?.classList.add('hidden');
+  document.getElementById('modal-config-taller')?.classList.add('hidden');
   cerrarLightbox();
 }

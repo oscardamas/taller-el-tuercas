@@ -261,6 +261,15 @@ body {
   text-shadow: var(--header-glow);
 }
 
+.login-logo {
+  max-height: 76px;
+  max-width: 220px;
+  object-fit: contain;
+  margin: 0 auto 12px auto;
+  display: block;
+  border-radius: 10px;
+}
+
 /* --- CONTENEDOR Y BARRA SUPERIOR --- */
 .container {
   max-width: 1140px;
@@ -322,6 +331,56 @@ header h1 {
   font-size: 0.85rem;
   letter-spacing: 2px;
   margin-top: 2px;
+}
+
+.header-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.header-logo {
+  max-height: 72px;
+  max-width: 240px;
+  object-fit: contain;
+  margin-bottom: 10px;
+  border-radius: 10px;
+}
+
+.header-contact {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  margin-top: 5px;
+}
+
+.logo-preview-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+.logo-preview-img {
+  max-height: 90px;
+  max-width: 240px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.mechanic-pill {
+  display: inline-block;
+  background: var(--veh-chip-bg);
+  border: 1px solid var(--veh-chip-border);
+  color: var(--veh-chip-text);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 /* --- MENÚ TIPO MOSAICO --- */
@@ -399,6 +458,7 @@ header h1 {
 .tile-orange:hover { border-color: var(--accent); }
 .tile-cyan:hover { border-color: #06b6d4; }
 .tile-purple:hover { border-color: #a855f7; }
+.tile-rose:hover { border-color: #f43f5e; }
 
 /* --- BARRA DE NAVEGACIÓN DE SUB-PANTALLAS --- */
 .view-header-bar {
@@ -1009,6 +1069,33 @@ hr {
 
 .data-table tr:hover td {
   background: var(--bg-subtle);
+}
+
+/* --- PAGINACIÓN --- */
+.pagination-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pagination-bar:empty {
+  display: none;
+}
+
+.pagination-info {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* --- ALERTAS Y RECORDATORIOS --- */

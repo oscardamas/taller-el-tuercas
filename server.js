@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 
@@ -16,7 +17,71 @@ try { cloudinary = require('cloudinary').v2; } catch (e) { console.warn('Aviso: 
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const SECRET_KEY = process.env.SECRET_KEY || 'tuercas_secreto_super_seguro_2026';
+const ES_PRODUCCION = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+const ZONA_HORARIA_TALLER = process.env.TZ_TALLER || 'America/Mexico_City';
+const PREFIJO_EVIDENCIAS_CLOUDINARY = 'tutallermecanicomx/evidencias/';
+
+const SECRET_KEY_ENV = String(process.env.SECRET_KEY || '').trim();
+const SECRET_KEYS_PROHIBIDOS = new Set([
+  'tuercas_secreto_super_seguro_2026',
+  'secret',
+  'changeme',
+  '123456'
+]);
+
+let SECRET_KEY;
+if (SECRET_KEY_ENV) {
+  if (ES_PRODUCCION && (SECRET_KEY_ENV.length < 24 || SECRET_KEYS_PROHIBIDOS.has(SECRET_KEY_ENV))) {
+    console.error('ERROR CRÍTICO DE SEGURIDAD: SECRET_KEY en producción es demasiado débil o usa un valor por defecto. Define una clave aleatoria de al menos 24 caracteres.');
+    process.exit(1);
+  }
+  SECRET_KEY = SECRET_KEY_ENV;
+} else if (ES_PRODUCCION) {
+  console.error('ERROR CRÍTICO DE SEGURIDAD: Falta la variable de entorno SECRET_KEY en producción. Configúrala en Render antes de iniciar el servidor.');
+  process.exit(1);
+} else {
+  SECRET_KEY = crypto.randomBytes(32).toString('hex');
+  console.warn('AVISO DE SEGURIDAD: SECRET_KEY no configurada. Se generó una clave efímera para desarrollo local (define SECRET_KEY en tu entorno).');
+}
+
+function obtenerFechaLocalISO(fechaBase = new Date()) {
+  try {
+    const partes = new Intl.DateTimeFormat('en-CA', {
+      timeZone: ZONA_HORARIA_TALLER,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(fechaBase);
+    const anio = partes.find(p => p.type === 'year')?.value;
+    const mes = partes.find(p => p.type === 'month')?.value;
+    const dia = partes.find(p => p.type === 'day')?.value;
+    if (anio && mes && dia) return `${anio}-${mes}-${dia}`;
+  } catch (e) {}
+  const y = fechaBase.getFullYear();
+  const m = String(fechaBase.getMonth() + 1).padStart(2, '0');
+  const d = String(fechaBase.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function sumarDiasAFechaLocalISO(dias) {
+  const fecha = new Date();
+  fecha.setDate(fecha.getDate() + dias);
+  return obtenerFechaLocalISO(fecha);
+}
+
+function esUrlImagenSegura(url) {
+  if (!url) return true;
+  const limpia = String(url).trim();
+  return /^https?:\/\/[^\s"'<>]+$/i.test(limpia) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(limpia);
+}
+
+function esPublicIdEvidenciaValido(publicId) {
+  const limpio = String(publicId || '').trim();
+  if (!limpio || limpio.includes('..') || !limpio.startsWith(PREFIJO_EVIDENCIAS_CLOUDINARY)) {
+    return false;
+  }
+  return /^tutallermecanicomx\/evidencias\/[a-zA-Z0-9_\/-]+$/.test(limpio);
+}
 
 // Configuración de Cloudinary (si están las variables de entorno en Render o .env)
 const cloudinaryConfigurado = Boolean(
@@ -54,7 +119,7 @@ const uploadMiddleware = multer
   : null;
 
 const ESTADOS_VALIDOS = ['Cotización', 'Pendiente', 'En Proceso', 'Completado', 'Entregado'];
-const TEMAS_VALIDOS = ['default', 'dark', 'light'];
+const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic'];
 
 const CONFIG_DEFAULT = {
   id: 1,
@@ -93,6 +158,7 @@ const loginLimiter = rateLimit
 const rawDbUrl = process.env.DATABASE_URL;
 const usePostgres = rawDbUrl && (rawDbUrl.startsWith('postgres://') || rawDbUrl.startsWith('postgresql://'));
 let queryDB;
+let inicializarBaseDatos;
 
 if (usePostgres) {
   const { Pool } = require('pg');
@@ -101,7 +167,16 @@ if (usePostgres) {
     ssl: { rejectUnauthorized: false }
   });
 
-  (async () => {
+  queryDB = async (text, params = []) => {
+    let queryText = text;
+    if (queryText.trim().toUpperCase().startsWith('INSERT') && !queryText.toUpperCase().includes('RETURNING')) {
+      queryText += ' RETURNING id';
+    }
+    const res = await pool.query(queryText, params);
+    return res.rows;
+  };
+
+  inicializarBaseDatos = async () => {
     const comandosInit = [
       `CREATE TABLE IF NOT EXISTS clientes (id SERIAL PRIMARY KEY, nombre VARCHAR(255) NOT NULL, telefono VARCHAR(50) NOT NULL UNIQUE, email VARCHAR(255), notas TEXT, fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `CREATE TABLE IF NOT EXISTS vehiculos (id SERIAL PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, marca VARCHAR(100) NOT NULL, modelo VARCHAR(100) NOT NULL, anio INTEGER NOT NULL, placas VARCHAR(50) NOT NULL UNIQUE, kilometraje INTEGER DEFAULT 0)`,
@@ -145,53 +220,10 @@ if (usePostgres) {
     console.log('PostgreSQL: Tablas, personalización, mecánicos, evidencias e índices verificados.');
     await crearAdminPorDefecto();
     await inicializarConfiguracion();
-  })();
-
-  queryDB = async (text, params = []) => {
-    let queryText = text;
-    if (queryText.trim().toUpperCase().startsWith('INSERT') && !queryText.toUpperCase().includes('RETURNING')) {
-      queryText += ' RETURNING id';
-    }
-    const res = await pool.query(queryText, params);
-    return res.rows;
   };
 } else {
   const sqlite3 = require('sqlite3').verbose();
   const db = new sqlite3.Database('taller.db');
-
-  db.serialize(() => {
-    db.run(`CREATE TABLE IF NOT EXISTS clientes (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, telefono TEXT NOT NULL UNIQUE, email TEXT, notas TEXT, fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP)`);
-    db.run(`CREATE TABLE IF NOT EXISTS vehiculos (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL, marca TEXT NOT NULL, modelo TEXT NOT NULL, anio INTEGER NOT NULL, placas TEXT NOT NULL UNIQUE, kilometraje INTEGER DEFAULT 0)`);
-    db.run(`CREATE TABLE IF NOT EXISTS servicios (id INTEGER PRIMARY KEY AUTOINCREMENT, vehiculo_id INTEGER NOT NULL, fecha TEXT NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas REAL DEFAULT 0, costo_mano_obra REAL DEFAULT 0, estado TEXT DEFAULT 'Pendiente', refacciones TEXT, creado_por TEXT, editado_por TEXT, proximo_servicio_fecha TEXT, proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado TEXT DEFAULT '')`);
-    db.run(`ALTER TABLE servicios ADD COLUMN refacciones TEXT`, () => {});
-    db.run(`ALTER TABLE servicios ADD COLUMN creado_por TEXT`, () => {});
-    db.run(`ALTER TABLE servicios ADD COLUMN editado_por TEXT`, () => {});
-    db.run(`ALTER TABLE servicios ADD COLUMN proximo_servicio_fecha TEXT`, () => {});
-    db.run(`ALTER TABLE servicios ADD COLUMN proximo_servicio_km INTEGER DEFAULT 0`, () => {});
-    db.run(`ALTER TABLE servicios ADD COLUMN proximo_motivo TEXT`, () => {});
-    db.run(`ALTER TABLE servicios ADD COLUMN aviso_enviado INTEGER DEFAULT 0`, () => {});
-    db.run(`ALTER TABLE servicios ADD COLUMN kilometraje_ingreso INTEGER DEFAULT 0`, () => {});
-    db.run(`ALTER TABLE servicios ADD COLUMN evidencias TEXT DEFAULT '[]'`, () => {});
-    db.run(`ALTER TABLE servicios ADD COLUMN mecanico_asignado TEXT DEFAULT ''`, () => {});
-    db.run(`CREATE TABLE IF NOT EXISTS configuracion (id INTEGER PRIMARY KEY, nombre_taller TEXT DEFAULT 'Tu Taller Mecánico', subtitulo TEXT DEFAULT 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ', telefono TEXT DEFAULT '', direccion TEXT DEFAULT '', logo_url TEXT DEFAULT '', logo_public_id TEXT DEFAULT '', tema_default TEXT DEFAULT 'default')`);
-    db.run(`ALTER TABLE configuracion ADD COLUMN telefono TEXT DEFAULT ''`, () => {});
-    db.run(`ALTER TABLE configuracion ADD COLUMN direccion TEXT DEFAULT ''`, () => {});
-    db.run(`ALTER TABLE configuracion ADD COLUMN logo_url TEXT DEFAULT ''`, () => {});
-    db.run(`ALTER TABLE configuracion ADD COLUMN logo_public_id TEXT DEFAULT ''`, () => {});
-    db.run(`ALTER TABLE configuracion ADD COLUMN tema_default TEXT DEFAULT 'default'`, () => {});
-    db.run(`CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(nombre)`);
-    db.run(`CREATE INDEX IF NOT EXISTS idx_vehiculos_cliente ON vehiculos(cliente_id)`);
-    db.run(`CREATE INDEX IF NOT EXISTS idx_vehiculos_placas ON vehiculos(placas)`);
-    db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_vehiculo ON servicios(vehiculo_id)`);
-    db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_estado ON servicios(estado)`);
-    db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_fecha ON servicios(fecha)`);
-    db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_proximo ON servicios(proximo_servicio_fecha)`);
-    db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`);
-    db.run(`CREATE TABLE IF NOT EXISTS usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, rol TEXT DEFAULT 'empleado')`, () => {
-      crearAdminPorDefecto();
-      inicializarConfiguracion();
-    });
-  });
 
   queryDB = (text, params = []) => {
     return new Promise((resolve, reject) => {
@@ -205,15 +237,64 @@ if (usePostgres) {
       }
     });
   };
+
+  inicializarBaseDatos = () => {
+    return new Promise((resolve, reject) => {
+      db.serialize(() => {
+        db.run('PRAGMA foreign_keys = ON');
+        db.run(`CREATE TABLE IF NOT EXISTS clientes (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, telefono TEXT NOT NULL UNIQUE, email TEXT, notas TEXT, fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+        db.run(`CREATE TABLE IF NOT EXISTS vehiculos (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL, marca TEXT NOT NULL, modelo TEXT NOT NULL, anio INTEGER NOT NULL, placas TEXT NOT NULL UNIQUE, kilometraje INTEGER DEFAULT 0, FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE)`);
+        db.run(`CREATE TABLE IF NOT EXISTS servicios (id INTEGER PRIMARY KEY AUTOINCREMENT, vehiculo_id INTEGER NOT NULL, fecha TEXT NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas REAL DEFAULT 0, costo_mano_obra REAL DEFAULT 0, estado TEXT DEFAULT 'Pendiente', refacciones TEXT, creado_por TEXT, editado_por TEXT, proximo_servicio_fecha TEXT, proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado TEXT DEFAULT '', FOREIGN KEY (vehiculo_id) REFERENCES vehiculos(id) ON DELETE CASCADE)`);
+        db.run(`ALTER TABLE servicios ADD COLUMN refacciones TEXT`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN creado_por TEXT`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN editado_por TEXT`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN proximo_servicio_fecha TEXT`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN proximo_servicio_km INTEGER DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN proximo_motivo TEXT`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN aviso_enviado INTEGER DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN kilometraje_ingreso INTEGER DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN evidencias TEXT DEFAULT '[]'`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN mecanico_asignado TEXT DEFAULT ''`, () => {});
+        db.run(`CREATE TABLE IF NOT EXISTS configuracion (id INTEGER PRIMARY KEY, nombre_taller TEXT DEFAULT 'Tu Taller Mecánico', subtitulo TEXT DEFAULT 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ', telefono TEXT DEFAULT '', direccion TEXT DEFAULT '', logo_url TEXT DEFAULT '', logo_public_id TEXT DEFAULT '', tema_default TEXT DEFAULT 'default')`);
+        db.run(`ALTER TABLE configuracion ADD COLUMN telefono TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE configuracion ADD COLUMN direccion TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE configuracion ADD COLUMN logo_url TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE configuracion ADD COLUMN logo_public_id TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE configuracion ADD COLUMN tema_default TEXT DEFAULT 'default'`, () => {});
+        db.run(`CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(nombre)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_vehiculos_cliente ON vehiculos(cliente_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_vehiculos_placas ON vehiculos(placas)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_vehiculo ON servicios(vehiculo_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_estado ON servicios(estado)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_fecha ON servicios(fecha)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_proximo ON servicios(proximo_servicio_fecha)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`);
+        db.run(`CREATE TABLE IF NOT EXISTS usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, rol TEXT DEFAULT 'empleado')`, (err) => {
+          if (err) return reject(err);
+          Promise.all([crearAdminPorDefecto(), inicializarConfiguracion()])
+            .then(() => {
+              console.log('SQLite: Tablas, claves foráneas, índices y configuración verificados.');
+              resolve();
+            })
+            .catch(reject);
+        });
+      });
+    });
+  };
 }
 
 async function crearAdminPorDefecto() {
   try {
     const users = await queryDB('SELECT id FROM usuarios LIMIT 1');
     if (users.length === 0) {
-      const hash = await bcrypt.hash('admin123', 10);
+      const passwordInicial = String(process.env.ADMIN_INITIAL_PASSWORD || '').trim() || 'admin123';
+      const hash = await bcrypt.hash(passwordInicial, 10);
       await queryDB('INSERT INTO usuarios (username, password, rol) VALUES ($1, $2, $3)', ['admin', hash, 'admin']);
-      console.log('Creado usuario administrador por defecto (User: admin | Pass: admin123)');
+      if (process.env.ADMIN_INITIAL_PASSWORD) {
+        console.log('Creado usuario administrador inicial (User: admin | Contraseña definida por ADMIN_INITIAL_PASSWORD).');
+      } else {
+        console.warn('AVISO: Creado usuario administrador por defecto (User: admin). Cambia su contraseña de inmediato desde el panel.');
+      }
     }
   } catch (error) {
     console.error('Error comprobando admin:', error.message);
@@ -255,6 +336,31 @@ function sanitizarJsonArray(raw, maxItems = 50) {
   }
 }
 
+function sanitizarEvidencias(raw, maxItems = 20) {
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(parsed)) return '[]';
+    const limpias = [];
+    for (const item of parsed.slice(0, maxItems)) {
+      if (!item || typeof item !== 'object') continue;
+      const url = String(item.url || '').trim();
+      if (!url || !esUrlImagenSegura(url)) continue;
+      const publicIdRaw = item.public_id ? String(item.public_id).trim() : null;
+      const public_id = publicIdRaw && esPublicIdEvidenciaValido(publicIdRaw) ? publicIdRaw : null;
+      limpias.push({
+        url,
+        public_id,
+        tipo: String(item.tipo || 'Recepción').trim().slice(0, 40),
+        descripcion: String(item.descripcion || '').trim().slice(0, 150),
+        fecha: String(item.fecha || obtenerFechaLocalISO()).trim().slice(0, 20)
+      });
+    }
+    return JSON.stringify(limpias);
+  } catch (e) {
+    return '[]';
+  }
+}
+
 async function actualizarKilometrajeVehiculoSiMayor(vehiculoId, kmIngreso) {
   if (!vehiculoId || !kmIngreso || kmIngreso <= 0) return;
   try {
@@ -271,7 +377,7 @@ async function actualizarKilometrajeVehiculoSiMayor(vehiculoId, kmIngreso) {
 const verificarToken = (req, res, next) => {
   const authHeader = req.headers['authorization'];
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(403).json({ error: 'Acceso denegado. Inicia sesión.' });
+    return res.status(401).json({ error: 'Acceso denegado. Inicia sesión.' });
   }
 
   const token = authHeader.split(' ')[1];
@@ -325,14 +431,22 @@ app.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res) =
   if (!nombre_taller) {
     return res.status(400).json({ error: 'El nombre del taller no puede quedar vacío.' });
   }
+  if (logo_url && !esUrlImagenSegura(logo_url)) {
+    return res.status(400).json({ error: 'La URL del logo no es válida.' });
+  }
 
   try {
-    const rows = await queryDB('SELECT id FROM configuracion WHERE id = $1', [1]);
+    const rows = await queryDB('SELECT id, logo_public_id FROM configuracion WHERE id = $1', [1]);
+    const prevLogoPublicId = rows.length > 0 ? String(rows[0].logo_public_id || '').trim() : '';
+    const logoPublicIdSeguro = logo_public_id && logo_public_id.startsWith('tutallermecanicomx/logos/') && !logo_public_id.includes('..')
+      ? logo_public_id
+      : '';
+
     if (rows.length === 0) {
       await queryDB(
         `INSERT INTO configuracion (id, nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [1, nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default]
+        [1, nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default]
       );
     } else {
       await queryDB(
@@ -340,13 +454,25 @@ app.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res) =
          SET nombre_taller = $1, subtitulo = $2, telefono = $3, direccion = $4,
              logo_url = $5, logo_public_id = $6, tema_default = $7
          WHERE id = $8`,
-        [nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default, 1]
+        [nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default, 1]
       );
+    }
+
+    if (
+      cloudinaryConfigurado &&
+      prevLogoPublicId &&
+      prevLogoPublicId !== logoPublicIdSeguro &&
+      prevLogoPublicId.startsWith('tutallermecanicomx/logos/') &&
+      !prevLogoPublicId.includes('..')
+    ) {
+      cloudinary.uploader.destroy(prevLogoPublicId).catch(err => {
+        console.warn('Aviso limpiando logo anterior en Cloudinary:', err.message);
+      });
     }
 
     res.json({
       message: 'Configuración del taller guardada correctamente.',
-      config: { nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default }
+      config: { nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id: logoPublicIdSeguro, tema_default }
     });
   } catch (err) {
     console.error('Error guardando config taller:', err.message);
@@ -491,6 +617,65 @@ app.post('/api/usuarios', verificarToken, verificarAdmin, async (req, res) => {
   } catch (err) {
     console.error('Error en POST /api/usuarios:', err.message);
     res.status(400).json({ error: 'El nombre de usuario ya existe o los datos son inválidos.' });
+  }
+});
+
+app.put('/api/usuarios/cambiar-password', verificarToken, async (req, res) => {
+  const passwordActual = String(req.body.password_actual || '');
+  const passwordNueva = String(req.body.password_nueva || '');
+
+  if (!passwordActual || !passwordNueva) {
+    return res.status(400).json({ error: 'Debes ingresar tu contraseña actual y la nueva contraseña.' });
+  }
+  if (passwordNueva.length < 6 || passwordNueva.length > 100) {
+    return res.status(400).json({ error: 'La nueva contraseña debe tener entre 6 y 100 caracteres.' });
+  }
+  if (passwordActual === passwordNueva) {
+    return res.status(400).json({ error: 'La nueva contraseña debe ser diferente a la actual.' });
+  }
+
+  try {
+    const users = await queryDB('SELECT id, password FROM usuarios WHERE id = $1', [Number(req.usuario.id)]);
+    if (users.length === 0) {
+      return res.status(404).json({ error: 'Usuario no encontrado.' });
+    }
+
+    const valida = await bcrypt.compare(passwordActual, users[0].password);
+    if (!valida) {
+      return res.status(400).json({ error: 'La contraseña actual es incorrecta.' });
+    }
+
+    const nuevoHash = await bcrypt.hash(passwordNueva, 10);
+    await queryDB('UPDATE usuarios SET password = $1 WHERE id = $2', [nuevoHash, Number(req.usuario.id)]);
+    res.json({ message: 'Contraseña actualizada correctamente.' });
+  } catch (err) {
+    console.error('Error en PUT /api/usuarios/cambiar-password:', err.message);
+    res.status(500).json({ error: 'Error al actualizar la contraseña.' });
+  }
+});
+
+app.put('/api/usuarios/:id/password', verificarToken, verificarAdmin, async (req, res) => {
+  const targetId = parseInt(req.params.id, 10);
+  const passwordNueva = String(req.body.password_nueva || '');
+
+  if (isNaN(targetId)) {
+    return res.status(400).json({ error: 'ID de usuario inválido.' });
+  }
+  if (passwordNueva.length < 6 || passwordNueva.length > 100) {
+    return res.status(400).json({ error: 'La nueva contraseña debe tener entre 6 y 100 caracteres.' });
+  }
+
+  try {
+    const users = await queryDB('SELECT id FROM usuarios WHERE id = $1', [targetId]);
+    if (users.length === 0) {
+      return res.status(404).json({ error: 'Usuario no encontrado.' });
+    }
+    const nuevoHash = await bcrypt.hash(passwordNueva, 10);
+    await queryDB('UPDATE usuarios SET password = $1 WHERE id = $2', [nuevoHash, targetId]);
+    res.json({ message: 'Contraseña del usuario restablecida correctamente.' });
+  } catch (err) {
+    console.error('Error en PUT /api/usuarios/:id/password:', err.message);
+    res.status(500).json({ error: 'Error al restablecer la contraseña del usuario.' });
   }
 });
 
@@ -726,7 +911,7 @@ app.post('/api/evidencias/upload', verificarToken, (req, res) => {
           public_id: resultado.public_id,
           tipo,
           descripcion,
-          fecha: new Date().toISOString().split('T')[0],
+          fecha: obtenerFechaLocalISO(),
           almacenamiento: 'cloudinary'
         });
       }
@@ -743,7 +928,7 @@ app.post('/api/evidencias/upload', verificarToken, (req, res) => {
         public_id: null,
         tipo,
         descripcion,
-        fecha: new Date().toISOString().split('T')[0],
+        fecha: obtenerFechaLocalISO(),
         almacenamiento: 'temporal'
       });
     } catch (uploadErr) {
@@ -755,7 +940,13 @@ app.post('/api/evidencias/upload', verificarToken, (req, res) => {
 
 app.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
   const publicId = String(req.body.public_id || '').trim();
-  if (!publicId || !cloudinaryConfigurado) {
+  if (!publicId) {
+    return res.json({ message: 'Eliminación local lista.' });
+  }
+  if (!esPublicIdEvidenciaValido(publicId)) {
+    return res.status(400).json({ error: 'ID de evidencia no permitido.' });
+  }
+  if (!cloudinaryConfigurado) {
     return res.json({ message: 'Eliminación local lista.' });
   }
   try {
@@ -770,14 +961,14 @@ app.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
 // --- RUTAS DE ÓRDENES DE SERVICIO Y COTIZACIONES ---
 app.post('/api/servicios', verificarToken, async (req, res) => {
   const vehiculo_id = parseInt(req.body.vehiculo_id, 10);
-  const fecha = String(req.body.fecha || new Date().toISOString().split('T')[0]).trim();
+  const fecha = String(req.body.fecha || obtenerFechaLocalISO()).trim();
   const diagnostico = String(req.body.diagnostico || '').trim();
   const trabajo_realizado = String(req.body.trabajo_realizado || '').trim();
   const costo_piezas = Math.max(0, parseFloat(req.body.costo_piezas) || 0);
   const costo_mano_obra = Math.max(0, parseFloat(req.body.costo_mano_obra) || 0);
   const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'Pendiente';
   const refacciones = sanitizarJsonArray(req.body.refacciones, 100);
-  const evidencias = sanitizarJsonArray(req.body.evidencias, 20);
+  const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
   const kilometraje_ingreso = Math.max(0, parseInt(req.body.kilometraje_ingreso, 10) || 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
   const creado_por = (req.usuario && req.usuario.username) ? req.usuario.username : 'usuario';
@@ -812,14 +1003,14 @@ app.post('/api/servicios', verificarToken, async (req, res) => {
 app.put('/api/servicios/:id', verificarToken, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   const vehiculo_id = parseInt(req.body.vehiculo_id, 10);
-  const fecha = String(req.body.fecha || new Date().toISOString().split('T')[0]).trim();
+  const fecha = String(req.body.fecha || obtenerFechaLocalISO()).trim();
   const diagnostico = String(req.body.diagnostico || '').trim();
   const trabajo_realizado = String(req.body.trabajo_realizado || '').trim();
   const costo_piezas = Math.max(0, parseFloat(req.body.costo_piezas) || 0);
   const costo_mano_obra = Math.max(0, parseFloat(req.body.costo_mano_obra) || 0);
   const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'Pendiente';
   const refacciones = sanitizarJsonArray(req.body.refacciones, 100);
-  const evidencias = sanitizarJsonArray(req.body.evidencias, 20);
+  const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
   const kilometraje_ingreso = Math.max(0, parseInt(req.body.kilometraje_ingreso, 10) || 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
   const editado_por = (req.usuario && req.usuario.username) ? req.usuario.username : 'usuario';
@@ -879,9 +1070,7 @@ app.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
 // --- RUTAS DE ALERTAS DE MANTENIMIENTO ---
 app.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
   const DIAS_ANTICIPACION = 15;
-  const fechaLimiteObj = new Date();
-  fechaLimiteObj.setDate(fechaLimiteObj.getDate() + DIAS_ANTICIPACION);
-  const fechaLimite = fechaLimiteObj.toISOString().split('T')[0];
+  const fechaLimite = sumarDiasAFechaLocalISO(DIAS_ANTICIPACION);
 
   try {
     const rows = await queryDB(
@@ -919,15 +1108,18 @@ app.put('/api/servicios/:id/aviso-enviado', verificarToken, async (req, res) => 
   }
 });
 
-// --- RUTA DE CONTROL DE PATIO Y ÓRDENES (FECHA MÁS RECIENTE ARRIBA) ---
+// --- RUTA DE CONTROL DE PATIO Y ÓRDENES (FECHA MÁS RECIENTE ARRIBA, CON PAGINACIÓN OPCIONAL) ---
 app.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => {
   if (!ESTADOS_VALIDOS.includes(req.params.estado)) {
     return res.status(400).json({ error: 'Estado de servicio no válido.' });
   }
 
-  try {
-    const rows = await queryDB(
-      `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
+  const usarPaginacion = req.query.page !== undefined || req.query.limit !== undefined;
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+  const offset = (page - 1) * limit;
+
+  const baseSelect = `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
               s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.evidencias, s.mecanico_asignado,
               v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas, v.kilometraje,
               c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
@@ -935,10 +1127,43 @@ app.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => {
        JOIN vehiculos v ON s.vehiculo_id = v.id
        JOIN clientes c ON v.cliente_id = c.id
        WHERE s.estado = $1
-       ORDER BY s.fecha DESC, s.id DESC`,
-      [req.params.estado]
-    );
-    res.json(rows);
+       ORDER BY s.fecha DESC, s.id DESC`;
+
+  const mapearFilas = (rows) => rows.map(row => {
+    let evidencias_count = 0;
+    try {
+      const parsed = typeof row.evidencias === 'string' ? JSON.parse(row.evidencias) : row.evidencias;
+      if (Array.isArray(parsed)) evidencias_count = parsed.length;
+    } catch (e) {}
+    const { evidencias, ...resto } = row;
+    return { ...resto, evidencias_count };
+  });
+
+  try {
+    if (usarPaginacion) {
+      const [countRows, rows] = await Promise.all([
+        queryDB(
+          `SELECT COUNT(*) AS total
+           FROM servicios s
+           JOIN vehiculos v ON s.vehiculo_id = v.id
+           JOIN clientes c ON v.cliente_id = c.id
+           WHERE s.estado = $1`,
+          [req.params.estado]
+        ),
+        queryDB(`${baseSelect} LIMIT $2 OFFSET $3`, [req.params.estado, limit, offset])
+      ]);
+
+      const total = Number(countRows[0]?.total || 0);
+      const total_pages = Math.max(1, Math.ceil(total / limit));
+
+      return res.json({
+        items: mapearFilas(rows),
+        paginacion: { page, limit, total, total_pages }
+      });
+    }
+
+    const rows = await queryDB(baseSelect, [req.params.estado]);
+    res.json(mapearFilas(rows));
   } catch (err) {
     console.error('Error filtrando por estado:', err.message);
     res.status(500).json({ error: 'Error al consultar órdenes por estado.' });
@@ -1103,4 +1328,11 @@ app.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, 
   }
 });
 
-app.listen(PORT, () => console.log(`Servidor seguro activo en puerto ${PORT}`));
+inicializarBaseDatos()
+  .then(() => {
+    app.listen(PORT, () => console.log(`Servidor seguro activo en puerto ${PORT}`));
+  })
+  .catch((err) => {
+    console.error('Error fatal al inicializar la base de datos:', err);
+    process.exit(1);
+  });
