@@ -4,17 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
   <!-- Librerías para generación de PDFs reales (PC y Móvil) -->
-  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" crossorigin="anonymous" defer></script>
 </head>
 <body>
+
+  <!-- CONTENEDOR GLOBAL DE NOTIFICACIONES TOAST -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
 
   <!-- PANTALLA DE LOGIN CON DIFUMINADO -->
   <div id="login-overlay">
     <div class="login-theme-float">
-      <select id="select-tema-login" class="theme-select" aria-label="Seleccionar tema" onchange="cambiarTema(this.value)">
+      <select id="select-tema-login" class="theme-select" aria-label="Seleccionar tema">
         <option value="default">⚙️ Industrial (Default)</option>
         <option value="dark">🌙 Modo Oscuro</option>
         <option value="light">☀️ Modo Claro</option>
@@ -28,9 +31,9 @@
       <h2 id="login-taller-titulo">⚙️ Acceso al Sistema</h2>
       <p id="login-taller-subtitulo" style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 18px;">Tu Taller Mecánico — Panel Administrativo</p>
       <form id="form-login">
-        <label style="text-align: left;">Usuario</label>
+        <label for="login-user" style="text-align: left;">Usuario</label>
         <input type="text" id="login-user" required maxlength="50" placeholder="Ingresa tu usuario" autocomplete="username">
-        <label style="text-align: left;">Contraseña</label>
+        <label for="login-pass" style="text-align: left;">Contraseña</label>
         <input type="password" id="login-pass" required maxlength="100" placeholder="••••••••" autocomplete="current-password" style="margin-bottom: 20px;">
         <button type="submit" class="btn" style="width: 100%;">Iniciar Sesión</button>
       </form>
@@ -39,25 +42,25 @@
 
   <!-- CONTENEDOR PRINCIPAL -->
   <div class="container" id="main-container" style="display: none;">
-    
+
     <!-- BARRA SUPERIOR DE ACCESOS RÁPIDOS, TEMA Y SESIÓN -->
-    <nav class="quick-links-bar">
+    <nav class="quick-links-bar" aria-label="Barra de accesos y sesión">
       <span class="quick-links-title">⚡ ACCESOS:</span>
       <a href="https://www.google.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">🌐 Google</a>
       <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">💬 WhatsApp</a>
       <a href="https://www.facebook.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">📘 Facebook</a>
       <a href="https://mail.google.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">✉️ Gmail</a>
       <a href="https://outlook.live.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">📧 Hotmail</a>
-      
+
       <div id="user-menu" style="margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-        <select id="select-tema-app" class="theme-select" aria-label="Seleccionar tema visual" onchange="cambiarTema(this.value)">
+        <select id="select-tema-app" class="theme-select" aria-label="Seleccionar tema visual">
           <option value="default">⚙️ Industrial (Default)</option>
           <option value="dark">🌙 Modo Oscuro</option>
           <option value="light">☀️ Modo Claro</option>
           <option value="futuristic">⚡ Futurista Automotriz</option>
           <option value="classic">🖥️ Clásico (Windows 95)</option>
         </select>
-        <button type="button" id="btn-home-top" class="btn btn-secondary btn-sm hidden" onclick="navegarA('vista-menu')">🏠 Menú</button>
+        <button type="button" id="btn-home-top" class="btn btn-secondary btn-sm hidden" data-action="navegar" data-vista="vista-menu">🏠 Menú</button>
         <button type="button" id="btn-admin-config" class="btn btn-secondary btn-sm hidden">⚙️ Taller</button>
         <button type="button" id="btn-admin-usuarios" class="btn btn-secondary btn-sm hidden">👥 Usuarios</button>
         <button type="button" id="btn-cambiar-password" class="btn btn-secondary btn-sm">🔑 Contraseña</button>
@@ -82,51 +85,51 @@
       </div>
 
       <div class="mosaic-grid">
-        <button type="button" class="mosaic-tile tile-blue" onclick="navegarA('vista-buscar')">
+        <button type="button" class="mosaic-tile tile-blue" data-action="navegar" data-vista="vista-buscar">
           <div class="tile-icon">🔍</div>
           <div class="tile-title">Buscar Cliente o Vehículo</div>
           <div class="tile-desc">Localiza expedientes por teléfono, nombre, placas, marca o modelo en una sola búsqueda.</div>
         </button>
 
-        <button type="button" class="mosaic-tile tile-green" onclick="navegarA('vista-registrar')">
+        <button type="button" class="mosaic-tile tile-green" data-action="navegar" data-vista="vista-registrar">
           <div class="tile-icon">➕</div>
           <div class="tile-title">Registrar Cliente</div>
           <div class="tile-desc">Da de alta un cliente nuevo en el sistema para asignarle vehículos, cotizaciones y órdenes.</div>
         </button>
 
-        <button type="button" class="mosaic-tile tile-amber" onclick="navegarA('vista-radar')">
+        <button type="button" class="mosaic-tile tile-amber" data-action="navegar" data-vista="vista-radar">
           <span id="tile-contador-alertas" class="tile-badge">0</span>
           <div class="tile-icon">🔔</div>
           <div class="tile-title">Radar de Mantenimiento y Avisos</div>
           <div class="tile-desc">Revisa servicios próximos o vencidos y envía recordatorios automáticos por WhatsApp.</div>
         </button>
 
-        <button type="button" class="mosaic-tile tile-orange" onclick="navegarA('vista-estados')">
+        <button type="button" class="mosaic-tile tile-orange" data-action="navegar" data-vista="vista-estados">
           <div class="tile-icon">📊</div>
           <div class="tile-title">Control de Patio y Cotizaciones</div>
           <div class="tile-desc">Tablero Kanban de Cotizaciones, En Proceso, Completados y Entregados con avance rápido.</div>
         </button>
 
-        <button type="button" class="mosaic-tile tile-teal" onclick="navegarA('vista-inventario')">
+        <button type="button" class="mosaic-tile tile-teal" data-action="navegar" data-vista="vista-inventario">
           <span id="tile-contador-stock-bajo" class="tile-badge hidden">0</span>
           <div class="tile-icon">📦</div>
           <div class="tile-title">Administración de Inventarios</div>
-          <div class="tile-desc">Agrega, edita o elimina productos con precio y stock; se descuentan automáticamente al pasar a En Proceso.</div>
+          <div class="tile-desc">Consulta o gestiona productos con precio y stock; se descuentan automáticamente al pasar a En Proceso.</div>
         </button>
 
-        <button type="button" id="tile-reportes" class="mosaic-tile tile-cyan hidden" onclick="navegarA('vista-reportes')">
+        <button type="button" id="tile-reportes" class="mosaic-tile tile-cyan hidden" data-action="navegar" data-vista="vista-reportes">
           <div class="tile-icon">📈</div>
           <div class="tile-title">Reportes Financieros y PDF</div>
           <div class="tile-desc">Analiza ingresos, mano de obra vs. refacciones, top piezas y exporta a PDF o Excel.</div>
         </button>
 
-        <button type="button" id="tile-admin-usuarios" class="mosaic-tile tile-purple hidden" onclick="abrirModalUsuarios()">
+        <button type="button" id="tile-admin-usuarios" class="mosaic-tile tile-purple hidden" data-action="abrir-modal-usuarios">
           <div class="tile-icon">👥</div>
           <div class="tile-title">Administrar Usuarios</div>
-          <div class="tile-desc">Crea o elimina cuentas de acceso para mecánicos y administradores.</div>
+          <div class="tile-desc">Crea, restablece claves o elimina cuentas de acceso para mecánicos y administradores.</div>
         </button>
 
-        <button type="button" id="tile-admin-config" class="mosaic-tile tile-rose hidden" onclick="abrirModalConfigTaller()">
+        <button type="button" id="tile-admin-config" class="mosaic-tile tile-rose hidden" data-action="abrir-modal-config">
           <div class="tile-icon">⚙️</div>
           <div class="tile-title">Personalizar Taller y Logo</div>
           <div class="tile-desc">Edita el nombre, subtítulo, teléfono, dirección, logo y tema por defecto para tu taller y PDFs.</div>
@@ -139,7 +142,7 @@
          ========================================================= -->
     <section id="vista-buscar" class="app-view hidden">
       <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
         <span class="view-breadcrumb">Módulo: Buscador Omnicanal</span>
       </div>
 
@@ -159,7 +162,7 @@
          ========================================================= -->
     <section id="vista-registrar" class="app-view hidden">
       <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
         <span class="view-breadcrumb">Módulo: Alta de Clientes</span>
       </div>
 
@@ -167,21 +170,21 @@
         <h2>➕ Registrar Nuevo Cliente</h2>
         <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -6px; margin-bottom: 14px;">Al guardar, abrirás automáticamente su expediente para registrar su vehículo.</p>
         <form id="form-cliente">
-          <label>Nombre Completo *</label>
+          <label for="cli-nombre">Nombre Completo *</label>
           <input type="text" id="cli-nombre" required maxlength="150" placeholder="Juan Pérez">
-          
-          <label>Teléfono / WhatsApp *</label>
+
+          <label for="cli-telefono">Teléfono / WhatsApp *</label>
           <input type="text" id="cli-telefono" required maxlength="30" placeholder="9841234567">
-          
-          <label>Correo Electrónico</label>
+
+          <label for="cli-email">Correo Electrónico</label>
           <input type="email" id="cli-email" maxlength="150" placeholder="cliente@correo.com">
-          
-          <label>Notas Generales</label>
+
+          <label for="cli-notas">Notas Generales</label>
           <textarea id="cli-notas" rows="3" maxlength="500" placeholder="Preferencias o historial del cliente..."></textarea>
-          
+
           <div style="display: flex; gap: 10px; margin-top: 16px;">
             <button type="submit" class="btn">💾 Guardar Cliente y Abrir Expediente</button>
-            <button type="button" class="btn btn-secondary" onclick="navegarA('vista-menu')">Cancelar</button>
+            <button type="button" class="btn btn-secondary" data-action="navegar" data-vista="vista-menu">Cancelar</button>
           </div>
         </form>
       </div>
@@ -192,7 +195,7 @@
          ========================================================= -->
     <section id="vista-radar" class="app-view hidden">
       <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
         <span class="view-breadcrumb">Módulo: Seguimiento Preventivo</span>
       </div>
 
@@ -200,11 +203,11 @@
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <h2 style="margin: 0;">🔔 Radar de Mantenimiento y Avisos <span id="contador-alertas" class="badge badge-warning" style="margin-left: 8px;">0</span></h2>
           <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-            <select id="filtro-alertas-tipo" onchange="renderizarAlertasMantenimiento()" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
+            <select id="filtro-alertas-tipo" aria-label="Filtrar alertas" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
               <option value="pendientes">Pendientes de avisar</option>
               <option value="todos">Mostrar todos (incluye avisados)</option>
             </select>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="cargarAlertasMantenimiento()">🔄 Actualizar</button>
+            <button type="button" id="btn-actualizar-alertas" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
           </div>
         </div>
         <div id="contenedor-alertas" class="results-list" style="margin-top: 16px;"></div>
@@ -216,7 +219,7 @@
          ========================================================= -->
     <section id="vista-estados" class="app-view hidden">
       <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
         <span class="view-breadcrumb">Módulo: Control Visual de Patio y Cotizaciones</span>
       </div>
 
@@ -228,31 +231,31 @@
           </div>
           <div class="patio-topbar-actions">
             <div class="patio-mode-switch" role="group" aria-label="Modo de vista del patio">
-              <button type="button" id="btn-patio-modo-kanban" class="patio-mode-btn active" onclick="cambiarModoPatio('kanban')">🗂️ Tablero Kanban</button>
-              <button type="button" id="btn-patio-modo-lista" class="patio-mode-btn" onclick="cambiarModoPatio('lista')">📋 Vista Lista</button>
+              <button type="button" id="btn-patio-modo-kanban" class="patio-mode-btn active">🗂️ Tablero Kanban</button>
+              <button type="button" id="btn-patio-modo-lista" class="patio-mode-btn">📋 Vista Lista</button>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="cargarPatioCompleto()">🔄 Actualizar</button>
+            <button type="button" id="btn-actualizar-patio" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
           </div>
         </div>
 
         <!-- 4 Tarjetas-Contador clicables en vivo -->
         <div id="patio-contadores" class="patio-stats-strip">
-          <button type="button" class="patio-stat-card stat-Cotizacion" data-estado="Cotización" onclick="seleccionarEstadoDesdeContador('Cotización')">
+          <button type="button" class="patio-stat-card stat-Cotizacion" data-action="patio-contador-estado" data-estado="Cotización">
             <div class="patio-stat-head"><span class="stat-dot"></span><span>Cotización</span></div>
             <div class="patio-stat-num" id="patio-count-Cotizacion">0</div>
             <div class="patio-stat-amt" id="patio-monto-Cotizacion">$0.00</div>
           </button>
-          <button type="button" class="patio-stat-card stat-En-Proceso" data-estado="En Proceso" onclick="seleccionarEstadoDesdeContador('En Proceso')">
+          <button type="button" class="patio-stat-card stat-En-Proceso" data-action="patio-contador-estado" data-estado="En Proceso">
             <div class="patio-stat-head"><span class="stat-dot"></span><span>En Proceso</span></div>
             <div class="patio-stat-num" id="patio-count-En-Proceso">0</div>
             <div class="patio-stat-amt" id="patio-monto-En-Proceso">$0.00</div>
           </button>
-          <button type="button" class="patio-stat-card stat-Completado" data-estado="Completado" onclick="seleccionarEstadoDesdeContador('Completado')">
+          <button type="button" class="patio-stat-card stat-Completado" data-action="patio-contador-estado" data-estado="Completado">
             <div class="patio-stat-head"><span class="stat-dot"></span><span>Listo / Completado</span></div>
             <div class="patio-stat-num" id="patio-count-Completado">0</div>
             <div class="patio-stat-amt" id="patio-monto-Completado">$0.00</div>
           </button>
-          <button type="button" class="patio-stat-card stat-Entregado" data-estado="Entregado" onclick="seleccionarEstadoDesdeContador('Entregado')">
+          <button type="button" class="patio-stat-card stat-Entregado" data-action="patio-contador-estado" data-estado="Entregado">
             <div class="patio-stat-head"><span class="stat-dot"></span><span>Entregado (Historial)</span></div>
             <div class="patio-stat-num" id="patio-count-Entregado">0</div>
             <div class="patio-stat-amt" id="patio-monto-Entregado">$0.00</div>
@@ -262,13 +265,13 @@
         <!-- Barra rápida de filtros del patio -->
         <div class="patio-toolbar">
           <div class="patio-toolbar-search">
-            <input type="text" id="patio-buscar" placeholder="🔍 Buscar en patio por placas, cliente, marca/modelo, folio o falla..." oninput="aplicarFiltrosPatio()">
+            <input type="text" id="patio-buscar" placeholder="🔍 Buscar en patio por placas, cliente, marca/modelo, folio o falla...">
           </div>
-          <select id="patio-filtro-mecanico" class="patio-toolbar-select" onchange="aplicarFiltrosPatio()" aria-label="Filtrar por mecánico">
+          <select id="patio-filtro-mecanico" class="patio-toolbar-select" aria-label="Filtrar por mecánico">
             <option value="todos">👨‍🔧 Todos los mecánicos</option>
             <option value="__SIN_ASIGNAR__">Sin asignar</option>
           </select>
-          <select id="patio-orden" class="patio-toolbar-select" onchange="aplicarFiltrosPatio()" aria-label="Ordenar tarjetas del patio">
+          <select id="patio-orden" class="patio-toolbar-select" aria-label="Ordenar tarjetas del patio">
             <option value="recientes">⬇ Más recientes primero</option>
             <option value="antiguos">⏱️ Más días en patio (urgencias)</option>
             <option value="monto">💰 Mayor importe primero</option>
@@ -308,18 +311,18 @@
           </div>
         </div>
 
-        <!-- MODO 2: VISTA LISTA DETALLADA Y HISTORIAL DE ENTREGADOS (PAGINADA) -->
+        <!-- MODO 2: VISTA LISTA DETALLADA E HISTORIAL DE ENTREGADOS (FILTRADA Y PAGINADA EN BD) -->
         <div id="patio-lista-wrap" class="hidden">
           <div class="patio-list-header">
             <div class="search-group" style="flex: 1; max-width: 340px;">
-              <select id="select-filtro-estado" onchange="filtrarPorEstado(this.value, 1)">
+              <select id="select-filtro-estado" aria-label="Filtrar lista por estado">
                 <option value="Cotización">Cotización (Presupuestos)</option>
                 <option value="En Proceso">En Proceso</option>
                 <option value="Completado">Completado (Listo)</option>
                 <option value="Entregado">Entregado (Historial)</option>
               </select>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="cambiarModoPatio('kanban')">🗂️ Volver al Tablero Completo</button>
+            <button type="button" id="btn-volver-kanban" class="btn btn-secondary btn-sm">🗂️ Volver al Tablero Completo</button>
           </div>
           <div id="contenedor-estado-servicios" class="results-list" style="margin-top: 14px;"></div>
           <div id="paginacion-estado-servicios" class="pagination-bar"></div>
@@ -332,7 +335,7 @@
          ========================================================= -->
     <section id="vista-inventario" class="app-view hidden">
       <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
         <span class="view-breadcrumb">Módulo: Administración de Inventarios</span>
       </div>
 
@@ -341,10 +344,11 @@
           <div>
             <h2 style="margin: 0;">📦 Administración de Inventarios</h2>
             <p class="patio-subtitle">Controla precios y existencias. El stock se descuenta automáticamente cuando una orden pasa a <strong>En Proceso</strong>.</p>
+            <p id="inv-nota-solo-lectura" class="srv-stock-note hidden" style="margin-top: 8px;">🔒 Modo consulta: solo los administradores pueden crear, editar precios o eliminar productos del catálogo.</p>
           </div>
           <div class="patio-topbar-actions">
-            <button type="button" class="btn btn-sm" onclick="abrirModalProductoInventario()">➕ Nuevo Producto</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="cargarInventario(true)">🔄 Actualizar</button>
+            <button type="button" id="btn-nuevo-producto-inv" class="btn btn-sm">➕ Nuevo Producto</button>
+            <button type="button" id="btn-actualizar-inv" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
           </div>
         </div>
 
@@ -352,9 +356,9 @@
 
         <div class="patio-toolbar">
           <div class="patio-toolbar-search">
-            <input type="text" id="inv-buscar" placeholder="🔍 Buscar producto por nombre, código/SKU o categoría..." oninput="renderizarTablaInventario()">
+            <input type="text" id="inv-buscar" placeholder="🔍 Buscar producto por nombre, código/SKU o categoría...">
           </div>
-          <select id="inv-filtro-stock" class="patio-toolbar-select" onchange="renderizarTablaInventario()" aria-label="Filtrar por nivel de stock">
+          <select id="inv-filtro-stock" class="patio-toolbar-select" aria-label="Filtrar por nivel de stock">
             <option value="todos">📦 Todo el inventario</option>
             <option value="disponible">🟢 Con stock suficiente</option>
             <option value="bajo">🟡 Stock bajo</option>
@@ -371,7 +375,7 @@
          ========================================================= -->
     <section id="vista-reportes" class="app-view hidden">
       <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">⬅ Volver al Menú Principal</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
         <div id="rep-status-infra" class="infra-status-bar"></div>
       </div>
 
@@ -382,31 +386,31 @@
             <p id="rep-resumen-filtro" class="report-active-summary">Mostrando: Este Mes · Todos los estados · Todos los mecánicos</p>
           </div>
           <div class="report-topbar-actions">
-            <button type="button" id="btn-toggle-filtros" class="btn btn-secondary btn-sm" onclick="togglePanelFiltrosReporte()">🎛️ Ocultar Filtros</button>
-            <button type="button" id="btn-reporte-pdf" class="btn btn-sm" style="background: #10b981; color: #fff;" onclick="descargarReporteFinancieroPDF()">📄 Descargar PDF</button>
-            <button type="button" id="btn-reporte-csv" class="btn btn-secondary btn-sm" onclick="exportarReporteCSV()">📊 Exportar Excel (CSV)</button>
+            <button type="button" id="btn-toggle-filtros" class="btn btn-secondary btn-sm">🎛️ Ocultar Filtros</button>
+            <button type="button" id="btn-reporte-pdf" class="btn btn-sm" style="background: #10b981; color: #fff;">📄 Descargar PDF</button>
+            <button type="button" id="btn-reporte-csv" class="btn btn-secondary btn-sm">📊 Exportar Excel (CSV)</button>
           </div>
         </div>
 
         <!-- Panel colapsable de filtros -->
         <div id="rep-filtros-panel" class="report-filters-panel">
           <div id="rep-chips-rango" class="report-chips-row">
-            <button type="button" class="btn-chip" data-rango="hoy" onclick="aplicarRangoReporte('hoy')">Hoy</button>
-            <button type="button" class="btn-chip" data-rango="7dias" onclick="aplicarRangoReporte('7dias')">Últimos 7 días</button>
-            <button type="button" class="btn-chip" data-rango="mes" onclick="aplicarRangoReporte('mes')">Este Mes</button>
-            <button type="button" class="btn-chip" data-rango="mes_anterior" onclick="aplicarRangoReporte('mes_anterior')">Mes Pasado</button>
-            <button type="button" class="btn-chip" data-rango="anio" onclick="aplicarRangoReporte('anio')">Este Año</button>
-            <button type="button" class="btn-chip" data-rango="todo" onclick="aplicarRangoReporte('todo')">Todo el Historial</button>
+            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="hoy">Hoy</button>
+            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="7dias">Últimos 7 días</button>
+            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="mes">Este Mes</button>
+            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="mes_anterior">Mes Pasado</button>
+            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="anio">Este Año</button>
+            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="todo">Todo el Historial</button>
           </div>
 
           <div class="report-filters-grid">
             <div>
               <label for="rep-desde" style="margin-top: 0;">Desde</label>
-              <input type="date" id="rep-desde" onchange="marcarRangoPersonalizado()">
+              <input type="date" id="rep-desde">
             </div>
             <div>
               <label for="rep-hasta" style="margin-top: 0;">Hasta</label>
-              <input type="date" id="rep-hasta" onchange="marcarRangoPersonalizado()">
+              <input type="date" id="rep-hasta">
             </div>
             <div>
               <label for="rep-estado" style="margin-top: 0;">Estado</label>
@@ -426,7 +430,7 @@
               </select>
             </div>
             <div style="display: flex; align-items: flex-end;">
-              <button type="button" id="btn-generar-reporte" class="btn" style="width: 100%;" onclick="cargarReporteFinanciero()">🔍 Generar Reporte</button>
+              <button type="button" id="btn-generar-reporte" class="btn" style="width: 100%;">🔍 Generar Reporte</button>
             </div>
           </div>
         </div>
@@ -439,9 +443,9 @@
 
         <!-- Barra de Sub-Pestañas del Dashboard -->
         <div class="report-tabs" role="tablist" aria-label="Secciones del reporte">
-          <button type="button" class="report-tab-btn active" data-tab="resumen" onclick="cambiarTabReporte('resumen')">📊 Resumen y Tendencia</button>
-          <button type="button" class="report-tab-btn" data-tab="equipo" onclick="cambiarTabReporte('equipo')">👨‍🔧 Equipo (Mecánicos y Usuarios)</button>
-          <button type="button" class="report-tab-btn" data-tab="ordenes" onclick="cambiarTabReporte('ordenes')">📋 Detalle de Órdenes <span id="rep-tab-count-ordenes" class="tab-count">0</span></button>
+          <button type="button" class="report-tab-btn active" data-action="rep-tab" data-tab="resumen">📊 Resumen y Tendencia</button>
+          <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="equipo">👨‍🔧 Equipo (Mecánicos y Usuarios)</button>
+          <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="ordenes">📋 Detalle de Órdenes <span id="rep-tab-count-ordenes" class="tab-count">0</span></button>
         </div>
 
         <!-- PESTAÑA 1: RESUMEN EJECUTIVO Y TENDENCIA -->
@@ -485,12 +489,12 @@
           <div class="report-panel">
             <div class="report-orders-toolbar">
               <div class="report-orders-search">
-                <input type="text" id="rep-buscar-orden" placeholder="🔍 Filtrar rápido por folio, cliente, auto, placas o mecánico..." oninput="filtrarOrdenesReporteLocal()">
+                <input type="text" id="rep-buscar-orden" placeholder="🔍 Filtrar rápido por folio, cliente, auto, placas o mecánico...">
               </div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <span id="rep-ordenes-coincidencias" class="report-panel-sub"></span>
                 <label for="rep-limite-pagina" style="margin: 0; font-size: 0.8rem;">Mostrar:</label>
-                <select id="rep-limite-pagina" onchange="cambiarLimiteReporteOrdenes(this.value)" style="width: auto; padding: 6px 10px; font-size: 0.82rem;">
+                <select id="rep-limite-pagina" style="width: auto; padding: 6px 10px; font-size: 0.82rem;">
                   <option value="25" selected>25 por página</option>
                   <option value="50">50 por página</option>
                   <option value="100">100 por página</option>
@@ -510,8 +514,8 @@
     <section id="vista-expediente" class="app-view hidden">
       <div class="view-header-bar">
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="volverVistaAnterior()">⬅ Volver Atrás</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">🏠 Menú Principal</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="volver-anterior">⬅ Volver Atrás</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">🏠 Menú Principal</button>
         </div>
         <span class="view-breadcrumb">Expediente Digital del Cliente</span>
       </div>
@@ -519,9 +523,12 @@
       <div id="expediente-cliente" class="card">
         <div class="header-expediente">
           <h2 id="exp-nombre" style="margin-bottom: 0;">Cliente</h2>
-          <button type="button" id="btn-editar-cliente" class="btn btn-secondary btn-sm">✏️ Editar Cliente</button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btn-editar-cliente" class="btn btn-secondary btn-sm">✏️ Editar Cliente</button>
+            <button type="button" id="btn-eliminar-cliente" class="btn btn-danger btn-sm hidden">🗑️ Eliminar Cliente</button>
+          </div>
         </div>
-        
+
         <div id="exp-datos" class="client-details"></div>
 
         <hr>
@@ -544,8 +551,8 @@
     <section id="vista-vehiculo-historial" class="app-view hidden">
       <div class="view-header-bar">
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-expediente')">⬅ Volver al Expediente</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="navegarA('vista-menu')">🏠 Menú Principal</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-expediente">⬅ Volver al Expediente</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">🏠 Menú Principal</button>
         </div>
         <span class="view-breadcrumb">Historial de Órdenes del Vehículo</span>
       </div>
@@ -559,7 +566,8 @@
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
               <button type="button" id="btn-hist-editar-auto" class="btn btn-secondary btn-sm">✏️ Editar Auto</button>
-              <button type="button" id="btn-hist-pdf-historial" class="btn btn-sm" style="background: #0ea5e9;">📄 Historial PDF</button>
+              <button type="button" id="btn-hist-eliminar-auto" class="btn btn-danger btn-sm hidden">🗑️ Eliminar Auto</button>
+              <button type="button" id="btn-hist-pdf-historial" class="btn btn-sm" style="background: #0ea5e9; color: #fff;">📄 Historial PDF</button>
               <button type="button" id="btn-hist-nueva-orden" class="btn btn-sm">➕ Nueva Orden / Cotización</button>
             </div>
           </div>
@@ -573,40 +581,61 @@
         <div id="veh-hist-servicios"></div>
       </div>
     </section>
-    
+
     <footer>
       <p>DEV OSCAR D — TU TALLER MECÁNICO SYSTEM</p>
     </footer>
   </div>
 
   <!-- MODAL: Administrar Usuarios (Solo Admin) -->
-  <div id="modal-usuarios" class="modal hidden">
+  <div id="modal-usuarios" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-usuarios">
     <div class="modal-content">
-      <h3>👥 Administración de Usuarios</h3>
+      <h3 id="titulo-modal-usuarios">👥 Administración de Usuarios</h3>
       <div id="lista-usuarios" style="margin-bottom: 20px; display: flex; flex-direction: column; gap: 8px;"></div>
-      
+
       <h4 style="color: var(--text-strong); margin-bottom: 8px;">Crear Nuevo Usuario</h4>
       <form id="form-nuevo-usuario">
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
           <input type="text" id="nuevo-user" placeholder="Nombre de usuario" required minlength="3" maxlength="50">
           <input type="password" id="nuevo-pass" placeholder="Contraseña (mín. 6)" required minlength="6" maxlength="100">
-          <select id="nuevo-rol">
+          <select id="nuevo-rol" aria-label="Rol del usuario">
             <option value="empleado">Empleado</option>
             <option value="admin">Administrador</option>
           </select>
         </div>
         <div class="modal-actions">
           <button type="submit" class="btn">Crear Usuario</button>
-          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cerrar</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cerrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Restablecer Contraseña de Usuario (Solo Admin, input enmascarado) -->
+  <div id="modal-reset-password" class="modal modal-top hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-reset-pass">
+    <div class="modal-content" style="max-width: 440px;">
+      <h3 id="titulo-modal-reset-pass">🔑 Restablecer Contraseña</h3>
+      <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 10px;">
+        Usuario seleccionado: <strong id="reset-pass-username-label" style="color: var(--text-strong);"></strong>. Al confirmar se cerrarán sus sesiones activas.
+      </p>
+      <form id="form-reset-password">
+        <input type="hidden" id="reset-pass-user-id">
+        <label for="reset-pass-nueva">Nueva Contraseña * (mín. 6 caracteres)</label>
+        <input type="password" id="reset-pass-nueva" required minlength="6" maxlength="100" autocomplete="new-password" placeholder="Nueva contraseña">
+        <label for="reset-pass-confirmar">Confirmar Nueva Contraseña *</label>
+        <input type="password" id="reset-pass-confirmar" required minlength="6" maxlength="100" autocomplete="new-password" placeholder="Repite la nueva contraseña">
+        <div class="modal-actions">
+          <button type="submit" id="btn-guardar-reset-pass" class="btn">Restablecer Contraseña</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-reset-password">Cancelar</button>
         </div>
       </form>
     </div>
   </div>
 
   <!-- MODAL: Configuración y Branding del Taller (Solo Admin) -->
-  <div id="modal-config-taller" class="modal hidden">
+  <div id="modal-config-taller" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-config">
     <div class="modal-content" style="max-width: 580px; max-height: 92vh; overflow-y: auto;">
-      <h3>⚙️ Personalizar Taller y Logo</h3>
+      <h3 id="titulo-modal-config">⚙️ Personalizar Taller y Logo</h3>
       <form id="form-config-taller">
         <input type="hidden" id="cfg-logo-url">
         <input type="hidden" id="cfg-logo-public-id">
@@ -616,25 +645,25 @@
           <p id="cfg-logo-empty" style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">Sin logo configurado (se mostrará el encabezado de texto).</p>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; width: 100%;">
             <input type="file" id="cfg-logo-archivo" accept="image/png,image/jpeg,image/webp" style="flex: 1; min-width: 180px; padding: 6px; font-size: 0.84rem;">
-            <button type="button" id="btn-subir-logo" class="btn btn-sm" style="background: #0284c7;">⬆ Subir Logo</button>
+            <button type="button" id="btn-subir-logo" class="btn btn-sm" style="background: #0284c7; color: #fff;">⬆ Subir Logo</button>
             <button type="button" id="btn-quitar-logo" class="btn btn-secondary btn-sm">🗑️ Quitar</button>
           </div>
           <span id="cfg-logo-estado" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px;"></span>
         </div>
 
-        <label>Nombre del Taller *</label>
+        <label for="cfg-nombre">Nombre del Taller *</label>
         <input type="text" id="cfg-nombre" required maxlength="150" placeholder="Ej. Taller Automotriz El Tuercas">
 
-        <label>Subtítulo / Slogan</label>
+        <label for="cfg-subtitulo">Subtítulo / Slogan</label>
         <input type="text" id="cfg-subtitulo" maxlength="200" placeholder="Ej. SERVICIO MECÁNICO INTEGRAL Y DIAGNÓSTICO">
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
           <div>
-            <label>Teléfono del Taller</label>
+            <label for="cfg-telefono">Teléfono del Taller</label>
             <input type="text" id="cfg-telefono" maxlength="60" placeholder="Ej. 984 123 4567">
           </div>
           <div>
-            <label>Tema por Defecto</label>
+            <label for="cfg-tema-default">Tema por Defecto</label>
             <select id="cfg-tema-default">
               <option value="default">⚙️ Industrial (Default)</option>
               <option value="dark">🌙 Modo Oscuro</option>
@@ -645,117 +674,117 @@
           </div>
         </div>
 
-        <label>Dirección del Taller</label>
+        <label for="cfg-direccion">Dirección del Taller</label>
         <input type="text" id="cfg-direccion" maxlength="255" placeholder="Ej. Av. Juárez #123, Col. Centro">
 
         <div class="modal-actions">
           <button type="submit" id="btn-guardar-config" class="btn">💾 Guardar Configuración</button>
-          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
         </div>
       </form>
     </div>
   </div>
 
   <!-- MODAL: Cambiar Contraseña -->
-  <div id="modal-cambiar-password" class="modal hidden">
+  <div id="modal-cambiar-password" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-pass">
     <div class="modal-content">
-      <h3>🔑 Cambiar Contraseña</h3>
+      <h3 id="titulo-modal-pass">🔑 Cambiar Contraseña</h3>
       <form id="form-cambiar-password">
-        <label>Contraseña Actual *</label>
+        <label for="pass-actual">Contraseña Actual *</label>
         <input type="password" id="pass-actual" required maxlength="100" autocomplete="current-password" placeholder="Ingresa tu contraseña actual">
-        <label>Nueva Contraseña * (mín. 6 caracteres)</label>
+        <label for="pass-nueva">Nueva Contraseña * (mín. 6 caracteres)</label>
         <input type="password" id="pass-nueva" required minlength="6" maxlength="100" autocomplete="new-password" placeholder="Nueva contraseña">
-        <label>Confirmar Nueva Contraseña *</label>
+        <label for="pass-confirmar">Confirmar Nueva Contraseña *</label>
         <input type="password" id="pass-confirmar" required minlength="6" maxlength="100" autocomplete="new-password" placeholder="Repite la nueva contraseña">
         <div class="modal-actions">
           <button type="submit" id="btn-guardar-password" class="btn">Guardar Contraseña</button>
-          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
         </div>
       </form>
     </div>
   </div>
 
   <!-- MODAL: Editar Cliente -->
-  <div id="modal-cliente" class="modal hidden">
+  <div id="modal-cliente" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-cliente">
     <div class="modal-content">
-      <h3>Editar Información del Cliente</h3>
+      <h3 id="titulo-modal-cliente">Editar Información del Cliente</h3>
       <form id="form-edit-cliente">
         <input type="hidden" id="edit-cli-id">
-        <label>Nombre Completo</label>
+        <label for="edit-cli-nombre">Nombre Completo</label>
         <input type="text" id="edit-cli-nombre" required maxlength="150">
-        <label>Teléfono / WhatsApp</label>
+        <label for="edit-cli-telefono">Teléfono / WhatsApp</label>
         <input type="text" id="edit-cli-telefono" required maxlength="30">
-        <label>Correo Electrónico</label>
+        <label for="edit-cli-email">Correo Electrónico</label>
         <input type="email" id="edit-cli-email" maxlength="150">
-        <label>Notas Generales</label>
+        <label for="edit-cli-notas">Notas Generales</label>
         <textarea id="edit-cli-notas" rows="2" maxlength="500"></textarea>
         <div class="modal-actions">
           <button type="submit" class="btn">Guardar Cambios</button>
-          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
         </div>
       </form>
     </div>
   </div>
 
   <!-- MODAL: Registrar / Editar Vehículo -->
-  <div id="modal-vehiculo" class="modal hidden">
+  <div id="modal-vehiculo" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-veh-titulo">
     <div class="modal-content">
       <h3 id="modal-veh-titulo">Vehículo</h3>
       <form id="form-vehiculo">
         <input type="hidden" id="veh-id">
-        <label>Marca *</label>
+        <label for="veh-marca">Marca *</label>
         <input type="text" id="veh-marca" required maxlength="60">
-        <label>Modelo *</label>
+        <label for="veh-modelo">Modelo *</label>
         <input type="text" id="veh-modelo" required maxlength="60">
-        <label>Año *</label>
+        <label for="veh-anio">Año *</label>
         <input type="number" id="veh-anio" required min="1900" max="2100">
-        <label>Placas / Matrícula *</label>
+        <label for="veh-placas">Placas / Matrícula *</label>
         <input type="text" id="veh-placas" required maxlength="25">
-        <label>Kilometraje Actual</label>
+        <label for="veh-km">Kilometraje Actual</label>
         <input type="number" id="veh-km" min="0">
         <div class="modal-actions">
           <button type="submit" class="btn">Guardar Vehículo</button>
-          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
         </div>
       </form>
     </div>
   </div>
 
   <!-- MODAL: Registrar / Editar Orden de Servicio o Cotización -->
-  <div id="modal-servicio" class="modal hidden">
+  <div id="modal-servicio" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-srv-titulo">
     <div class="modal-content" style="max-width: 680px; max-height: 92vh; overflow-y: auto;">
       <h3 id="modal-srv-titulo">Orden de Servicio</h3>
       <form id="form-servicio" novalidate>
         <input type="hidden" id="srv-id">
         <input type="hidden" id="srv-vehiculo-id">
-        
+
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
           <div>
-            <label>Fecha de Ingreso</label>
+            <label for="srv-fecha">Fecha de Ingreso</label>
             <input type="date" id="srv-fecha">
           </div>
           <div>
-            <label>Kilometraje de Ingreso (actualiza ficha)</label>
+            <label for="srv-km-ingreso">Kilometraje de Ingreso (actualiza ficha)</label>
             <input type="number" min="0" id="srv-km-ingreso" placeholder="Ej. 85400">
           </div>
         </div>
-        
-        <label>Motivo de Ingreso / Falla Reportada *</label>
+
+        <label for="srv-diagnostico">Motivo de Ingreso / Falla Reportada *</label>
         <textarea id="srv-diagnostico" rows="2" required maxlength="1000" placeholder="Describe el fallo o motivo de servicio..."></textarea>
-        
-        <label>Comentarios Generales y Observaciones del Trabajo</label>
+
+        <label for="srv-trabajo">Comentarios Generales y Observaciones del Trabajo</label>
         <textarea id="srv-trabajo" rows="2" maxlength="1000" placeholder="Observaciones adicionales, estado del vehículo, etc."></textarea>
-        
+
         <!-- SECCIÓN DINÁMICA: Añadir Refacciones (Desde Inventario o Manual) -->
         <label style="color: var(--accent); margin-top: 15px;">🛠️ Refacciones / Piezas Utilizadas</label>
 
         <div class="inv-picker-box">
           <div style="font-size: 0.8rem; font-weight: 700; color: var(--evidence-title); margin-bottom: 6px;">📦 Seleccionar producto del Inventario (descuenta stock al pasar a En Proceso)</div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <select id="ref-inv-producto" style="flex: 2.5; min-width: 210px;">
+            <select id="ref-inv-producto" aria-label="Producto del inventario" style="flex: 2.5; min-width: 210px;">
               <option value="">-- Selecciona un producto del inventario --</option>
             </select>
-            <input type="number" id="ref-inv-cantidad" min="1" value="1" placeholder="Cant." style="width: 86px; flex: 0 0 auto;">
+            <input type="number" id="ref-inv-cantidad" min="1" value="1" placeholder="Cant." aria-label="Cantidad" style="width: 86px; flex: 0 0 auto;">
             <button type="button" id="btn-agregar-ref-inventario" class="btn btn-sm" style="background-color: #14b8a6; color: #042f2e;">📦 Agregar</button>
           </div>
         </div>
@@ -764,30 +793,30 @@
         <div style="display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
           <input type="text" id="ref-nombre" maxlength="120" placeholder="Nombre/Descripción manual (ej. Pieza especial)" style="flex: 2; min-width: 180px;">
           <input type="number" step="0.01" min="0" id="ref-precio" placeholder="Precio ($)" style="flex: 1; min-width: 100px;">
-          <button type="button" id="btn-agregar-refaccion" class="btn btn-sm" style="background-color: #3b82f6;">➕ Manual</button>
+          <button type="button" id="btn-agregar-refaccion" class="btn btn-sm" style="background-color: #3b82f6; color: #fff;">➕ Manual</button>
         </div>
-        
+
         <div id="lista-refacciones" style="margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px;"></div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
           <div>
-            <label>Subtotal Refacciones ($)</label>
+            <label for="srv-costo-piezas">Subtotal Refacciones ($)</label>
             <input type="number" step="0.01" min="0" id="srv-costo-piezas" value="0" readonly class="input-readonly-accent">
           </div>
           <div>
-            <label>Mano de Obra ($)</label>
+            <label for="srv-costo-obra">Mano de Obra ($)</label>
             <input type="number" step="0.01" min="0" id="srv-costo-obra" value="0">
           </div>
           <div>
-            <label>Total Estimado ($)</label>
+            <label for="srv-total-preview">Total Estimado ($)</label>
             <input type="text" id="srv-total-preview" value="$0.00" readonly class="input-readonly-success">
           </div>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
           <div>
-            <label>Estado del Servicio</label>
-            <select id="srv-estado" onchange="actualizarAvisoStockModal()">
+            <label for="srv-estado">Estado del Servicio</label>
+            <select id="srv-estado">
               <option value="Cotización">Cotización (Presupuesto Previo)</option>
               <option value="En Proceso">En Proceso</option>
               <option value="Completado">Completado</option>
@@ -795,7 +824,7 @@
             </select>
           </div>
           <div>
-            <label>👨‍🔧 Mecánico Asignado</label>
+            <label for="srv-mecanico">👨‍🔧 Mecánico Asignado</label>
             <input type="text" id="srv-mecanico" list="datalist-mecanicos" maxlength="120" placeholder="Nombre del mecánico (opcional)">
             <datalist id="datalist-mecanicos"></datalist>
           </div>
@@ -809,7 +838,7 @@
             <span id="evi-estado-subida" style="font-size: 0.78rem; color: var(--text-muted);"></span>
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1.5fr; gap: 8px; margin-top: 8px;">
-            <select id="evi-tipo">
+            <select id="evi-tipo" aria-label="Tipo de evidencia">
               <option value="Recepción">Recepción del auto</option>
               <option value="Diagnóstico / Daño">Diagnóstico / Daño</option>
               <option value="Piezas Cambiadas">Piezas cambiadas</option>
@@ -819,7 +848,7 @@
           </div>
           <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
             <input type="file" id="evi-archivo" accept="image/*" multiple style="flex: 1; padding: 6px; font-size: 0.85rem;">
-            <button type="button" id="btn-subir-evidencia" class="btn btn-sm" style="background: #0284c7;">⬆ Subir Foto(s)</button>
+            <button type="button" id="btn-subir-evidencia" class="btn btn-sm" style="background: #0284c7; color: #fff;">⬆ Subir Foto(s)</button>
           </div>
           <div id="lista-evidencias" class="evidence-grid"></div>
         </div>
@@ -829,50 +858,50 @@
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
             <span style="color: var(--reminder-title); font-weight: bold; font-size: 0.9rem;">🔔 PROGRAMAR RECORDATORIO DE PRÓXIMO SERVICIO (Opcional)</span>
             <div style="display: flex; gap: 6px;">
-              <button type="button" class="btn-chip" onclick="establecerFechaProxima(3)">+3 Meses</button>
-              <button type="button" class="btn-chip" onclick="establecerFechaProxima(6)">+6 Meses</button>
-              <button type="button" class="btn-chip" onclick="establecerFechaProxima(12)">+1 Año</button>
+              <button type="button" class="btn-chip" data-action="fecha-proxima" data-meses="3">+3 Meses</button>
+              <button type="button" class="btn-chip" data-action="fecha-proxima" data-meses="6">+6 Meses</button>
+              <button type="button" class="btn-chip" data-action="fecha-proxima" data-meses="12">+1 Año</button>
             </div>
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px;">
             <div>
-              <label style="margin-top: 4px;">Fecha Próximo Servicio</label>
+              <label for="srv-proximo-fecha" style="margin-top: 4px;">Fecha Próximo Servicio</label>
               <input type="date" id="srv-proximo-fecha">
             </div>
             <div>
-              <label style="margin-top: 4px;">Próximo Kilometraje (km)</label>
+              <label for="srv-proximo-km" style="margin-top: 4px;">Próximo Kilometraje (km)</label>
               <input type="number" min="0" id="srv-proximo-km" placeholder="Ej. 85000">
             </div>
           </div>
-          <label style="margin-top: 8px;">Servicio Recomendado para la Próxima Visita</label>
+          <label for="srv-proximo-motivo" style="margin-top: 8px;">Servicio Recomendado para la Próxima Visita</label>
           <input type="text" id="srv-proximo-motivo" maxlength="200" placeholder="Ej. Cambio de aceite sintético y revisión de frenos">
         </div>
 
         <div class="modal-actions">
           <button type="submit" id="btn-guardar-servicio" class="btn">Guardar Orden</button>
-          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
         </div>
       </form>
     </div>
   </div>
 
   <!-- MODAL: Agregar / Editar Producto de Inventario -->
-  <div id="modal-producto-inventario" class="modal hidden">
+  <div id="modal-producto-inventario" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-inv-titulo">
     <div class="modal-content" style="max-width: 540px;">
       <h3 id="modal-inv-titulo">📦 Nuevo Producto de Inventario</h3>
       <form id="form-producto-inventario">
         <input type="hidden" id="inv-id">
 
-        <label>Nombre del Producto / Refacción *</label>
+        <label for="inv-nombre">Nombre del Producto / Refacción *</label>
         <input type="text" id="inv-nombre" required maxlength="180" placeholder="Ej. Aceite Sintético 5W-30 1L">
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
           <div>
-            <label>Código / SKU (Opcional)</label>
+            <label for="inv-codigo">Código / SKU (Opcional)</label>
             <input type="text" id="inv-codigo" maxlength="60" placeholder="Ej. ACE-5W30">
           </div>
           <div>
-            <label>Categoría</label>
+            <label for="inv-categoria">Categoría</label>
             <input type="text" id="inv-categoria" list="datalist-categorias-inv" maxlength="80" placeholder="Ej. Aceites y Lubricantes">
             <datalist id="datalist-categorias-inv">
               <option value="Aceites y Lubricantes"></option>
@@ -889,36 +918,48 @@
 
         <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
           <div>
-            <label>Precio Unitario ($) *</label>
+            <label for="inv-precio">Precio Unitario ($) *</label>
             <input type="number" id="inv-precio" required step="0.01" min="0" placeholder="0.00">
           </div>
           <div>
-            <label>Cantidad en Stock *</label>
+            <label for="inv-cantidad">Cantidad en Stock *</label>
             <input type="number" id="inv-cantidad" required min="0" step="1" placeholder="0">
           </div>
           <div>
-            <label>Alerta Stock Mín.</label>
+            <label for="inv-stock-minimo">Alerta Stock Mín.</label>
             <input type="number" id="inv-stock-minimo" min="0" step="1" value="3">
           </div>
         </div>
 
         <div class="modal-actions">
           <button type="submit" id="btn-guardar-producto-inv" class="btn">💾 Guardar Producto</button>
-          <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
         </div>
       </form>
     </div>
   </div>
 
+  <!-- MODAL: Confirmación Global Personalizada -->
+  <div id="modal-confirmar" class="modal modal-confirm hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-titulo" aria-describedby="confirm-mensaje">
+    <div class="modal-content" style="max-width: 440px;">
+      <h3 id="confirm-titulo">Confirmar acción</h3>
+      <p id="confirm-mensaje" style="font-size: 0.92rem; color: var(--text-main); line-height: 1.5; margin-top: 6px;"></p>
+      <div class="modal-actions">
+        <button type="button" id="btn-confirm-aceptar" class="btn btn-approve">Confirmar</button>
+        <button type="button" id="btn-confirm-cancelar" class="btn btn-secondary">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL LIGHTBOX: Visor de Evidencia Fotográfica -->
-  <div id="modal-lightbox" class="modal hidden" onclick="cerrarLightbox()">
-    <div class="lightbox-content" onclick="event.stopPropagation()">
-      <button type="button" class="lightbox-close" onclick="cerrarLightbox()">✖</button>
+  <div id="modal-lightbox" class="modal modal-top hidden" role="dialog" aria-modal="true" aria-label="Visor de evidencia fotográfica">
+    <div class="lightbox-content">
+      <button type="button" class="lightbox-close" data-action="cerrar-lightbox" aria-label="Cerrar visor">✖</button>
       <img id="lightbox-img" src="" alt="Evidencia fotográfica">
       <p id="lightbox-caption"></p>
     </div>
   </div>
 
-  <script src="app.js?v=17"></script>
+  <script type="module" src="js/main.js?v=18"></script>
 </body>
 </html>

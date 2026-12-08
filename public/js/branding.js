@@ -1,0 +1,281 @@
+import { state, TEMAS_VALIDOS } from './state.js';
+import {
+  obtenerNombreTaller,
+  obtenerSubtituloTaller,
+  obtenerContactoTallerLinea,
+  esUrlImagenSegura,
+  leerJsonSeguro,
+  setValorElemento,
+  getValorElemento,
+  comprimirImagenArchivo
+} from './utils.js';
+import { fetchSeguro } from './api.js';
+import { aplicarTema, cerrarModales, mostrarToast } from './ui.js';
+
+export async function cargarConfiguracionPublica() {
+  try {
+    const res = await fetch('/api/config/publica');
+    if (!res.ok) return;
+    const cfg = await leerJsonSeguro(res);
+    aplicarBrandingTaller(cfg);
+    if (!localStorage.getItem('taller_tema') && cfg.tema_default) {
+      aplicarTema(cfg.tema_default, false);
+    }
+  } catch (e) {
+    console.warn('No se pudo cargar la configuración pública del taller.');
+  }
+}
+
+export function aplicarBrandingTaller(cfg = {}) {
+  state.configTallerGlobal = {
+    nombre_taller: String(cfg.nombre_taller || state.configTallerGlobal.nombre_taller || 'Tu Taller Mecánico').trim(),
+    subtitulo: String(cfg.subtitulo || state.configTallerGlobal.subtitulo || '').trim(),
+    telefono: String(cfg.telefono || '').trim(),
+    direccion: String(cfg.direccion || '').trim(),
+    logo_url: esUrlImagenSegura(cfg.logo_url) ? String(cfg.logo_url).trim() : '',
+    logo_public_id: String(cfg.logo_public_id || '').trim(),
+    tema_default: TEMAS_VALIDOS.includes(cfg.tema_default) ? cfg.tema_default : 'default',
+    codigo_pais_whatsapp:
+      String(cfg.codigo_pais_whatsapp || state.configTallerGlobal.codigo_pais_whatsapp || '52').replace(/\D/g, '') || '52'
+  };
+
+  const nombre = obtenerNombreTaller();
+  const subtitulo = obtenerSubtituloTaller();
+  const contacto = obtenerContactoTallerLinea();
+  const tieneLogo = Boolean(state.configTallerGlobal.logo_url);
+
+  document.title = `${nombre} - Gestión Automotriz`;
+
+  const loginSub = document.getElementById('login-taller-subtitulo');
+  if (loginSub) loginSub.innerText = `${nombre} — Panel Administrativo`;
+
+  const loginLogo = document.getElementById('login-logo-img');
+  if (loginLogo) {
+    if (tieneLogo) {
+      loginLogo.src = state.configTallerGlobal.logo_url;
+      loginLogo.classList.remove('hidden');
+    } else {
+      loginLogo.src = '';
+      loginLogo.classList.add('hidden');
+    }
+  }
+
+  const headerLogo = document.getElementById('header-logo-img');
+  if (headerLogo) {
+    if (tieneLogo) {
+      headerLogo.src = state.configTallerGlobal.logo_url;
+      headerLogo.classList.remove('hidden');
+    } else {
+      headerLogo.src = '';
+      headerLogo.classList.add('hidden');
+    }
+  }
+
+  const headerNombre = document.getElementById('header-taller-nombre');
+  if (headerNombre) headerNombre.innerText = tieneLogo ? nombre.toUpperCase() : `⚙️ ${nombre.toUpperCase()} ⚙️`;
+
+  const headerSub = document.getElementById('header-taller-subtitulo');
+  if (headerSub) headerSub.innerText = subtitulo;
+
+  const headerContacto = document.getElementById('header-taller-contacto');
+  if (headerContacto) {
+    if (contacto) {
+      headerContacto.innerText = contacto;
+      headerContacto.classList.remove('hidden');
+    } else {
+      headerContacto.innerText = '';
+      headerContacto.classList.add('hidden');
+    }
+  }
+}
+
+function actualizarPreviewLogoFormulario(url) {
+  const img = document.getElementById('cfg-logo-preview');
+  const empty = document.getElementById('cfg-logo-empty');
+  const segura = esUrlImagenSegura(url) ? url : '';
+  if (img && empty) {
+    if (segura) {
+      img.src = segura;
+      img.classList.remove('hidden');
+      empty.classList.add('hidden');
+    } else {
+      img.src = '';
+      img.classList.add('hidden');
+      empty.classList.remove('hidden');
+    }
+  }
+}
+
+export function limpiarLogoTemporalSiNoGuardado() {
+  const publicId = state.logoSubidoEnSesionPublicId;
+  state.logoSubidoEnSesionPublicId = '';
+  if (publicId && publicId !== state.configTallerGlobal.logo_public_id && state.token) {
+    fetchSeguro('/api/config/logo/eliminar', {
+      method: 'POST',
+      body: JSON.stringify({ public_id: publicId })
+    }).catch(() => {});
+  }
+}
+
+export function abrirModalConfigTaller() {
+  state.logoSubidoEnSesionPublicId = '';
+  setValorElemento('cfg-nombre', state.configTallerGlobal.nombre_taller || '');
+  setValorElemento('cfg-subtitulo', state.configTallerGlobal.subtitulo || '');
+  setValorElemento('cfg-telefono', state.configTallerGlobal.telefono || '');
+  setValorElemento('cfg-direccion', state.configTallerGlobal.direccion || '');
+  setValorElemento('cfg-logo-url', state.configTallerGlobal.logo_url || '');
+  setValorElemento('cfg-logo-public-id', state.configTallerGlobal.logo_public_id || '');
+  setValorElemento('cfg-tema-default', state.configTallerGlobal.tema_default || 'default');
+  const fileInput = document.getElementById('cfg-logo-archivo');
+  if (fileInput) fileInput.value = '';
+  const estado = document.getElementById('cfg-logo-estado');
+  if (estado) estado.innerText = '';
+  actualizarPreviewLogoFormulario(state.configTallerGlobal.logo_url || '');
+  document.getElementById('modal-config-taller')?.classList.remove('hidden');
+}
+
+export function quitarLogoFormulario() {
+  // Si el usuario subió un logo en esta misma sesión y ahora lo quita, limpiar ese recurso temporal
+  limpiarLogoTemporalSiNoGuardado();
+  setValorElemento('cfg-logo-url', '');
+  setValorElemento('cfg-logo-public-id', '');
+  const estado = document.getElementById('cfg-logo-estado');
+  if (estado) estado.innerText = 'Logo quitado. Presiona "Guardar Configuración" para aplicar.';
+  actualizarPreviewLogoFormulario('');
+}
+
+export async function subirLogoTaller() {
+  const inputFile = document.getElementById('cfg-logo-archivo');
+  const btnSubir = document.getElementById('btn-subir-logo');
+  const estado = document.getElementById('cfg-logo-estado');
+
+  if (!inputFile || !inputFile.files || inputFile.files.length === 0) {
+    mostrarToast('Selecciona una imagen (PNG, JPG o WEBP) antes de subir el logo.', 'warning');
+    return;
+  }
+
+  const archivo = inputFile.files[0];
+  if (btnSubir) btnSubir.disabled = true;
+  if (estado) estado.innerText = 'Subiendo logo...';
+
+  try {
+    let archivoFinal = archivo;
+    let nombreFinal = archivo.name || `logo_${Date.now()}.png`;
+
+    if (!state.infraConfigGlobal.cloudinaryActivo && archivo.size > 400 * 1024) {
+      archivoFinal = await comprimirImagenArchivo(archivo, 520, 0.8);
+      nombreFinal = `logo_${Date.now()}.jpg`;
+    }
+
+    const formData = new FormData();
+    formData.append('logo', archivoFinal, nombreFinal);
+
+    const res = await fetchSeguro('/api/config/logo', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await leerJsonSeguro(res);
+
+    if (!res.ok) {
+      if (estado) estado.innerText = '❌ Error al subir logo';
+      mostrarToast(data.error || 'No se pudo subir el logo.', 'error');
+      return;
+    }
+
+    // Si ya había un logo temporal subido previamente sin guardar, limpiarlo
+    if (state.logoSubidoEnSesionPublicId && state.logoSubidoEnSesionPublicId !== data.public_id) {
+      limpiarLogoTemporalSiNoGuardado();
+    }
+    state.logoSubidoEnSesionPublicId = data.public_id || '';
+
+    setValorElemento('cfg-logo-url', data.url || '');
+    setValorElemento('cfg-logo-public-id', data.public_id || '');
+    actualizarPreviewLogoFormulario(data.url || '');
+    inputFile.value = '';
+    if (estado) {
+      estado.innerText =
+        data.almacenamiento === 'cloudinary'
+          ? '✔ Logo subido a Cloudinary. Presiona "Guardar Configuración" para aplicarlo.'
+          : '✔ Logo cargado (modo temporal). Presiona "Guardar Configuración" para aplicarlo.';
+    }
+  } catch (err) {
+    if (estado) estado.innerText = '❌ Error al subir logo';
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error subiendo logo:', err);
+      mostrarToast(`Error al subir logo: ${err.message}`, 'error');
+    }
+  } finally {
+    if (btnSubir) btnSubir.disabled = false;
+  }
+}
+
+export async function guardarConfigTaller(e) {
+  e.preventDefault();
+  const btnGuardar = document.getElementById('btn-guardar-config');
+  const payload = {
+    nombre_taller: getValorElemento('cfg-nombre').trim(),
+    subtitulo: getValorElemento('cfg-subtitulo').trim(),
+    telefono: getValorElemento('cfg-telefono').trim(),
+    direccion: getValorElemento('cfg-direccion').trim(),
+    logo_url: getValorElemento('cfg-logo-url').trim(),
+    logo_public_id: getValorElemento('cfg-logo-public-id').trim(),
+    tema_default: getValorElemento('cfg-tema-default', 'default')
+  };
+
+  if (!payload.nombre_taller) {
+    mostrarToast('El nombre del taller es obligatorio.', 'warning');
+    return;
+  }
+
+  if (btnGuardar) {
+    btnGuardar.disabled = true;
+    btnGuardar.innerText = 'Guardando...';
+  }
+
+  try {
+    const res = await fetchSeguro('/api/config/taller', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      state.logoSubidoEnSesionPublicId = '';
+      aplicarBrandingTaller(data.config || payload);
+      if (!localStorage.getItem('taller_tema')) {
+        aplicarTema(state.configTallerGlobal.tema_default, false);
+      }
+      cerrarModales();
+      mostrarToast(data.message || 'Configuración del taller guardada.', 'success');
+    } else {
+      mostrarToast(data.error || 'No se pudo guardar la configuración del taller.', 'error');
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error guardando configuración:', err);
+      mostrarToast('Error de conexión al guardar la configuración.', 'error');
+    }
+  } finally {
+    if (btnGuardar) {
+      btnGuardar.disabled = false;
+      btnGuardar.innerText = '💾 Guardar Configuración';
+    }
+  }
+}
+
+export async function cargarEstadoInfraestructura() {
+  try {
+    const res = await fetchSeguro('/api/config/estado');
+    if (!res.ok) return;
+    state.infraConfigGlobal = await leerJsonSeguro(res);
+    const bar = document.getElementById('rep-status-infra');
+    if (bar) {
+      const dbBadge = state.infraConfigGlobal.baseDatos.includes('PostgreSQL')
+        ? '<span class="badge badge-Completado">🗄️ BD: PostgreSQL (Nube)</span>'
+        : '<span class="badge badge-warning">🗄️ BD: SQLite (Local)</span>';
+      const cloudBadge = state.infraConfigGlobal.cloudinaryActivo
+        ? '<span class="badge badge-Completado">☁️ Fotos: Cloudinary Activo</span>'
+        : '<span class="badge badge-warning">☁️ Fotos: Modo Temporal (Configura Cloudinary)</span>';
+      bar.innerHTML = `${dbBadge} ${cloudBadge}`;
+    }
+  } catch (e) {}
+}

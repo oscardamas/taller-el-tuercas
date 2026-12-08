@@ -1,0 +1,313 @@
+import { state, resetearEstadoSesion } from './state.js';
+import { fetchSeguro } from './api.js';
+import {
+  getValorElemento,
+  setValorElemento,
+  leerJsonSeguro,
+  escapeHtml
+} from './utils.js';
+import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
+import { navegarA } from './navigation.js';
+import { cargarAlertasMantenimiento } from './alertas.js';
+import { cargarEstadoInfraestructura } from './branding.js';
+import { cargarListaMecanicos } from './mecanicos.js';
+import { cargarInventario } from './inventario.js';
+
+function aplicarVisibilidadRol(rol) {
+  const esAdmin = rol === 'admin';
+  const idsAdmin = [
+    'btn-admin-usuarios',
+    'btn-admin-config',
+    'tile-admin-usuarios',
+    'tile-admin-config',
+    'tile-reportes'
+  ];
+  idsAdmin.forEach((id) => {
+    document.getElementById(id)?.classList.toggle('hidden', !esAdmin);
+  });
+}
+
+export async function verificarSesionActiva() {
+  const loginOverlay = document.getElementById('login-overlay');
+  const mainContainer = document.getElementById('main-container');
+
+  if (!state.token) {
+    loginOverlay?.classList.remove('hidden');
+    if (mainContainer) mainContainer.style.display = 'none';
+    return;
+  }
+
+  // Sincroniza rol y vigencia real del token contra la BD (evita confiar solo en localStorage)
+  try {
+    const res = await fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${state.token}` }
+    });
+    if (res.status === 401) {
+      cerrarSesion();
+      return;
+    }
+    if (res.ok) {
+      const perfil = await leerJsonSeguro(res);
+      if (perfil && perfil.rol) {
+        state.rolUsuario = perfil.rol;
+        state.usuarioActual = perfil.username || '';
+        localStorage.setItem('taller_rol', state.rolUsuario);
+      }
+    }
+  } catch (e) {
+    // Si hay caída temporal de red, mantiene sesión local hasta próximo request
+  }
+
+  loginOverlay?.classList.add('hidden');
+  if (mainContainer) mainContainer.style.display = 'block';
+  aplicarVisibilidadRol(state.rolUsuario);
+
+  navegarA('vista-menu');
+  cargarAlertasMantenimiento();
+  cargarEstadoInfraestructura();
+  cargarListaMecanicos();
+  cargarInventario(false);
+}
+
+export async function iniciarSesion(e) {
+  e.preventDefault();
+  const username = getValorElemento('login-user').trim();
+  const password = getValorElemento('login-pass');
+
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const data = await leerJsonSeguro(res);
+
+    if (res.ok) {
+      state.token = data.token;
+      state.rolUsuario = data.rol;
+      state.usuarioActual = data.username || username;
+      localStorage.setItem('taller_token', state.token);
+      localStorage.setItem('taller_rol', state.rolUsuario);
+      document.getElementById('form-login')?.reset();
+      await verificarSesionActiva();
+      mostrarToast(`Bienvenido, ${state.usuarioActual}.`, 'success', 2500);
+    } else {
+      mostrarToast(data.error || 'Error al iniciar sesión.', 'error');
+    }
+  } catch (error) {
+    console.error('Error en login:', error);
+    mostrarToast('No se pudo conectar con el servidor.', 'error');
+  }
+}
+
+export function cerrarSesion() {
+  cerrarModales();
+  resetearEstadoSesion();
+  document.getElementById('login-overlay')?.classList.remove('hidden');
+  const mainContainer = document.getElementById('main-container');
+  if (mainContainer) mainContainer.style.display = 'none';
+}
+
+export async function abrirModalUsuarios() {
+  await cargarUsuarios();
+  document.getElementById('modal-usuarios')?.classList.remove('hidden');
+}
+
+export function abrirModalCambiarPassword() {
+  document.getElementById('form-cambiar-password')?.reset();
+  document.getElementById('modal-cambiar-password')?.classList.remove('hidden');
+  setTimeout(() => document.getElementById('pass-actual')?.focus(), 50);
+}
+
+// Modal dedicado con input type="password" (reemplaza prompt() en texto plano)
+export function abrirModalResetPassword(id, username) {
+  document.getElementById('form-reset-password')?.reset();
+  setValorElemento('reset-pass-user-id', Number(id));
+  const labelEl = document.getElementById('reset-pass-username-label');
+  if (labelEl) labelEl.textContent = username || `#${id}`;
+  document.getElementById('modal-reset-password')?.classList.remove('hidden');
+  setTimeout(() => document.getElementById('reset-pass-nueva')?.focus(), 50);
+}
+
+export async function confirmarResetPasswordUsuario(e) {
+  e.preventDefault();
+  const id = parseInt(getValorElemento('reset-pass-user-id'), 10);
+  const nueva = getValorElemento('reset-pass-nueva');
+  const confirmar = getValorElemento('reset-pass-confirmar');
+  const btn = document.getElementById('btn-guardar-reset-pass');
+
+  if (Number.isNaN(id)) return;
+  if (nueva.length < 6 || nueva.length > 100) {
+    mostrarToast('La contraseña debe tener entre 6 y 100 caracteres.', 'warning');
+    return;
+  }
+  if (nueva !== confirmar) {
+    mostrarToast('La confirmación de contraseña no coincide.', 'warning');
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = 'Guardando...';
+  }
+
+  try {
+    const res = await fetchSeguro(`/api/usuarios/${id}/password`, {
+      method: 'PUT',
+      body: JSON.stringify({ password_nueva: nueva })
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      if (data.token) {
+        state.token = data.token;
+        localStorage.setItem('taller_token', state.token);
+      }
+      document.getElementById('form-reset-password')?.reset();
+      document.getElementById('modal-reset-password')?.classList.add('hidden');
+      mostrarToast(data.message || 'Contraseña restablecida correctamente.', 'success');
+    } else {
+      mostrarToast(data.error || 'No se pudo restablecer la contraseña.', 'error');
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error(err);
+      mostrarToast('Error de conexión al restablecer la contraseña.', 'error');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerText = 'Restablecer Contraseña';
+    }
+  }
+}
+
+export async function cambiarPasswordPropia(e) {
+  e.preventDefault();
+  const passwordActual = getValorElemento('pass-actual');
+  const passwordNueva = getValorElemento('pass-nueva');
+  const passwordConfirmar = getValorElemento('pass-confirmar');
+  const btnGuardar = document.getElementById('btn-guardar-password');
+
+  if (passwordNueva.length < 6) {
+    mostrarToast('La nueva contraseña debe tener al menos 6 caracteres.', 'warning');
+    return;
+  }
+  if (passwordNueva !== passwordConfirmar) {
+    mostrarToast('La confirmación de la nueva contraseña no coincide.', 'warning');
+    return;
+  }
+  if (passwordActual === passwordNueva) {
+    mostrarToast('La nueva contraseña debe ser diferente a la actual.', 'warning');
+    return;
+  }
+
+  if (btnGuardar) {
+    btnGuardar.disabled = true;
+    btnGuardar.innerText = 'Guardando...';
+  }
+
+  try {
+    const res = await fetchSeguro('/api/usuarios/cambiar-password', {
+      method: 'PUT',
+      body: JSON.stringify({
+        password_actual: passwordActual,
+        password_nueva: passwordNueva
+      })
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      if (data.token) {
+        state.token = data.token;
+        localStorage.setItem('taller_token', state.token);
+      }
+      document.getElementById('form-cambiar-password')?.reset();
+      cerrarModales();
+      mostrarToast(data.message || 'Contraseña actualizada correctamente.', 'success');
+    } else {
+      mostrarToast(data.error || 'No se pudo actualizar la contraseña.', 'error');
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error cambiando contraseña:', err);
+      mostrarToast('Error de conexión al cambiar la contraseña.', 'error');
+    }
+  } finally {
+    if (btnGuardar) {
+      btnGuardar.disabled = false;
+      btnGuardar.innerText = 'Guardar Contraseña';
+    }
+  }
+}
+
+export async function cargarUsuarios() {
+  const contenedor = document.getElementById('lista-usuarios');
+  if (!contenedor) return;
+  contenedor.innerHTML = '<p style="color: var(--text-muted);">Cargando usuarios...</p>';
+  try {
+    const res = await fetchSeguro('/api/usuarios');
+    const usuarios = await leerJsonSeguro(res);
+    contenedor.innerHTML = (Array.isArray(usuarios) ? usuarios : [])
+      .map(
+        u => `
+        <div class="result-item" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; cursor: default;">
+          <span>👤 <strong>${escapeHtml(u.username)}</strong> <small style="color: var(--text-muted);">(${escapeHtml(u.rol)})</small></span>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" class="btn btn-secondary btn-sm js-btn-reset-pass" data-user-id="${Number(u.id)}" data-username="${escapeHtml(u.username)}">🔑 Clave</button>
+            <button type="button" class="ref-item-btn-del js-btn-del-user" data-user-id="${Number(u.id)}" data-username="${escapeHtml(u.username)}">Borrar</button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+  } catch (e) {
+    contenedor.innerHTML = '<p style="color: #ef4444;">Error al cargar la lista.</p>';
+  }
+}
+
+export async function crearUsuario(e) {
+  e.preventDefault();
+  const user = getValorElemento('nuevo-user').trim();
+  const pass = getValorElemento('nuevo-pass');
+  const rol = getValorElemento('nuevo-rol', 'empleado');
+
+  try {
+    const res = await fetchSeguro('/api/usuarios', {
+      method: 'POST',
+      body: JSON.stringify({ username: user, password: pass, rol })
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      document.getElementById('form-nuevo-usuario')?.reset();
+      mostrarToast(data.message || 'Usuario creado.', 'success');
+      cargarUsuarios();
+      cargarListaMecanicos();
+    } else {
+      mostrarToast(data.error || 'Error al crear usuario.', 'error');
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+export async function eliminarUsuario(id, username = '') {
+  const confirmado = await confirmarAccion({
+    titulo: 'Eliminar usuario',
+    mensaje: `¿Seguro que deseas eliminar al usuario "${username || '#' + id}"? Sus sesiones activas se cerrarán de inmediato.`,
+    textoConfirmar: 'Sí, eliminar',
+    peligroso: true
+  });
+  if (!confirmado) return;
+
+  try {
+    const res = await fetchSeguro(`/api/usuarios/${Number(id)}`, { method: 'DELETE' });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      mostrarToast(data.message || 'Usuario eliminado.', 'success');
+      cargarUsuarios();
+    } else {
+      mostrarToast(data.error || 'No se pudo eliminar el usuario.', 'error');
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}

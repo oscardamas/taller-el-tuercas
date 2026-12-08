@@ -1,0 +1,251 @@
+import { state, DOMINIO_TALLER } from './state.js';
+
+export function obtenerNombreTaller() {
+  return String(state.configTallerGlobal.nombre_taller || 'Tu Taller Mecánico').trim() || 'Tu Taller Mecánico';
+}
+
+export function obtenerSubtituloTaller() {
+  return String(
+    state.configTallerGlobal.subtitulo ||
+      `SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — ${DOMINIO_TALLER.toUpperCase()}`
+  ).trim();
+}
+
+export function obtenerContactoTallerLinea() {
+  const partes = [];
+  if (state.configTallerGlobal.telefono) partes.push(`Tel: ${state.configTallerGlobal.telefono}`);
+  if (state.configTallerGlobal.direccion) partes.push(state.configTallerGlobal.direccion);
+  return partes.join('  |  ');
+}
+
+export function obtenerFechaLocalISO(fechaBase = new Date()) {
+  const anio = fechaBase.getFullYear();
+  const mes = String(fechaBase.getMonth() + 1).padStart(2, '0');
+  const dia = String(fechaBase.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+}
+
+// Suma meses evitando el desbordamiento de fin de mes (ej. 31 ene + 1 mes = 28/29 feb)
+export function sumarMesesFechaISO(fechaBaseStr, meses) {
+  let anio;
+  let mesIdx;
+  let dia;
+
+  if (fechaBaseStr && /^\d{4}-\d{2}-\d{2}$/.test(fechaBaseStr)) {
+    const [y, m, d] = fechaBaseStr.split('-').map(Number);
+    anio = y;
+    mesIdx = m - 1;
+    dia = d;
+  } else {
+    const hoy = new Date();
+    anio = hoy.getFullYear();
+    mesIdx = hoy.getMonth();
+    dia = hoy.getDate();
+  }
+
+  const totalMeses = mesIdx + Number(meses || 0);
+  const anioDestino = anio + Math.floor(totalMeses / 12);
+  const mesDestino = ((totalMeses % 12) + 12) % 12;
+  const ultimoDiaMes = new Date(anioDestino, mesDestino + 1, 0).getDate();
+  const diaFinal = Math.min(dia, ultimoDiaMes);
+
+  return `${anioDestino}-${String(mesDestino + 1).padStart(2, '0')}-${String(diaFinal).padStart(2, '0')}`;
+}
+
+export function esUrlImagenSegura(url) {
+  const limpia = String(url || '').trim();
+  return (
+    /^https?:\/\/[^\s"'<>]+$/i.test(limpia) ||
+    /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(limpia)
+  );
+}
+
+export function ordenarPorFechaReciente(lista) {
+  if (!Array.isArray(lista)) return [];
+  return [...lista].sort((a, b) => {
+    const fechaA = String(a.fecha || '');
+    const fechaB = String(b.fecha || '');
+    if (fechaB !== fechaA) {
+      return fechaB.localeCompare(fechaA);
+    }
+    const idA = Number(a.id || a.servicio_id || 0);
+    const idB = Number(b.id || b.servicio_id || 0);
+    return idB - idA;
+  });
+}
+
+export function normalizarClaseEstado(estado) {
+  return String(estado || 'En Proceso')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, '-');
+}
+
+export function formatearMoneda(monto) {
+  return `$${(Number(monto) || 0).toLocaleString('es-MX', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+export function formatearMonedaCorta(monto) {
+  const num = Number(monto) || 0;
+  if (Math.abs(num) >= 1000000) return `$${(num / 1000000).toFixed(2)}M`;
+  if (Math.abs(num) >= 10000) return `$${(num / 1000).toFixed(1)}k`;
+  return `$${num.toLocaleString('es-MX', { maximumFractionDigits: 0 })}`;
+}
+
+export function setValorElemento(id, valor) {
+  const el = document.getElementById(id);
+  if (el) el.value = valor;
+}
+
+export function getValorElemento(id, defecto = '') {
+  const el = document.getElementById(id);
+  return el ? el.value : defecto;
+}
+
+export function parseJsonListaSegura(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export function parseRefacciones(raw) {
+  return parseJsonListaSegura(raw);
+}
+
+export function parseEvidencias(raw) {
+  return parseJsonListaSegura(raw);
+}
+
+export async function leerJsonSeguro(res) {
+  const texto = await res.text();
+  try {
+    return texto ? JSON.parse(texto) : {};
+  } catch (e) {
+    return {
+      error: `El servidor respondió de forma inesperada (Código HTTP ${res.status}). Intenta de nuevo.`
+    };
+  }
+}
+
+export function escapeHtml(text) {
+  if (text === null || text === undefined) return '';
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+export function debounce(fn, esperaMs = 250) {
+  let timer = null;
+  return (...args) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), esperaMs);
+  };
+}
+
+export function formatearTelefonoWhatsApp(telefonoRaw) {
+  const codigoPais = String(state.configTallerGlobal.codigo_pais_whatsapp || '52').replace(/\D/g, '') || '52';
+  const soloNumeros = String(telefonoRaw || '').replace(/\D/g, '');
+  return soloNumeros.length === 10 ? `${codigoPais}${soloNumeros}` : soloNumeros;
+}
+
+export function generarEnlaceWhatsApp(alerta) {
+  const telefonoFinal = formatearTelefonoWhatsApp(alerta.cliente_telefono);
+
+  const servicioDetalle = alerta.proximo_motivo
+    ? `su servicio de *${alerta.proximo_motivo}*`
+    : 'su servicio de mantenimiento preventivo';
+
+  const kmDetalle =
+    Number(alerta.proximo_servicio_km) > 0
+      ? ` (o al alcanzar los ${Number(alerta.proximo_servicio_km).toLocaleString()} km)`
+      : '';
+
+  const mensaje = `Hola *${alerta.cliente_nombre}*, te saludamos de *${obtenerNombreTaller()}* 🔧. Te recordamos que tu *${alerta.marca} ${alerta.modelo}* (Placas: *${alerta.placas}*) tiene programado ${servicioDetalle} para la fecha *${alerta.proximo_servicio_fecha}*${kmDetalle}. ¿Gustas que te agendemos una cita?`;
+
+  return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(mensaje)}`;
+}
+
+export function generarEnlaceWhatsAppCotizacion(servicio, cliente, vehiculo) {
+  const telefonoFinal = formatearTelefonoWhatsApp(cliente.telefono);
+  const refs = parseRefacciones(servicio.refacciones);
+  const total = (Number(servicio.costo_piezas) + Number(servicio.costo_mano_obra)).toFixed(2);
+
+  let desglose = '';
+  if (refs.length > 0) {
+    desglose = refs
+      .map(r => {
+        const qtyTxt = Number(r.cantidad) > 1 ? ` (x${Number(r.cantidad)})` : '';
+        return `• ${r.descripcion}${qtyTxt}: $${Number(r.precio).toFixed(2)}`;
+      })
+      .join('\n');
+  } else if (Number(servicio.costo_piezas) > 0) {
+    desglose = `• Refacciones: $${Number(servicio.costo_piezas).toFixed(2)}`;
+  }
+
+  const mensaje =
+    `Hola *${cliente.nombre}*, te enviamos la cotización de *${obtenerNombreTaller()}* 🔧\n\n` +
+    `🚗 *Vehículo:* ${vehiculo.marca || ''} ${vehiculo.modelo || ''} (${vehiculo.anio || ''}) — Placas: *${vehiculo.placas || 'N/A'}*\n` +
+    `📋 *Motivo:* ${servicio.diagnostico}\n\n` +
+    (desglose ? `*Refacciones:*\n${desglose}\n` : '') +
+    `🛠️ *Mano de Obra:* $${Number(servicio.costo_mano_obra).toFixed(2)}\n` +
+    `💰 *TOTAL ESTIMADO: $${total} MXN*\n\n` +
+    `¿Autorizas que iniciemos con el trabajo?`;
+
+  return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(mensaje)}`;
+}
+
+export function generarEnlaceWhatsAppListo(item) {
+  const telefonoFinal = formatearTelefonoWhatsApp(item.cliente_telefono);
+  const total = (Number(item.costo_piezas) + Number(item.costo_mano_obra)).toFixed(2);
+  const mensaje =
+    `Hola *${item.cliente_nombre}*, te avisamos de *${obtenerNombreTaller()}* 🚗✅\n\n` +
+    `Tu *${item.marca || ''} ${item.modelo || ''} (${item.anio || ''})* con placas *${item.placas || 'N/A'}* ya está *listo para recoger*.\n` +
+    `💰 *Total del servicio:* $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN\n\n` +
+    `¡Te esperamos en el taller!`;
+  return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(mensaje)}`;
+}
+
+export function comprimirImagenArchivo(file, maxAncho = 1200, calidad = 0.76) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo de imagen.'));
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Archivo de imagen dañado o no soportado.'));
+      img.onload = () => {
+        let ancho = img.width;
+        let alto = img.height;
+        if (ancho > maxAncho) {
+          alto = Math.round((alto * maxAncho) / ancho);
+          ancho = maxAncho;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = ancho;
+        canvas.height = alto;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, ancho, alto);
+
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) reject(new Error('Error comprimiendo imagen.'));
+            else resolve(blob);
+          },
+          'image/jpeg',
+          calidad
+        );
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}

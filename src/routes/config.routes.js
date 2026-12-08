@@ -1,0 +1,194 @@
+const express = require('express');
+const {
+  TEMAS_VALIDOS,
+  CONFIG_DEFAULT,
+  CODIGO_PAIS_WHATSAPP
+} = require('../config/env');
+const { queryDB, usePostgres } = require('../db');
+const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { uploadMiddleware, validarImagenReal } = require('../middleware/upload');
+const {
+  esUrlImagenSegura,
+  esPublicIdLogoValido
+} = require('../utils/validators');
+const {
+  cloudinaryConfigurado,
+  subirBufferACloudinary,
+  destruirPublicIdSeguro
+} = require('../services/cloudinary.service');
+
+const router = express.Router();
+
+// Configuración pública del taller (login, header, PDF, tema y código país WhatsApp)
+router.get('/api/config/publica', async (req, res) => {
+  try {
+    const rows = await queryDB('SELECT * FROM configuracion WHERE id = $1', [1]);
+    if (rows.length === 0) {
+      return res.json({
+        ...CONFIG_DEFAULT,
+        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+      });
+    }
+    const cfg = rows[0];
+    res.json({
+      nombre_taller: cfg.nombre_taller || CONFIG_DEFAULT.nombre_taller,
+      subtitulo: cfg.subtitulo || CONFIG_DEFAULT.subtitulo,
+      telefono: cfg.telefono || '',
+      direccion: cfg.direccion || '',
+      logo_url: cfg.logo_url || '',
+      logo_public_id: cfg.logo_public_id || '',
+      tema_default: TEMAS_VALIDOS.includes(cfg.tema_default) ? cfg.tema_default : 'default',
+      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+    });
+  } catch (err) {
+    console.error('Error cargando config pública:', err.message);
+    res.json({
+      ...CONFIG_DEFAULT,
+      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+    });
+  }
+});
+
+// Actualizar configuración del taller (solo admin)
+router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res) => {
+  const nombre_taller = String(req.body.nombre_taller || '').trim().slice(0, 150);
+  const subtitulo = String(req.body.subtitulo || '').trim().slice(0, 200);
+  const telefono = String(req.body.telefono || '').trim().slice(0, 60);
+  const direccion = String(req.body.direccion || '').trim().slice(0, 255);
+  const logo_url = String(req.body.logo_url || '').trim();
+  const logo_public_id = String(req.body.logo_public_id || '').trim().slice(0, 255);
+  const tema_default = TEMAS_VALIDOS.includes(req.body.tema_default) ? req.body.tema_default : 'default';
+
+  if (!nombre_taller) {
+    return res.status(400).json({ error: 'El nombre del taller no puede quedar vacío.' });
+  }
+  if (logo_url && !esUrlImagenSegura(logo_url)) {
+    return res.status(400).json({ error: 'La URL del logo no es válida.' });
+  }
+
+  try {
+    const rows = await queryDB('SELECT id, logo_public_id FROM configuracion WHERE id = $1', [1]);
+    const prevLogoPublicId = rows.length > 0 ? String(rows[0].logo_public_id || '').trim() : '';
+    const logoPublicIdSeguro = esPublicIdLogoValido(logo_public_id) ? logo_public_id : '';
+
+    if (rows.length === 0) {
+      await queryDB(
+        `INSERT INTO configuracion (id, nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [1, nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default]
+      );
+    } else {
+      await queryDB(
+        `UPDATE configuracion
+         SET nombre_taller = $1, subtitulo = $2, telefono = $3, direccion = $4,
+             logo_url = $5, logo_public_id = $6, tema_default = $7
+         WHERE id = $8`,
+        [nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default, 1]
+      );
+    }
+
+    if (prevLogoPublicId && prevLogoPublicId !== logoPublicIdSeguro) {
+      destruirPublicIdSeguro(prevLogoPublicId, 'logo').catch(() => {});
+    }
+
+    res.json({
+      message: 'Configuración del taller guardada correctamente.',
+      config: {
+        nombre_taller,
+        subtitulo,
+        telefono,
+        direccion,
+        logo_url,
+        logo_public_id: logoPublicIdSeguro,
+        tema_default,
+        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+      }
+    });
+  } catch (err) {
+    console.error('Error guardando config taller:', err.message);
+    res.status(500).json({ error: 'No se pudo guardar la configuración del taller.' });
+  }
+});
+
+// Subida de logo del taller (solo admin, con validación real por magic bytes)
+router.post('/api/config/logo', verificarToken, verificarAdmin, (req, res) => {
+  if (!uploadMiddleware) {
+    return res.status(500).json({ error: 'Módulo de subida (multer) no instalado.' });
+  }
+
+  uploadMiddleware.single('logo')(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: err.message || 'Error al procesar el logo.' });
+    if (!req.file) return res.status(400).json({ error: 'No se recibió ninguna imagen para el logo.' });
+
+    const validacion = validarImagenReal(req.file);
+    if (!validacion.valida) {
+      return res.status(400).json({ error: validacion.error });
+    }
+
+    try {
+      if (cloudinaryConfigurado) {
+        const resultado = await subirBufferACloudinary(req.file.buffer, {
+          folder: 'tutallermecanicomx/logos',
+          maxWidth: 520
+        });
+
+        return res.json({
+          url: resultado.secure_url,
+          public_id: resultado.public_id,
+          almacenamiento: 'cloudinary'
+        });
+      }
+
+      if (req.file.size > 450 * 1024) {
+        return res.status(400).json({
+          error: 'El logo es demasiado pesado para el modo temporal. Reduce su tamaño o configura Cloudinary.'
+        });
+      }
+
+      const dataUrl = `data:${validacion.mimeReal};base64,${req.file.buffer.toString('base64')}`;
+      return res.json({
+        url: dataUrl,
+        public_id: '',
+        almacenamiento: 'temporal'
+      });
+    } catch (uploadErr) {
+      console.error('Error subiendo logo:', uploadErr.message);
+      res.status(500).json({ error: 'No se pudo subir el logo del taller.' });
+    }
+  });
+});
+
+// Limpieza de logo temporal en Cloudinary si el admin cancela el modal sin guardar
+router.post('/api/config/logo/eliminar', verificarToken, verificarAdmin, async (req, res) => {
+  const publicId = String(req.body.public_id || '').trim();
+  if (!publicId) {
+    return res.json({ message: 'Sin recurso en nube que limpiar.' });
+  }
+  if (!esPublicIdLogoValido(publicId)) {
+    return res.status(400).json({ error: 'ID de logo no permitido.' });
+  }
+
+  try {
+    const rows = await queryDB('SELECT logo_public_id FROM configuracion WHERE id = $1', [1]);
+    const activo = rows.length > 0 ? String(rows[0].logo_public_id || '').trim() : '';
+    if (activo && activo === publicId) {
+      return res.status(400).json({ error: 'No se puede eliminar un logo que está activo en la configuración.' });
+    }
+
+    await destruirPublicIdSeguro(publicId, 'logo');
+    res.json({ message: 'Logo temporal limpiado.' });
+  } catch (err) {
+    console.warn('Aviso limpiando logo temporal:', err.message);
+    res.json({ message: 'Limpieza procesada.' });
+  }
+});
+
+// Estado de infraestructura (solo sesión activa)
+router.get('/api/config/estado', verificarToken, (req, res) => {
+  res.json({
+    baseDatos: usePostgres ? 'PostgreSQL (Nube)' : 'SQLite (Local)',
+    cloudinaryActivo: cloudinaryConfigurado
+  });
+});
+
+module.exports = router;

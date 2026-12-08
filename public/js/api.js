@@ -1,0 +1,38 @@
+import { state } from './state.js';
+import { leerJsonSeguro } from './utils.js';
+import { mostrarToast } from './ui.js';
+
+let onUnauthorizedCallback = null;
+
+export function registrarOnUnauthorized(fn) {
+  onUnauthorizedCallback = fn;
+}
+
+export async function fetchSeguro(url, options = {}) {
+  if (!state.token) {
+    if (onUnauthorizedCallback) onUnauthorizedCallback();
+    throw new Error('Sin sesión activa');
+  }
+
+  const esFormData = options.body instanceof FormData;
+  const headers = {
+    Authorization: `Bearer ${state.token}`,
+    ...(esFormData ? {} : { 'Content-Type': 'application/json' }),
+    ...(options.headers || {})
+  };
+  const config = { ...options, headers };
+
+  const res = await fetch(url, config);
+  if (res.status === 401) {
+    const errData = await leerJsonSeguro(res);
+    if (onUnauthorizedCallback) onUnauthorizedCallback();
+    mostrarToast(errData.error || 'Tu sesión ha expirado. Inicia sesión nuevamente.', 'warning', 5000);
+    throw new Error('No autorizado');
+  }
+  if (res.status === 403) {
+    const errData = await leerJsonSeguro(res);
+    mostrarToast(errData.error || 'No tienes permisos para realizar esta acción.', 'error', 4500);
+    throw new Error('Sin permisos');
+  }
+  return res;
+}

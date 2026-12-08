@@ -1,0 +1,477 @@
+import { state } from './state.js';
+import { fetchSeguro } from './api.js';
+import {
+  obtenerFechaLocalISO,
+  sumarMesesFechaISO,
+  formatearMoneda,
+  getValorElemento,
+  setValorElemento,
+  parseRefacciones,
+  parseEvidencias,
+  esUrlImagenSegura,
+  leerJsonSeguro,
+  escapeHtml,
+  comprimirImagenArchivo
+} from './utils.js';
+import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
+import {
+  cargarInventario,
+  poblarSelectorInventarioOrden,
+  actualizarAvisoStockModal
+} from './inventario.js';
+import { cargarAlertasMantenimiento } from './alertas.js';
+import { cargarListaMecanicos } from './mecanicos.js';
+
+let callbacksServicio = {
+  recargarClienteActual: null,
+  recargarPatio: null
+};
+
+export function registrarCallbacksServicio(cbs) {
+  callbacksServicio = { ...callbacksServicio, ...cbs };
+}
+
+export function establecerFechaProxima(meses) {
+  const fechaBaseInput = getValorElemento('srv-fecha');
+  setValorElemento('srv-proximo-fecha', sumarMesesFechaISO(fechaBaseInput, meses));
+}
+
+// --- LÓGICA DE REFACCIONES DINÁMICAS ---
+export function agregarRefaccionDinamica() {
+  const nombreInput = document.getElementById('ref-nombre');
+  const precioInput = document.getElementById('ref-precio');
+  const descripcion = nombreInput.value.trim();
+  const precio = Math.max(0, parseFloat(precioInput.value) || 0);
+
+  if (!descripcion) {
+    mostrarToast('Ingresa una descripción o nombre para la refacción.', 'warning');
+    return;
+  }
+
+  if (!Array.isArray(state.refaccionesTemporales)) state.refaccionesTemporales = [];
+  state.refaccionesTemporales.push({ descripcion, precio });
+  nombreInput.value = '';
+  precioInput.value = '';
+  nombreInput.focus();
+
+  renderizarRefaccionesFormulario();
+}
+
+export function eliminarRefaccionDinamica(index) {
+  if (!Array.isArray(state.refaccionesTemporales)) state.refaccionesTemporales = [];
+  state.refaccionesTemporales.splice(index, 1);
+  renderizarRefaccionesFormulario();
+}
+
+export function renderizarRefaccionesFormulario() {
+  const contenedor = document.getElementById('lista-refacciones');
+  if (!contenedor) return;
+  contenedor.innerHTML = '';
+  let totalPiezas = 0;
+
+  const listaSegura = Array.isArray(state.refaccionesTemporales) ? state.refaccionesTemporales : [];
+  listaSegura.forEach((item, index) => {
+    const precioItem = Number(item.precio) || 0;
+    const esInv = Number(item.producto_id) > 0;
+    const cant = Math.max(1, parseInt(item.cantidad, 10) || 1);
+    const unit = item.precio_unitario !== undefined ? Number(item.precio_unitario) : precioItem / cant;
+    totalPiezas += precioItem;
+    const div = document.createElement('div');
+    div.className = 'ref-item';
+    div.innerHTML = `
+      <span>
+        ${esInv ? '📦' : '🔧'} <strong>${escapeHtml(item.descripcion)}</strong>
+        ${esInv ? `<small style="color: var(--text-muted); margin-left: 6px;">× ${cant} (${formatearMoneda(unit)} c/u · Inventario)</small>` : ''}
+      </span>
+      <div>
+        <strong>$${precioItem.toFixed(2)}</strong>
+        <button type="button" class="ref-item-btn-del" data-action="eliminar-refaccion" data-index="${index}" title="Quitar refacción">❌</button>
+      </div>
+    `;
+    contenedor.appendChild(div);
+  });
+
+  setValorElemento('srv-costo-piezas', totalPiezas.toFixed(2));
+  calcularTotalesFormulario();
+  actualizarAvisoStockModal();
+}
+
+export function calcularTotalesFormulario() {
+  const piezas = Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0);
+  const obra = Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0);
+  setValorElemento('srv-total-preview', formatearMoneda(piezas + obra));
+}
+
+// --- EVIDENCIA FOTOGRÁFICA (SIN HUÉRFANOS NI BORRADO PREMATURO AL CANCELAR) ---
+export async function subirEvidenciasSeleccionadas() {
+  const inputFile = document.getElementById('evi-archivo');
+  const estadoEl = document.getElementById('evi-estado-subida');
+  const btnSubir = document.getElementById('btn-subir-evidencia');
+  const tipo = getValorElemento('evi-tipo', 'Recepción');
+  const descripcion = getValorElemento('evi-descripcion').trim();
+
+  if (!inputFile || !inputFile.files || inputFile.files.length === 0) {
+    mostrarToast('Selecciona una o más fotografías antes de presionar "Subir Foto(s)".', 'warning');
+    return;
+  }
+
+  if (state.evidenciasTemporales.length + inputFile.files.length > 20) {
+    mostrarToast('Máximo 20 fotografías por orden de servicio.', 'warning');
+    return;
+  }
+
+  btnSubir.disabled = true;
+  estadoEl.innerText = 'Optimizando y subiendo...';
+
+  try {
+    const archivos = Array.from(inputFile.files);
+    for (let i = 0; i < archivos.length; i++) {
+      estadoEl.innerText = `Subiendo foto ${i + 1} de ${archivos.length}...`;
+      const maxAncho = state.infraConfigGlobal.cloudinaryActivo ? 1280 : 900;
+      const calidad = state.infraConfigGlobal.cloudinaryActivo ? 0.78 : 0.65;
+      const blobComprimido = await comprimirImagenArchivo(archivos[i], maxAncho, calidad);
+
+      const formData = new FormData();
+      formData.append('imagen', blobComprimido, `evidencia_${Date.now()}.jpg`);
+      formData.append('tipo', tipo);
+      formData.append('descripcion', descripcion);
+
+      const res = await fetchSeguro('/api/evidencias/upload', {
+        method: 'POST',
+        body: formData
+      });
+      const data = await leerJsonSeguro(res);
+
+      if (!res.ok) {
+        mostrarToast(data.error || 'Error subiendo una de las fotos.', 'error');
+        continue;
+      }
+
+      const publicId = data.public_id || null;
+      if (publicId) {
+        state.evidenciasSubidasEnSesion.push(publicId);
+      }
+
+      state.evidenciasTemporales.push({
+        url: data.url,
+        public_id: publicId,
+        tipo: data.tipo || tipo,
+        descripcion: data.descripcion || descripcion,
+        fecha: data.fecha || obtenerFechaLocalISO()
+      });
+    }
+
+    inputFile.value = '';
+    setValorElemento('evi-descripcion', '');
+    estadoEl.innerText = state.infraConfigGlobal.cloudinaryActivo
+      ? '✔ Subido a Cloudinary (recuerda guardar la orden)'
+      : '✔ Guardado (modo temporal)';
+    renderizarEvidenciasFormulario();
+  } catch (err) {
+    console.error('Error en subida de evidencia:', err);
+    estadoEl.innerText = '❌ Error al subir';
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      mostrarToast(`Error al subir fotografía: ${err.message}`, 'error');
+    }
+  } finally {
+    btnSubir.disabled = false;
+  }
+}
+
+export async function eliminarEvidenciaTemporal(index) {
+  const item = state.evidenciasTemporales[index];
+  if (!item) return;
+
+  if (item.public_id) {
+    const idxNueva = state.evidenciasSubidasEnSesion.indexOf(item.public_id);
+    if (idxNueva !== -1) {
+      // Era una foto recién subida en esta sesión (no guardada en BD todavía): se limpia de inmediato
+      state.evidenciasSubidasEnSesion.splice(idxNueva, 1);
+      fetchSeguro('/api/evidencias/eliminar', {
+        method: 'POST',
+        body: JSON.stringify({ public_id: item.public_id })
+      }).catch(() => {});
+    } else {
+      // Era una foto ya guardada en BD: se encola para borrar en Cloudinary SOLO cuando el usuario presione Guardar
+      state.evidenciasEliminadasPendientes.push(item.public_id);
+    }
+  }
+
+  state.evidenciasTemporales.splice(index, 1);
+  renderizarEvidenciasFormulario();
+}
+
+export function limpiarEvidenciasTemporalesSiCancelado() {
+  const huerfanas = [...state.evidenciasSubidasEnSesion];
+  state.evidenciasSubidasEnSesion = [];
+  state.evidenciasEliminadasPendientes = [];
+
+  if (huerfanas.length > 0 && state.token) {
+    huerfanas.forEach((publicId) => {
+      fetchSeguro('/api/evidencias/eliminar', {
+        method: 'POST',
+        body: JSON.stringify({ public_id: publicId })
+      }).catch(() => {});
+    });
+  }
+}
+
+export function renderizarEvidenciasFormulario() {
+  const cont = document.getElementById('lista-evidencias');
+  if (!cont) return;
+
+  if (!Array.isArray(state.evidenciasTemporales) || state.evidenciasTemporales.length === 0) {
+    cont.innerHTML =
+      '<p style="grid-column: 1 / -1; font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">Sin fotografías adjuntas en esta orden.</p>';
+    return;
+  }
+
+  cont.innerHTML = state.evidenciasTemporales
+    .map((evi, idx) => {
+      const urlSegura = esUrlImagenSegura(evi.url) ? evi.url : '';
+      const captionTexto = `${evi.tipo || 'Foto'}${evi.descripcion ? ' — ' + evi.descripcion : ''}`;
+      return `
+        <div class="evidence-thumb">
+          <button type="button" class="evidence-del-btn" title="Quitar foto" data-action="eliminar-evidencia" data-index="${idx}">✖</button>
+          <img loading="lazy" class="js-lightbox-trigger" src="${escapeHtml(urlSegura)}" alt="${escapeHtml(evi.tipo)}" data-lightbox-url="${escapeHtml(urlSegura)}" data-lightbox-caption="${escapeHtml(captionTexto)}">
+          <div class="evidence-thumb-meta">
+            <strong>${escapeHtml(evi.tipo || 'Foto')}</strong>
+            <span>${escapeHtml(evi.descripcion || evi.fecha || '')}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+// --- MODAL Y CRUD DE ÓRDENES ---
+export function abrirModalServicio(vehiculoId = null, servicio = null) {
+  const form = document.getElementById('form-servicio');
+  if (form) form.reset();
+  state.refaccionesTemporales = [];
+  state.evidenciasTemporales = [];
+  state.evidenciasSubidasEnSesion = [];
+  state.evidenciasEliminadasPendientes = [];
+  state.servicioEditandoStockOriginal = new Map();
+
+  const estadoSubidaEl = document.getElementById('evi-estado-subida');
+  if (estadoSubidaEl) estadoSubidaEl.innerText = '';
+
+  const vehIdEfectivo = servicio ? servicio.vehiculo_id : vehiculoId;
+  const vehiculoObj = (state.clienteDataGlobal?.vehiculos || []).find(
+    v => Number(v.id) === Number(vehIdEfectivo)
+  );
+
+  if (servicio) {
+    document.getElementById('modal-srv-titulo').innerText = 'Editar Orden de Servicio / Cotización';
+    setValorElemento('srv-id', servicio.id);
+    setValorElemento('srv-vehiculo-id', servicio.vehiculo_id);
+    setValorElemento('srv-fecha', servicio.fecha || obtenerFechaLocalISO());
+    setValorElemento(
+      'srv-km-ingreso',
+      Number(servicio.kilometraje_ingreso) || (vehiculoObj ? Number(vehiculoObj.kilometraje) || '' : '')
+    );
+    setValorElemento('srv-diagnostico', servicio.diagnostico || '');
+    setValorElemento('srv-trabajo', servicio.trabajo_realizado || '');
+    setValorElemento('srv-costo-obra', servicio.costo_mano_obra || 0);
+    setValorElemento('srv-estado', servicio.estado || 'En Proceso');
+    setValorElemento('srv-mecanico', servicio.mecanico_asignado || '');
+    setValorElemento('srv-proximo-fecha', servicio.proximo_servicio_fecha || '');
+    setValorElemento('srv-proximo-km', servicio.proximo_servicio_km || '');
+    setValorElemento('srv-proximo-motivo', servicio.proximo_motivo || '');
+
+    state.refaccionesTemporales = parseRefacciones(servicio.refacciones);
+    const costoPiezasGuardado = Math.max(0, Number(servicio.costo_piezas) || 0);
+    if (state.refaccionesTemporales.length === 0 && costoPiezasGuardado > 0) {
+      state.refaccionesTemporales = [
+        {
+          descripcion: 'Refacciones y consumibles (General)',
+          precio: costoPiezasGuardado
+        }
+      ];
+    }
+    if (Number(servicio.stock_descontado) === 1) {
+      state.refaccionesTemporales.forEach(item => {
+        const prodId = Number(item.producto_id);
+        if (prodId > 0) {
+          const cant = Math.max(1, parseInt(item.cantidad, 10) || 1);
+          state.servicioEditandoStockOriginal.set(
+            prodId,
+            (state.servicioEditandoStockOriginal.get(prodId) || 0) + cant
+          );
+        }
+      });
+    }
+    state.evidenciasTemporales = parseEvidencias(servicio.evidencias);
+  } else {
+    document.getElementById('modal-srv-titulo').innerText = 'Nueva Orden de Servicio / Cotización';
+    setValorElemento('srv-id', '');
+    setValorElemento('srv-vehiculo-id', vehiculoId);
+    setValorElemento('srv-fecha', obtenerFechaLocalISO());
+    setValorElemento(
+      'srv-km-ingreso',
+      vehiculoObj && Number(vehiculoObj.kilometraje) > 0 ? Number(vehiculoObj.kilometraje) : ''
+    );
+    setValorElemento('srv-costo-obra', 0);
+    setValorElemento('srv-estado', 'En Proceso');
+    setValorElemento('srv-mecanico', '');
+    setValorElemento('srv-proximo-fecha', '');
+    setValorElemento('srv-proximo-km', '');
+    setValorElemento('srv-proximo-motivo', '');
+  }
+
+  poblarSelectorInventarioOrden();
+  cargarInventario(false);
+  renderizarRefaccionesFormulario();
+  renderizarEvidenciasFormulario();
+  document.getElementById('modal-servicio')?.classList.remove('hidden');
+}
+
+export async function guardarServicio(e) {
+  e.preventDefault();
+  const btnGuardar = document.getElementById('btn-guardar-servicio');
+  const srvId = getValorElemento('srv-id').trim();
+  const vehiculoId = getValorElemento('srv-vehiculo-id').trim();
+  const diagnostico = getValorElemento('srv-diagnostico').trim();
+
+  if (!srvId && !vehiculoId) {
+    mostrarToast('Error interno: No se detectó el ID del vehículo. Vuelve a abrir "Nueva Orden".', 'error');
+    return;
+  }
+
+  if (!diagnostico) {
+    mostrarToast('Por favor, escribe el Motivo de Ingreso / Falla Reportada antes de guardar.', 'warning');
+    document.getElementById('srv-diagnostico')?.focus();
+    return;
+  }
+
+  const data = {
+    vehiculo_id: vehiculoId,
+    fecha: getValorElemento('srv-fecha') || obtenerFechaLocalISO(),
+    kilometraje_ingreso: Math.max(0, parseInt(getValorElemento('srv-km-ingreso'), 10) || 0),
+    diagnostico,
+    trabajo_realizado: getValorElemento('srv-trabajo').trim(),
+    refacciones: JSON.stringify(Array.isArray(state.refaccionesTemporales) ? state.refaccionesTemporales : []),
+    evidencias: JSON.stringify(Array.isArray(state.evidenciasTemporales) ? state.evidenciasTemporales : []),
+    costo_piezas: Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0),
+    costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
+    estado: getValorElemento('srv-estado', 'En Proceso'),
+    mecanico_asignado: getValorElemento('srv-mecanico').trim(),
+    proximo_servicio_fecha: getValorElemento('srv-proximo-fecha'),
+    proximo_servicio_km: Math.max(0, parseInt(getValorElemento('srv-proximo-km'), 10) || 0),
+    proximo_motivo: getValorElemento('srv-proximo-motivo').trim()
+  };
+
+  const method = srvId ? 'PUT' : 'POST';
+  const url = srvId ? `/api/servicios/${srvId}` : '/api/servicios';
+
+  if (btnGuardar) {
+    btnGuardar.disabled = true;
+    btnGuardar.innerText = 'Guardando...';
+  }
+
+  try {
+    const res = await fetchSeguro(url, { method, body: JSON.stringify(data) });
+    const result = await leerJsonSeguro(res);
+
+    if (res.ok) {
+      // Ya guardado: eliminar de Cloudinary las fotos removidas y limpiar tracking de sesión
+      const aEliminarEnNube = [...state.evidenciasEliminadasPendientes];
+      state.evidenciasSubidasEnSesion = [];
+      state.evidenciasEliminadasPendientes = [];
+
+      aEliminarEnNube.forEach((publicId) => {
+        fetchSeguro('/api/evidencias/eliminar', {
+          method: 'POST',
+          body: JSON.stringify({ public_id: publicId })
+        }).catch(() => {});
+      });
+
+      cerrarModales();
+      mostrarToast(result.message || 'Orden guardada correctamente.', 'success');
+
+      if (callbacksServicio.recargarClienteActual) {
+        await callbacksServicio.recargarClienteActual();
+      }
+      cargarAlertasMantenimiento();
+      cargarListaMecanicos();
+      cargarInventario(state.vistaActual === 'vista-inventario');
+    } else {
+      mostrarToast(result.error || `No se pudo guardar la orden (Código ${res.status}).`, 'error');
+    }
+  } catch (err) {
+    console.error('Error al guardar orden:', err);
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      mostrarToast(`Error de conexión al guardar la orden: ${err.message}`, 'error');
+    }
+  } finally {
+    if (btnGuardar) {
+      btnGuardar.disabled = false;
+      btnGuardar.innerText = 'Guardar Orden';
+    }
+  }
+}
+
+export async function aprobarCotizacion(servicioId, recargarEstadoVista = false) {
+  const confirmado = await confirmarAccion({
+    titulo: 'Aprobar cotización',
+    mensaje: '¿Confirmas aprobar esta Cotización y pasarla a "En Proceso"? Se descontará el stock del inventario asociado.',
+    textoConfirmar: 'Sí, aprobar'
+  });
+  if (!confirmado) return;
+
+  try {
+    const res = await fetchSeguro(`/api/servicios/${Number(servicioId)}/estado`, {
+      method: 'PUT',
+      body: JSON.stringify({ estado: 'En Proceso' })
+    });
+    const data = await leerJsonSeguro(res);
+    if (!res.ok) {
+      mostrarToast(data.error || 'No se pudo aprobar la cotización.', 'error');
+      return;
+    }
+
+    mostrarToast(data.message || 'Cotización aprobada y pasada a En Proceso.', 'success');
+    if (recargarEstadoVista && callbacksServicio.recargarPatio) {
+      await callbacksServicio.recargarPatio();
+    } else if (callbacksServicio.recargarClienteActual) {
+      await callbacksServicio.recargarClienteActual();
+    }
+    cargarInventario(false);
+  } catch (err) {
+    console.error('Error aprobando cotización:', err);
+  }
+}
+
+export async function eliminarServicioPorId(servicioId) {
+  if (state.rolUsuario !== 'admin') return;
+  const confirmado = await confirmarAccion({
+    titulo: `Eliminar orden #${Number(servicioId)}`,
+    mensaje:
+      '¿Seguro que deseas eliminar esta orden de servicio? Si tenía refacciones descontadas del inventario, las unidades se devolverán automáticamente al stock.',
+    textoConfirmar: 'Sí, eliminar orden',
+    peligroso: true
+  });
+  if (!confirmado) return;
+
+  try {
+    const res = await fetchSeguro(`/api/servicios/${Number(servicioId)}`, { method: 'DELETE' });
+    const data = await leerJsonSeguro(res);
+    if (!res.ok) {
+      mostrarToast(data.error || 'No se pudo eliminar la orden.', 'error');
+      return;
+    }
+
+    mostrarToast(data.message || 'Orden eliminada.', 'success');
+    if (callbacksServicio.recargarClienteActual) {
+      await callbacksServicio.recargarClienteActual();
+    }
+    cargarAlertasMantenimiento();
+    cargarInventario(false);
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error eliminando orden:', err);
+      mostrarToast('Error de conexión al eliminar la orden.', 'error');
+    }
+  }
+}

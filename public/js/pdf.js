@@ -1,0 +1,576 @@
+import { state, DOMINIO_TALLER } from './state.js';
+import {
+  obtenerNombreTaller,
+  obtenerSubtituloTaller,
+  obtenerContactoTallerLinea,
+  obtenerFechaLocalISO,
+  ordenarPorFechaReciente,
+  formatearMoneda,
+  parseRefacciones,
+  parseEvidencias,
+  esUrlImagenSegura,
+  escapeHtml
+} from './utils.js';
+import { mostrarToast } from './ui.js';
+
+function cargarImagenParaPDF(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const maxW = 700;
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (w > maxW) {
+          h = Math.round((h * maxW) / w);
+          w = maxW;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.8), ratio: w / (h || 1) });
+      } catch (e) {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+export async function descargarNotaPDF(servicio, vehiculoObj = null) {
+  if (!state.clienteDataGlobal) {
+    mostrarToast('No hay información de cliente cargada.', 'warning');
+    return;
+  }
+
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    imprimirNotaClasica(servicio);
+    return;
+  }
+
+  const vehiculo =
+    vehiculoObj ||
+    (state.clienteDataGlobal.vehiculos || []).find(v => Number(v.id) === Number(servicio.vehiculo_id)) ||
+    {};
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+
+  const esCotizacion = servicio.estado === 'Cotización';
+  const tituloDoc = esCotizacion ? 'COTIZACION DE SERVICIO' : 'NOTA DE SERVICIO AUTOMOTRIZ';
+  const total = (Number(servicio.costo_piezas) + Number(servicio.costo_mano_obra)).toFixed(2);
+  const atendidoPor = servicio.editado_por || servicio.creado_por || 'Personal Autorizado';
+  const mecanicoAsignado = String(servicio.mecanico_asignado || '').trim();
+  const kmMostrar = Number(servicio.kilometraje_ingreso) || Number(vehiculo.kilometraje) || 0;
+  const nombreTaller = obtenerNombreTaller().toUpperCase();
+  const contactoTaller = obtenerContactoTallerLinea();
+  const subtituloPdf = contactoTaller || obtenerSubtituloTaller();
+
+  doc.setFillColor(255, 69, 0);
+  doc.rect(0, 0, 216, 4, 'F');
+
+  let textoInicioX = 14;
+  if (state.configTallerGlobal.logo_url) {
+    const logoLoaded = await cargarImagenParaPDF(state.configTallerGlobal.logo_url);
+    if (logoLoaded) {
+      const logoH = 14;
+      const logoW = Math.min(34, logoH * (logoLoaded.ratio || 1));
+      doc.addImage(logoLoaded.dataUrl, 'JPEG', 14, 8, logoW, logoH);
+      textoInicioX = 14 + logoW + 4;
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(255, 69, 0);
+  doc.text(nombreTaller.slice(0, 34), textoInicioX, 15);
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(100, 116, 139);
+  doc.setFont('helvetica', 'normal');
+  doc.text(subtituloPdf.slice(0, 62), textoInicioX, 20.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text(tituloDoc, 202, 14, { align: 'right' });
+  doc.setFontSize(9.5);
+  doc.setTextColor(255, 69, 0);
+  doc.text(`Folio: #${Number(servicio.id)}  |  Fecha: ${servicio.fecha || ''}`, 202, 20, { align: 'right' });
+
+  doc.setDrawColor(226, 232, 240);
+  doc.line(14, 25, 202, 25);
+
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(14, 29, 91, 27, 2, 2, 'FD');
+  doc.roundedRect(111, 29, 91, 27, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('DATOS DEL CLIENTE', 18, 35);
+  doc.text('DATOS DEL VEHICULO', 115, 35);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(51, 65, 85);
+  doc.text(`Nombre: ${String(state.clienteDataGlobal.nombre || '').slice(0, 38)}`, 18, 41);
+  doc.text(`Telefono: ${state.clienteDataGlobal.telefono || 'N/A'}`, 18, 46.5);
+  doc.text(`Email: ${String(state.clienteDataGlobal.email || 'No registrado').slice(0, 38)}`, 18, 52);
+
+  doc.text(`Auto: ${vehiculo.marca || ''} ${vehiculo.modelo || ''} (${vehiculo.anio || ''})`, 115, 41);
+  doc.text(`Placas: ${vehiculo.placas || 'N/A'}`, 115, 46.5);
+  doc.text(`Kilometraje: ${kmMostrar > 0 ? kmMostrar.toLocaleString() + ' km' : 'N/A'}`, 115, 52);
+
+  let cursorY = 63;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 23, 42);
+  const lineaEstado = `Estado: ${servicio.estado}   |   Atendido por: ${atendidoPor}${mecanicoAsignado ? `   |   Mecanico: ${mecanicoAsignado}` : ''}`;
+  doc.text(lineaEstado, 14, cursorY);
+  cursorY += 6;
+
+  doc.setFont('helvetica', 'bold');
+  doc.text('Motivo de Ingreso / Falla Reportada:', 14, cursorY);
+  cursorY += 4.5;
+  doc.setFont('helvetica', 'normal');
+  const diagLines = doc.splitTextToSize(servicio.diagnostico || 'Sin especificar', 188);
+  doc.text(diagLines, 14, cursorY);
+  cursorY += diagLines.length * 4.5 + 3;
+
+  if (servicio.trabajo_realizado) {
+    doc.setFont('helvetica', 'bold');
+    doc.text('Observaciones / Trabajo Realizado:', 14, cursorY);
+    cursorY += 4.5;
+    doc.setFont('helvetica', 'normal');
+    const trabLines = doc.splitTextToSize(servicio.trabajo_realizado, 188);
+    doc.text(trabLines, 14, cursorY);
+    cursorY += trabLines.length * 4.5 + 4;
+  }
+
+  const listaRefacciones = parseRefacciones(servicio.refacciones);
+  const filas = [];
+  if (listaRefacciones.length > 0) {
+    listaRefacciones.forEach(item => {
+      const qtyTxt = Number(item.cantidad) > 1 ? ` (x${Number(item.cantidad)})` : '';
+      filas.push([`Refaccion: ${item.descripcion}${qtyTxt}`, formatearMoneda(item.precio)]);
+    });
+  } else if (Number(servicio.costo_piezas) > 0) {
+    filas.push(['Refacciones y Consumibles (General)', formatearMoneda(servicio.costo_piezas)]);
+  }
+  filas.push(['Mano de Obra Especializada', formatearMoneda(servicio.costo_mano_obra)]);
+
+  doc.autoTable({
+    startY: cursorY,
+    head: [['Concepto / Desglose de Refaccion y Trabajo', 'Importe (MXN)']],
+    body: filas,
+    theme: 'grid',
+    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 9 },
+    bodyStyles: { fontSize: 8.5, textColor: [30, 41, 59] },
+    columnStyles: { 1: { halign: 'right', cellWidth: 38 } },
+    margin: { left: 14, right: 14 }
+  });
+
+  cursorY = doc.lastAutoTable.finalY + 8;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.setTextColor(255, 69, 0);
+  doc.text(`TOTAL: $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN`, 202, cursorY, { align: 'right' });
+  cursorY += 8;
+
+  if (servicio.proximo_servicio_fecha) {
+    if (cursorY > 235) {
+      doc.addPage();
+      cursorY = 20;
+    }
+    doc.setFillColor(255, 251, 235);
+    doc.setDrawColor(245, 158, 11);
+    doc.roundedRect(14, cursorY, 188, 16, 2, 2, 'FD');
+    doc.setFontSize(8.5);
+    doc.setTextColor(146, 64, 14);
+    doc.setFont('helvetica', 'bold');
+    doc.text(
+      `PROXIMO MANTENIMIENTO RECOMENDADO: ${servicio.proximo_servicio_fecha}${Number(servicio.proximo_servicio_km) > 0 ? '  |  Meta: ' + Number(servicio.proximo_servicio_km).toLocaleString() + ' km' : ''}`,
+      18,
+      cursorY + 6
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Servicio: ${servicio.proximo_motivo || 'Mantenimiento preventivo general'}`, 18, cursorY + 12);
+    cursorY += 22;
+  }
+
+  if (cursorY > 240) {
+    doc.addPage();
+    cursorY = 25;
+  }
+  cursorY += 14;
+  doc.setDrawColor(148, 163, 184);
+  doc.line(24, cursorY, 94, cursorY);
+  doc.line(122, cursorY, 192, cursorY);
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Firma de Conformidad del Cliente', 59, cursorY + 5, { align: 'center' });
+  doc.text(`Taller / Atendido por: ${atendidoPor}`, 157, cursorY + 5, { align: 'center' });
+
+  const evidencias = parseEvidencias(servicio.evidencias);
+  if (evidencias.length > 0) {
+    doc.addPage();
+    doc.setFillColor(255, 69, 0);
+    doc.rect(0, 0, 216, 4, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`EVIDENCIA FOTOGRAFICA — ORDEN #${Number(servicio.id)}`, 14, 16);
+
+    let xPos = 14;
+    let yPos = 24;
+    const boxW = 90;
+    const boxH = 62;
+
+    for (let i = 0; i < evidencias.length; i++) {
+      const evi = evidencias[i];
+      const loaded = await cargarImagenParaPDF(evi.url);
+      if (!loaded) continue;
+
+      if (yPos + boxH + 15 > 265) {
+        doc.addPage();
+        xPos = 14;
+        yPos = 20;
+      }
+
+      doc.setDrawColor(203, 213, 225);
+      doc.roundedRect(xPos, yPos, boxW, boxH + 10, 2, 2, 'D');
+      doc.addImage(loaded.dataUrl, 'JPEG', xPos + 2, yPos + 2, boxW - 4, boxH - 4);
+      doc.setFontSize(7.5);
+      doc.setTextColor(51, 65, 85);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`${evi.tipo || 'Evidencia'}`, xPos + 3, yPos + boxH + 3);
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(evi.descripcion || evi.fecha || '').slice(0, 44), xPos + 3, yPos + boxH + 7.5);
+
+      if (xPos === 14) {
+        xPos = 112;
+      } else {
+        xPos = 14;
+        yPos += boxH + 16;
+      }
+    }
+  }
+
+  const prefijo = esCotizacion ? 'Cotizacion' : 'Nota_Servicio';
+  const nombreLimpio = String(state.clienteDataGlobal.nombre || 'Cliente').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  doc.save(`${prefijo}_${Number(servicio.id)}_${nombreLimpio}.pdf`);
+}
+
+export async function descargarHistorialVehiculoPDF(vehiculo) {
+  if (!state.clienteDataGlobal || !vehiculo) return;
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    mostrarToast('La librería PDF aún está cargando. Intenta de nuevo en unos segundos.', 'warning');
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const servicios = ordenarPorFechaReciente(vehiculo.servicios || []);
+  const nombreTaller = obtenerNombreTaller();
+  const contactoTaller = obtenerContactoTallerLinea();
+
+  doc.setFillColor(255, 69, 0);
+  doc.rect(0, 0, 216, 4, 'F');
+
+  let textoInicioX = 14;
+  if (state.configTallerGlobal.logo_url) {
+    const logoLoaded = await cargarImagenParaPDF(state.configTallerGlobal.logo_url);
+    if (logoLoaded) {
+      const logoH = 13;
+      const logoW = Math.min(30, logoH * (logoLoaded.ratio || 1));
+      doc.addImage(logoLoaded.dataUrl, 'JPEG', 14, 8, logoW, logoH);
+      textoInicioX = 14 + logoW + 4;
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(255, 69, 0);
+  doc.text('HISTORIAL CLINICO DE VEHICULO', textoInicioX, 15);
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.text(
+    `${nombreTaller}${contactoTaller ? '  |  ' + contactoTaller : ''}  |  Generado: ${obtenerFechaLocalISO()}`,
+    textoInicioX,
+    21
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `Vehiculo: ${vehiculo.marca} ${vehiculo.modelo} (${vehiculo.anio})  |  Placas: ${vehiculo.placas}  |  KM Actual: ${(Number(vehiculo.kilometraje) || 0).toLocaleString()} km`,
+    14,
+    31
+  );
+  doc.setFont('helvetica', 'normal');
+  doc.text(`Propietario: ${state.clienteDataGlobal.nombre}  |  Tel: ${state.clienteDataGlobal.telefono}`, 14, 37);
+
+  let totalInvertido = 0;
+  const filas = servicios.map(s => {
+    const total = (Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0);
+    if (s.estado !== 'Cotización') totalInvertido += total;
+    return [
+      s.fecha || '',
+      `#${s.id}`,
+      s.estado || '',
+      s.mecanico_asignado || '-',
+      Number(s.kilometraje_ingreso) > 0 ? `${Number(s.kilometraje_ingreso).toLocaleString()} km` : '-',
+      String(s.diagnostico || '').slice(0, 55),
+      formatearMoneda(total)
+    ];
+  });
+
+  doc.autoTable({
+    startY: 43,
+    head: [['Fecha', 'Folio', 'Estado', 'Mecanico', 'KM', 'Motivo / Diagnostico', 'Total']],
+    body: filas.length > 0 ? filas : [['-', '-', '-', '-', '-', 'Sin servicios registrados', '$0.00']],
+    theme: 'striped',
+    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
+    bodyStyles: { fontSize: 8 },
+    columnStyles: { 6: { halign: 'right' } },
+    margin: { left: 14, right: 14 }
+  });
+
+  const yFin = doc.lastAutoTable.finalY + 8;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(255, 69, 0);
+  doc.text(`Total Invertido (sin cotizaciones): ${formatearMoneda(totalInvertido)} MXN`, 202, yFin, { align: 'right' });
+
+  doc.save(`Historial_${String(vehiculo.placas || 'Auto').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`);
+}
+
+export function imprimirNotaClasica(servicio) {
+  if (!state.clienteDataGlobal) {
+    mostrarToast('No hay información de cliente cargada.', 'warning');
+    return;
+  }
+
+  const vehiculo = (state.clienteDataGlobal.vehiculos || []).find(v => Number(v.id) === Number(servicio.vehiculo_id)) || {};
+  const total = (Number(servicio.costo_piezas) + Number(servicio.costo_mano_obra)).toFixed(2);
+  const atendidoPor = escapeHtml(servicio.editado_por || servicio.creado_por || 'Personal Autorizado');
+  const mecanicoAsignado = escapeHtml(String(servicio.mecanico_asignado || '').trim());
+  const nombreTallerHtml = escapeHtml(obtenerNombreTaller().toUpperCase());
+  const contactoTallerHtml = escapeHtml(obtenerContactoTallerLinea());
+  const logoHtml =
+    state.configTallerGlobal.logo_url && esUrlImagenSegura(state.configTallerGlobal.logo_url)
+      ? `<img src="${escapeHtml(state.configTallerGlobal.logo_url)}" alt="Logo" style="max-height: 68px; max-width: 220px; object-fit: contain; margin-bottom: 8px;"><br>`
+      : '';
+  const listaRefacciones = parseRefacciones(servicio.refacciones);
+  const kmMostrar = Number(servicio.kilometraje_ingreso) || Number(vehiculo.kilometraje) || 0;
+
+  let filasTabla = '';
+  if (listaRefacciones.length > 0) {
+    listaRefacciones.forEach(item => {
+      const qtyTxt = Number(item.cantidad) > 1 ? ` (x${Number(item.cantidad)})` : '';
+      filasTabla += `<tr><td>🔧 Refacción: ${escapeHtml(item.descripcion)}${qtyTxt}</td><td style="text-align: right;">$${Number(item.precio).toFixed(2)}</td></tr>`;
+    });
+  } else if (Number(servicio.costo_piezas) > 0) {
+    filasTabla += `<tr><td>🔧 Refacciones y Consumibles (General)</td><td style="text-align: right;">$${Number(servicio.costo_piezas).toFixed(2)}</td></tr>`;
+  }
+  filasTabla += `<tr><td>🛠️ Mano de Obra Especializada</td><td style="text-align: right;">$${Number(servicio.costo_mano_obra).toFixed(2)}</td></tr>`;
+
+  const bloqueProximoServicio = servicio.proximo_servicio_fecha
+    ? `<div style="background: #fffbeb; border: 1px solid #f59e0b; padding: 10px; border-radius: 6px; margin-top: 15px; font-size: 13px;">
+         <strong>🔔 Recordatorio de Próximo Mantenimiento:</strong> ${escapeHtml(servicio.proximo_servicio_fecha)}
+         ${Number(servicio.proximo_servicio_km) > 0 ? ` | <strong>Kilometraje sugerido:</strong> ${Number(servicio.proximo_servicio_km).toLocaleString()} km` : ''}
+         ${servicio.proximo_motivo ? `<br><strong>Servicio recomendado:</strong> ${escapeHtml(servicio.proximo_motivo)}` : ''}
+       </div>`
+    : '';
+
+  const ventanaImpresion = window.open('', '_blank', 'width=800,height=700');
+  if (!ventanaImpresion) {
+    mostrarToast('El navegador bloqueó la ventana emergente. Usa el botón verde "📄 PDF" para descargar directamente.', 'warning', 5000);
+    return;
+  }
+
+  // Sin script inline para cumplir con CSP estricta
+  const contenidoHTML = `
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <title>Nota_de_Servicio_${Number(servicio.id)}_${escapeHtml(state.clienteDataGlobal.nombre).replace(/\s+/g, '_')}</title>
+      <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 30px; color: #1e293b; line-height: 1.5; }
+        .header { text-align: center; border-bottom: 2px solid #ff4500; padding-bottom: 12px; margin-bottom: 20px; }
+        .header h1 { margin: 0; font-size: 24px; color: #ff4500; text-transform: uppercase; }
+        .header p { margin: 4px 0 0 0; font-size: 13px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+        .folio { font-weight: bold; color: #ff4500; font-size: 14px; margin-top: 6px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+        .box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px; border-radius: 6px; font-size: 13px; }
+        .box-title { font-weight: bold; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin-bottom: 8px; text-transform: uppercase; font-size: 12px; }
+        .box p { margin: 3px 0; }
+        .service-details { background: #fff; border: 1px solid #e2e8f0; padding: 15px; border-radius: 6px; margin-bottom: 20px; font-size: 13px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px; }
+        th, td { border: 1px solid #cbd5e1; padding: 10px; text-align: left; }
+        th { background-color: #f1f5f9; color: #334155; }
+        .total-container { text-align: right; margin-top: 20px; font-size: 15px; }
+        .total-amount { font-size: 22px; color: #ff4500; font-weight: bold; }
+        .footer { margin-top: 40px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 15px; }
+      </style>
+    </head>
+    <body>
+      <div class="header">
+        ${logoHtml}
+        <h1>${logoHtml ? nombreTallerHtml : `⚙️ ${nombreTallerHtml} ⚙️`}</h1>
+        <p>${servicio.estado === 'Cotización' ? 'COTIZACION DE SERVICIO AUTOMOTRIZ' : escapeHtml(obtenerSubtituloTaller())}</p>
+        ${contactoTallerHtml ? `<p style="font-size: 12px; color: #475569; margin-top: 3px;">${contactoTallerHtml}</p>` : ''}
+        <div class="folio">Orden N°: #${Number(servicio.id)} | Fecha: ${escapeHtml(servicio.fecha)}</div>
+      </div>
+      <div class="grid">
+        <div class="box">
+          <div class="box-title">👤 Datos del Cliente</div>
+          <p><strong>Nombre:</strong> ${escapeHtml(state.clienteDataGlobal.nombre)}</p>
+          <p><strong>Teléfono / WhatsApp:</strong> ${escapeHtml(state.clienteDataGlobal.telefono)}</p>
+          <p><strong>Email:</strong> ${escapeHtml(state.clienteDataGlobal.email || 'No registrado')}</p>
+        </div>
+        <div class="box">
+          <div class="box-title">🚗 Datos del Vehículo</div>
+          <p><strong>Vehículo:</strong> ${escapeHtml(vehiculo.marca || '')} ${escapeHtml(vehiculo.modelo || '')} (${vehiculo.anio ? Number(vehiculo.anio) : ''})</p>
+          <p><strong>Placas / Matrícula:</strong> ${escapeHtml(vehiculo.placas || 'N/A')}</p>
+          <p><strong>Kilometraje:</strong> ${kmMostrar > 0 ? kmMostrar.toLocaleString() + ' km' : 'N/A'}</p>
+        </div>
+      </div>
+      <div class="service-details">
+        <div class="box-title">📋 Detalle del Servicio</div>
+        <p><strong>Motivo de Ingreso / Falla Reportada:</strong> ${escapeHtml(servicio.diagnostico)}</p>
+        <p><strong>Comentarios Generales:</strong> ${escapeHtml(servicio.trabajo_realizado || 'Sin observaciones registradas')}</p>
+        <p><strong>Estado Actual:</strong> <strong>${escapeHtml(servicio.estado)}</strong> | <strong>Atendido por:</strong> ${atendidoPor}${mecanicoAsignado ? ` | <strong>Mecánico:</strong> ${mecanicoAsignado}` : ''}</p>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Concepto / Desglose de Refacción y Trabajo</th><th style="text-align: right; width: 140px;">Importe ($)</th></tr>
+        </thead>
+        <tbody>${filasTabla}</tbody>
+      </table>
+      ${bloqueProximoServicio}
+      <div class="total-container">
+        <p>Total Importe: <span class="total-amount">$${total} MXN</span></p>
+      </div>
+      <div class="footer">
+        <p>Gracias por su confianza. ${escapeHtml(obtenerNombreTaller())}${contactoTallerHtml ? ` — ${contactoTallerHtml}` : ` — ${DOMINIO_TALLER}`}</p>
+      </div>
+    </body>
+    </html>
+  `;
+  ventanaImpresion.document.write(contenidoHTML);
+  ventanaImpresion.document.close();
+  ventanaImpresion.focus();
+  setTimeout(() => {
+    try {
+      ventanaImpresion.print();
+    } catch (e) {}
+  }, 300);
+}
+
+export async function descargarReporteFinancieroPDF() {
+  if (!state.reporteActualGlobal) {
+    mostrarToast('Primero genera un reporte.', 'warning');
+    return;
+  }
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    mostrarToast('La librería PDF aún está cargando. Intenta nuevamente.', 'warning');
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const r = state.reporteActualGlobal.resumen;
+  const f = state.reporteActualGlobal.filtros || {};
+  const nombreTaller = obtenerNombreTaller().toUpperCase();
+  const contactoTaller = obtenerContactoTallerLinea();
+  const mecLabel =
+    f.mecanico === '__SIN_ASIGNAR__'
+      ? 'Sin asignar'
+      : f.mecanico && f.mecanico !== 'todos'
+        ? f.mecanico
+        : 'Todos';
+
+  doc.setFillColor(255, 69, 0);
+  doc.rect(0, 0, 280, 4, 'F');
+
+  let textoInicioX = 14;
+  if (state.configTallerGlobal.logo_url) {
+    const logoLoaded = await cargarImagenParaPDF(state.configTallerGlobal.logo_url);
+    if (logoLoaded) {
+      const logoH = 12;
+      const logoW = Math.min(28, logoH * (logoLoaded.ratio || 1));
+      doc.addImage(logoLoaded.dataUrl, 'JPEG', 14, 7.5, logoW, logoH);
+      textoInicioX = 14 + logoW + 4;
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(255, 69, 0);
+  doc.text(`REPORTE FINANCIERO Y OPERATIVO — ${nombreTaller}`, textoInicioX, 14.5);
+
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Periodo: ${f.desde || 'Inicio'} a ${f.hasta || 'Hoy'}  |  Estado: ${f.estado || 'Todos'}  |  Mecanico: ${mecLabel}${contactoTaller ? '  |  ' + contactoTaller : ''}`,
+    textoInicioX,
+    20.5
+  );
+
+  doc.autoTable({
+    startY: 26,
+    head: [['Ingresos Totales', 'Mano de Obra', 'Refacciones', 'Ordenes', 'Ticket Promedio', 'Cotizaciones Abiertas']],
+    body: [
+      [
+        formatearMoneda(r.total_ingresos),
+        formatearMoneda(r.total_mano_obra),
+        formatearMoneda(r.total_piezas),
+        String(r.total_ordenes || 0),
+        formatearMoneda(r.ticket_promedio),
+        `${r.cotizaciones_cantidad || 0} (${formatearMoneda(r.cotizaciones_monto)})`
+      ]
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], fontSize: 9 },
+    bodyStyles: { fontSize: 9.5, fontStyle: 'bold' },
+    margin: { left: 14, right: 14 }
+  });
+
+  const filas = (state.reporteActualGlobal.ordenes || []).map(o => [
+    o.fecha,
+    `#${o.servicio_id}`,
+    o.estado,
+    o.cliente_nombre,
+    `${o.vehiculo} (${o.placas})`,
+    o.mecanico_asignado || 'Sin asignar',
+    String(o.diagnostico || '').slice(0, 38),
+    formatearMoneda(o.costo_piezas),
+    formatearMoneda(o.costo_mano_obra),
+    formatearMoneda(o.total)
+  ]);
+
+  doc.autoTable({
+    startY: doc.lastAutoTable.finalY + 8,
+    head: [['Fecha', 'Folio', 'Estado', 'Cliente', 'Vehiculo', 'Mecanico', 'Motivo', 'Piezas', 'M. Obra', 'Total']],
+    body: filas.length > 0 ? filas : [['-', '-', '-', '-', '-', '-', 'Sin datos', '$0.00', '$0.00', '$0.00']],
+    theme: 'striped',
+    headStyles: { fillColor: [30, 41, 59], fontSize: 8 },
+    bodyStyles: { fontSize: 7.5 },
+    columnStyles: { 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right', fontStyle: 'bold' } },
+    margin: { left: 14, right: 14 }
+  });
+
+  doc.save(`Reporte_Taller_${f.desde || 'todo'}_a_${f.hasta || 'hoy'}.pdf`);
+}

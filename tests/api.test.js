@@ -1,0 +1,326 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+// Entorno aislado con SQLite temporal (jamás toca taller.db ni DATABASE_URL)
+const tmpDbPath = path.join(os.tmpdir(), `taller_test_${Date.now()}_${Math.random().toString(36).slice(2)}.db`);
+delete process.env.DATABASE_URL;
+process.env.NODE_ENV = 'test';
+process.env.SQLITE_DB_PATH = tmpDbPath;
+process.env.SECRET_KEY = 'test_secret_key_segura_de_mas_de_24_caracteres_2026';
+process.env.ADMIN_INITIAL_PASSWORD = 'AdminPasswordSegura2026!';
+
+const { inicializarBaseDatos, closeDB } = require('../src/db');
+const { crearApp } = require('../src/app');
+
+let server;
+let baseUrl;
+let adminToken;
+
+async function reqJson(ruta, { method = 'GET', token = null, body = undefined } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${baseUrl}${ruta}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : {};
+  return { status: res.status, headers: res.headers, data };
+}
+
+test.before(async () => {
+  await inicializarBaseDatos();
+  const app = crearApp();
+  await new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+
+  const login = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'admin', password: process.env.ADMIN_INITIAL_PASSWORD }
+  });
+  assert.equal(login.status, 200);
+  adminToken = login.data.token;
+});
+
+test.after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  await closeDB();
+  try {
+    if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+  } catch (e) {}
+});
+
+test('Healthcheck responde 200 y aplica encabezados CSP estrictos', async () => {
+  const res = await reqJson('/api/health');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.status, 'ok');
+  const csp = res.headers.get('content-security-policy') || '';
+  assert.ok(csp.includes("script-src-attr 'none'"));
+});
+
+test('Roles de empleado, protección de inventario y revocación inmediata de JWT', async () => {
+  const crear = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: adminToken,
+    body: { username: 'mecanico_test', password: 'Password123', rol: 'empleado' }
+  });
+  assert.equal(crear.status, 200);
+
+  const loginEmp = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'mecanico_test', password: 'Password123' }
+  });
+  assert.equal(loginEmp.status, 200);
+  let empToken = loginEmp.data.token;
+
+  // Empleado puede consultar inventario, pero recibe 403 al intentar crear/modificar
+  const invRead = await reqJson('/api/inventario', { token: empToken });
+  assert.equal(invRead.status, 200);
+
+  const invWrite = await reqJson('/api/inventario', {
+    method: 'POST',
+    token: empToken,
+    body: { nombre: 'No autorizado', precio: 10, cantidad: 1 }
+  });
+  assert.equal(invWrite.status, 403);
+
+  const usuarios = await reqJson('/api/usuarios', { token: adminToken });
+  const emp = usuarios.data.find((u) => u.username === 'mecanico_test');
+  assert.ok(emp);
+
+  // Admin restablece contraseña del empleado -> su JWT previo queda revocado de inmediato
+  const reset = await reqJson(`/api/usuarios/${emp.id}/password`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { password_nueva: 'PasswordNueva123' }
+  });
+  assert.equal(reset.status, 200);
+
+  const empRevocado = await reqJson('/api/auth/me', { token: empToken });
+  assert.equal(empRevocado.status, 401);
+
+  // Empleado inicia sesión con nueva clave y luego admin lo elimina -> JWT revocado al instante
+  const loginEmp2 = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'mecanico_test', password: 'PasswordNueva123' }
+  });
+  assert.equal(loginEmp2.status, 200);
+  empToken = loginEmp2.data.token;
+
+  const del = await reqJson(`/api/usuarios/${emp.id}`, {
+    method: 'DELETE',
+    token: adminToken
+  });
+  assert.equal(del.status, 200);
+
+  const empEliminado = await reqJson('/api/auth/me', { token: empToken });
+  assert.equal(empEliminado.status, 401);
+
+  // Cambio de contraseña propia del admin devuelve token fresco y revoca el anterior
+  const cambio = await reqJson('/api/usuarios/cambiar-password', {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      password_actual: process.env.ADMIN_INITIAL_PASSWORD,
+      password_nueva: 'AdminPasswordNueva2026!'
+    }
+  });
+  assert.equal(cambio.status, 200);
+  assert.ok(cambio.data.token);
+
+  const viejo = await reqJson('/api/auth/me', { token: adminToken });
+  assert.equal(viejo.status, 401);
+
+  adminToken = cambio.data.token;
+  const nuevo = await reqJson('/api/auth/me', { token: adminToken });
+  assert.equal(nuevo.status, 200);
+  assert.equal(nuevo.data.rol, 'admin');
+});
+
+test('Inventario: stock_minimo = 0 se respeta y ajuste atómico PATCH funciona', async () => {
+  const alta = await reqJson('/api/inventario', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      codigo: 'ACE-001',
+      nombre: 'Aceite Sintético 5W-30',
+      categoria: 'Aceites y Lubricantes',
+      precio: 220,
+      cantidad: 5,
+      stock_minimo: 0
+    }
+  });
+  assert.equal(alta.status, 200);
+  const prodId = alta.data.id;
+
+  const lista = await reqJson('/api/inventario', { token: adminToken });
+  const prod = lista.data.find((p) => Number(p.id) === Number(prodId));
+  assert.equal(prod.stock_minimo, 0);
+  assert.equal(prod.cantidad, 5);
+
+  const patch1 = await reqJson(`/api/inventario/${prodId}/stock`, {
+    method: 'PATCH',
+    token: adminToken,
+    body: { delta: -2 }
+  });
+  assert.equal(patch1.status, 200);
+  assert.equal(patch1.data.cantidad, 3);
+
+  const patchClamp = await reqJson(`/api/inventario/${prodId}/stock`, {
+    method: 'PATCH',
+    token: adminToken,
+    body: { delta: -99 }
+  });
+  assert.equal(patchClamp.status, 200);
+  assert.equal(patchClamp.data.cantidad, 0);
+
+  // Dejar 4 unidades para prueba de órdenes
+  await reqJson(`/api/inventario/${prodId}/stock`, {
+    method: 'PATCH',
+    token: adminToken,
+    body: { delta: 4 }
+  });
+});
+
+test('Flujo transaccional de órdenes, recálculo de costo_piezas, rollback de stock y radar sin cotizaciones', async () => {
+  const inv = await reqJson('/api/inventario', { token: adminToken });
+  const prod = inv.data.find((p) => p.codigo === 'ACE-001');
+  assert.equal(prod.cantidad, 4);
+
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Carlos Prueba', telefono: '9841112233', email: 'carlos@test.com' }
+  });
+  assert.equal(cli.status, 200);
+
+  const veh = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      cliente_id: cli.data.id,
+      marca: 'Nissan',
+      modelo: 'Versa',
+      anio: 2022,
+      placas: 'TST-123',
+      kilometraje: 45000
+    }
+  });
+  assert.equal(veh.status, 200);
+
+  // 1. Crear Cotización con costo_piezas manipulado (0) -> servidor debe recalcular 3 * 220 = 660 y NO descontar stock
+  const cot = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      fecha: '2026-01-10',
+      diagnostico: 'Afinación mayor',
+      estado: 'Cotización',
+      costo_piezas: 0,
+      costo_mano_obra: 500,
+      mecanico_asignado: 'Pedro',
+      proximo_servicio_fecha: '2026-01-15',
+      refacciones: JSON.stringify([
+        { producto_id: prod.id, descripcion: prod.nombre, cantidad: 3, precio_unitario: 220, precio: 660 }
+      ])
+    }
+  });
+  assert.equal(cot.status, 200);
+
+  // Verificar que Cotización NO aparece en radar de mantenimiento
+  const alertasCot = await reqJson('/api/alertas/mantenimiento', { token: adminToken });
+  assert.equal(alertasCot.data.length, 0);
+
+  // Verificar stock sigue en 4 y costo_piezas fue recalculado a 660
+  const exp1 = await reqJson(`/api/clientes/${cli.data.id}/completo`, { token: adminToken });
+  const srvCot = exp1.data.vehiculos[0].servicios[0];
+  assert.equal(Number(srvCot.costo_piezas), 660);
+
+  const invAfterCot = await reqJson('/api/inventario', { token: adminToken });
+  assert.equal(invAfterCot.data.find((p) => p.id === prod.id).cantidad, 4);
+
+  // 2. Aprobar Cotización -> En Proceso: descuenta 3 -> quedan 1
+  const aprobar = await reqJson(`/api/servicios/${cot.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'En Proceso' }
+  });
+  assert.equal(aprobar.status, 200);
+
+  const invAfterAprobar = await reqJson('/api/inventario', { token: adminToken });
+  assert.equal(invAfterAprobar.data.find((p) => p.id === prod.id).cantidad, 1);
+
+  // 3. Intentar crear otra orden pidiendo 2 unidades cuando solo queda 1 -> debe fallar 400 sin tocar stock
+  const sinStock = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      fecha: '2026-01-12',
+      diagnostico: 'Cambio extra',
+      estado: 'En Proceso',
+      refacciones: JSON.stringify([
+        { producto_id: prod.id, descripcion: prod.nombre, cantidad: 2, precio_unitario: 220, precio: 440 }
+      ])
+    }
+  });
+  assert.equal(sinStock.status, 400);
+  const invAfterFail = await reqJson('/api/inventario', { token: adminToken });
+  assert.equal(invAfterFail.data.find((p) => p.id === prod.id).cantidad, 1);
+
+  // 4. Filtro servidor en Vista Lista por estado + búsqueda q + mecánico
+  const listaEstado = await reqJson(
+    '/api/servicios/estado/En%20Proceso?page=1&limit=10&q=TST-123&mecanico=Pedro&orden=monto',
+    { token: adminToken }
+  );
+  assert.equal(listaEstado.status, 200);
+  assert.equal(listaEstado.data.items.length, 1);
+  assert.equal(listaEstado.data.paginacion.total, 1);
+
+  // 5. Eliminar orden como admin devuelve automáticamente las 3 unidades -> stock vuelve a 4
+  const delOrden = await reqJson(`/api/servicios/${cot.data.id}`, {
+    method: 'DELETE',
+    token: adminToken
+  });
+  assert.equal(delOrden.status, 200);
+
+  const invRestored = await reqJson('/api/inventario', { token: adminToken });
+  assert.equal(invRestored.data.find((p) => p.id === prod.id).cantidad, 4);
+});
+
+test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {
+  for (let i = 0; i < 6; i++) {
+    const ok = await reqJson('/api/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'AdminPasswordNueva2026!' }
+    });
+    assert.equal(ok.status, 200);
+  }
+
+  for (let i = 0; i < 5; i++) {
+    const fail = await reqJson('/api/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'incorrecta' }
+    });
+    assert.equal(fail.status, 401);
+  }
+
+  const blocked = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'admin', password: 'incorrecta' }
+  });
+  assert.equal(blocked.status, 429);
+});

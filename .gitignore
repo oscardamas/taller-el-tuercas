@@ -1,8 +1,11 @@
 # Dependencias pesadas
 node_modules/
 
-# Archivos de base de datos local
+# Archivos de base de datos local y temporales
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
 taller.db
 
 # Archivos del sistema operativo y variables de entorno

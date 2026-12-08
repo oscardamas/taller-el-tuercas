@@ -1,0 +1,110 @@
+const express = require('express');
+const path = require('path');
+const { ES_PRODUCCION } = require('./config/env');
+const { verificarConexionDB, usePostgres } = require('./db');
+
+const configRoutes = require('./routes/config.routes');
+const authRoutes = require('./routes/auth.routes');
+const clientesRoutes = require('./routes/clientes.routes');
+const vehiculosRoutes = require('./routes/vehiculos.routes');
+const inventarioRoutes = require('./routes/inventario.routes');
+const serviciosRoutes = require('./routes/servicios.routes');
+const reportesRoutes = require('./routes/reportes.routes');
+
+let helmet = null;
+try {
+  helmet = require('helmet');
+} catch (e) {
+  console.warn('Aviso: helmet no instalado, continuando sin él.');
+}
+
+function crearApp() {
+  const app = express();
+
+  // Confiar en el proxy inverso de Render para identificar correctamente las IPs
+  app.set('trust proxy', 1);
+
+  if (helmet) {
+    const cspDirectives = {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", 'https://cdn.jsdelivr.net'],
+      scriptSrcAttr: ["'none'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+      connectSrc: ["'self'", 'https:'],
+      fontSrc: ["'self'", 'data:'],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"]
+    };
+
+    if (!ES_PRODUCCION) {
+      cspDirectives.upgradeInsecureRequests = null;
+    }
+
+    app.use(
+      helmet({
+        contentSecurityPolicy: {
+          directives: cspDirectives
+        }
+      })
+    );
+  }
+
+  // Límite ampliado para soportar órdenes detalladas, logos y respaldo temporal Base64
+  app.use(express.json({ limit: '5mb' }));
+
+  // Healthcheck público para Render / monitoreo (verifica conectividad real de BD)
+  const handleHealth = async (req, res) => {
+    try {
+      await verificarConexionDB();
+      res.status(200).json({
+        status: 'ok',
+        db: usePostgres ? 'postgresql' : 'sqlite',
+        uptime: Math.round(process.uptime())
+      });
+    } catch (err) {
+      console.error('Error en healthcheck:', err.message);
+      res.status(503).json({
+        status: 'error',
+        error: 'Base de datos no disponible'
+      });
+    }
+  };
+  app.get('/health', handleHealth);
+  app.get('/api/health', handleHealth);
+
+  // Archivos estáticos del frontend
+  app.use(express.static(path.join(__dirname, '..', 'public')));
+
+  // Rutas de API modulares
+  app.use(configRoutes);
+  app.use(authRoutes);
+  app.use(clientesRoutes);
+  app.use(vehiculosRoutes);
+  app.use(inventarioRoutes);
+  app.use(serviciosRoutes);
+  app.use(reportesRoutes);
+
+  // 404 explícito para rutas /api/* no encontradas
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'Ruta de API no encontrada.' });
+  });
+
+  // Manejador global de errores (incluye JSON malformado o payload excedido)
+  app.use((err, req, res, next) => {
+    if (err && err.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'El contenido enviado supera el límite máximo permitido (5 MB).' });
+    }
+    if (err && err.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: 'El cuerpo JSON de la solicitud no es válido.' });
+    }
+    console.error('Error no controlado en servidor:', err);
+    res.status(500).json({ error: 'Error interno del servidor.' });
+  });
+
+  return app;
+}
+
+module.exports = { crearApp };

@@ -1,0 +1,113 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+// Carga automática de .env en desarrollo local (sin sobreescribir variables ya definidas en el entorno/Render)
+function cargarArchivoEnv(rutaEnv = path.resolve(process.cwd(), '.env')) {
+  try {
+    if (!fs.existsSync(rutaEnv)) return;
+    const contenido = fs.readFileSync(rutaEnv, 'utf8');
+    const lineas = contenido.split(/\r?\n/);
+    for (const lineaCruda of lineas) {
+      const linea = lineaCruda.trim();
+      if (!linea || linea.startsWith('#')) continue;
+
+      const sinExport = linea.startsWith('export ') ? linea.slice(7).trim() : linea;
+      const idxIgual = sinExport.indexOf('=');
+      if (idxIgual <= 0) continue;
+
+      const clave = sinExport.slice(0, idxIgual).trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(clave)) continue;
+      if (process.env[clave] !== undefined && process.env[clave] !== '') continue;
+
+      let valor = sinExport.slice(idxIgual + 1).trim();
+      if (
+        (valor.startsWith('"') && valor.endsWith('"') && valor.length >= 2) ||
+        (valor.startsWith("'") && valor.endsWith("'") && valor.length >= 2)
+      ) {
+        const comilla = valor[0];
+        valor = valor.slice(1, -1);
+        if (comilla === '"') {
+          valor = valor
+            .replace(/\\n/g, '\n')
+            .replace(/\\r/g, '\r')
+            .replace(/\\t/g, '\t')
+            .replace(/\\"/g, '"')
+            .replace(/\\\\/g, '\\');
+        }
+      } else {
+        const idxComentario = valor.indexOf(' #');
+        if (idxComentario !== -1) {
+          valor = valor.slice(0, idxComentario).trim();
+        }
+      }
+
+      process.env[clave] = valor;
+    }
+  } catch (err) {
+    console.warn('Aviso cargando .env:', err.message);
+  }
+}
+
+cargarArchivoEnv();
+
+const PORT = Number(process.env.PORT) || 3000;
+const ES_PRODUCCION = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+const ZONA_HORARIA_TALLER = process.env.TZ_TALLER || 'America/Mexico_City';
+const CODIGO_PAIS_WHATSAPP = String(process.env.WHATSAPP_COUNTRY_CODE || '52').replace(/\D/g, '') || '52';
+const PREFIJO_EVIDENCIAS_CLOUDINARY = 'tutallermecanicomx/evidencias/';
+const PREFIJO_LOGOS_CLOUDINARY = 'tutallermecanicomx/logos/';
+
+const SECRET_KEY_ENV = String(process.env.SECRET_KEY || '').trim();
+const SECRET_KEYS_PROHIBIDOS = new Set([
+  'tuercas_secreto_super_seguro_2026',
+  'cambia_esta_clave_por_una_cadena_aleatoria_segura_de_32_caracteres',
+  'secret',
+  'changeme',
+  '123456'
+]);
+
+let SECRET_KEY;
+if (SECRET_KEY_ENV) {
+  if (ES_PRODUCCION && (SECRET_KEY_ENV.length < 24 || SECRET_KEYS_PROHIBIDOS.has(SECRET_KEY_ENV))) {
+    console.error('ERROR CRÍTICO DE SEGURIDAD: SECRET_KEY en producción es demasiado débil o usa un valor por defecto. Define una clave aleatoria de al menos 24 caracteres.');
+    process.exit(1);
+  }
+  SECRET_KEY = SECRET_KEY_ENV;
+} else if (ES_PRODUCCION) {
+  console.error('ERROR CRÍTICO DE SEGURIDAD: Falta la variable de entorno SECRET_KEY en producción. Configúrala en Render antes de iniciar el servidor.');
+  process.exit(1);
+} else {
+  SECRET_KEY = crypto.randomBytes(32).toString('hex');
+  console.warn('AVISO DE SEGURIDAD: SECRET_KEY no configurada. Se generó una clave efímera para desarrollo local (define SECRET_KEY en tu archivo .env).');
+}
+
+const ESTADOS_VALIDOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
+const ESTADOS_DESCUENTAN_STOCK = new Set(['En Proceso', 'Completado', 'Entregado']);
+const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic', 'classic'];
+
+const CONFIG_DEFAULT = {
+  id: 1,
+  nombre_taller: 'Tu Taller Mecánico',
+  subtitulo: 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM',
+  telefono: '',
+  direccion: '',
+  logo_url: '',
+  logo_public_id: '',
+  tema_default: 'default'
+};
+
+module.exports = {
+  cargarArchivoEnv,
+  PORT,
+  ES_PRODUCCION,
+  ZONA_HORARIA_TALLER,
+  CODIGO_PAIS_WHATSAPP,
+  PREFIJO_EVIDENCIAS_CLOUDINARY,
+  PREFIJO_LOGOS_CLOUDINARY,
+  SECRET_KEY,
+  ESTADOS_VALIDOS,
+  ESTADOS_DESCUENTAN_STOCK,
+  TEMAS_VALIDOS,
+  CONFIG_DEFAULT
+};

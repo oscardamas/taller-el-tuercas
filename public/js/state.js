@@ -1,0 +1,92 @@
+// Estado centralizado de la aplicación frontend
+
+export const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic', 'classic'];
+export const ESTADOS_PATIO_KANBAN = ['Cotización', 'En Proceso', 'Completado'];
+export const ESTADOS_PATIO_TODOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
+export const ESTADO_FILTRO_LIMIT = 20;
+export const DOMINIO_TALLER = 'www.tutallermecanicomx.com';
+
+export const state = {
+  token: localStorage.getItem('taller_token'),
+  rolUsuario: localStorage.getItem('taller_rol'),
+  usuarioActual: '',
+
+  clienteActualId: null,
+  clienteDataGlobal: null,
+  vehiculoSeleccionadoId: null,
+
+  refaccionesTemporales: [],
+  evidenciasTemporales: [],
+  evidenciasSubidasEnSesion: [],
+  evidenciasEliminadasPendientes: [],
+  logoSubidoEnSesionPublicId: '',
+
+  alertasMantenimientoGlobal: [],
+  reporteActualGlobal: null,
+  listaMecanicosGlobal: [],
+
+  estadoFiltroPagina: 1,
+  reporteOrdenesPagina: 1,
+  reporteOrdenesLimite: 25,
+  reporteRangoActivo: null,
+  reporteTabActiva: 'resumen',
+  reporteBusquedaTexto: '',
+
+  patioModoActual: 'kanban',
+  patioActivosGlobal: [],
+  patioConteosGlobal: {},
+  patioMontosGlobal: {},
+  patioDragServicioId: null,
+  patioDragEstadoOrigen: null,
+
+  inventarioGlobal: [],
+  servicioEditandoStockOriginal: new Map(),
+
+  infraConfigGlobal: {
+    baseDatos: 'Verificando...',
+    cloudinaryActivo: false
+  },
+
+  configTallerGlobal: {
+    nombre_taller: 'Tu Taller Mecánico',
+    subtitulo: 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM',
+    telefono: '',
+    direccion: '',
+    logo_url: '',
+    logo_public_id: '',
+    tema_default: 'default',
+    codigo_pais_whatsapp: '52'
+  },
+
+  vistaActual: 'vista-menu',
+  vistaAnterior: 'vista-menu'
+};
+
+export function resetearEstadoSesion() {
+  state.token = null;
+  state.rolUsuario = null;
+  state.usuarioActual = '';
+  state.clienteActualId = null;
+  state.clienteDataGlobal = null;
+  state.vehiculoSeleccionadoId = null;
+  state.refaccionesTemporales = [];
+  state.evidenciasTemporales = [];
+  state.evidenciasSubidasEnSesion = [];
+  state.evidenciasEliminadasPendientes = [];
+  state.logoSubidoEnSesionPublicId = '';
+  state.alertasMantenimientoGlobal = [];
+  state.reporteActualGlobal = null;
+  state.reporteRangoActivo = null;
+  state.reporteTabActiva = 'resumen';
+  state.reporteBusquedaTexto = '';
+  state.patioModoActual = 'kanban';
+  state.patioActivosGlobal = [];
+  state.patioConteosGlobal = {};
+  state.patioMontosGlobal = {};
+  state.inventarioGlobal = [];
+  state.servicioEditandoStockOriginal = new Map();
+  state.vistaActual = 'vista-menu';
+  state.vistaAnterior = 'vista-menu';
+  localStorage.removeItem('taller_token');
+  localStorage.removeItem('taller_rol');
+}

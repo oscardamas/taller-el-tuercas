@@ -1,0 +1,161 @@
+const express = require('express');
+const { queryDB, execDB } = require('../db');
+const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { parseEnteroNoNegativo } = require('../utils/validators');
+
+const router = express.Router();
+
+// Lectura abierta a cualquier sesión activa (necesaria para consultar existencias y armar órdenes)
+router.get('/api/inventario', verificarToken, async (req, res) => {
+  try {
+    const rows = await queryDB(
+      'SELECT id, codigo, nombre, categoria, precio, cantidad, stock_minimo, fecha_actualizacion FROM inventario ORDER BY nombre ASC, id DESC'
+    );
+    res.json(
+      rows.map(r => ({
+        ...r,
+        precio: Number(r.precio) || 0,
+        cantidad: Number(r.cantidad) || 0,
+        stock_minimo: Number(r.stock_minimo) || 0
+      }))
+    );
+  } catch (err) {
+    console.error('Error en GET /api/inventario:', err.message);
+    res.status(500).json({ error: 'Error al consultar el inventario.' });
+  }
+});
+
+// Alta de producto (solo admin; soporta stock_minimo = 0 correctamente)
+router.post('/api/inventario', verificarToken, verificarAdmin, async (req, res) => {
+  const codigo = String(req.body.codigo || '').trim().toUpperCase().slice(0, 60);
+  const nombre = String(req.body.nombre || '').trim().slice(0, 180);
+  const categoria = String(req.body.categoria || 'General').trim().slice(0, 80) || 'General';
+  const precio = Math.max(0, Number((parseFloat(req.body.precio) || 0).toFixed(2)));
+  const cantidad = parseEnteroNoNegativo(req.body.cantidad, 0);
+  const stock_minimo = parseEnteroNoNegativo(req.body.stock_minimo, 3);
+
+  if (!nombre) {
+    return res.status(400).json({ error: 'El nombre del producto es obligatorio.' });
+  }
+
+  try {
+    if (codigo) {
+      const dup = await queryDB('SELECT id FROM inventario WHERE LOWER(codigo) = LOWER($1) LIMIT 1', [codigo]);
+      if (dup.length > 0) {
+        return res.status(400).json({ error: `Ya existe un producto con el código "${codigo}".` });
+      }
+    }
+
+    const rows = await queryDB(
+      `INSERT INTO inventario (codigo, nombre, categoria, precio, cantidad, stock_minimo)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [codigo, nombre, categoria, precio, cantidad, stock_minimo]
+    );
+    console.log(`[AUDIT] Inventario alta "${nombre}" (cant: ${cantidad}, precio: ${precio}) por ${req.usuario.username}.`);
+    res.json({ id: rows[0]?.id, message: 'Producto agregado al inventario.' });
+  } catch (err) {
+    console.error('Error en POST /api/inventario:', err.message);
+    res.status(500).json({ error: 'Error al guardar el producto en inventario.' });
+  }
+});
+
+// Edición de producto (solo admin; soporta stock_minimo = 0 correctamente)
+router.put('/api/inventario/:id', verificarToken, verificarAdmin, async (req, res) => {
+  const prodId = parseInt(req.params.id, 10);
+  const codigo = String(req.body.codigo || '').trim().toUpperCase().slice(0, 60);
+  const nombre = String(req.body.nombre || '').trim().slice(0, 180);
+  const categoria = String(req.body.categoria || 'General').trim().slice(0, 80) || 'General';
+  const precio = Math.max(0, Number((parseFloat(req.body.precio) || 0).toFixed(2)));
+  const cantidad = parseEnteroNoNegativo(req.body.cantidad, 0);
+  const stock_minimo = parseEnteroNoNegativo(req.body.stock_minimo, 3);
+
+  if (Number.isNaN(prodId) || !nombre) {
+    return res.status(400).json({ error: 'Datos del producto inválidos.' });
+  }
+
+  try {
+    const existe = await queryDB('SELECT id FROM inventario WHERE id = $1', [prodId]);
+    if (existe.length === 0) {
+      return res.status(404).json({ error: 'Producto no encontrado.' });
+    }
+    if (codigo) {
+      const dup = await queryDB(
+        'SELECT id FROM inventario WHERE LOWER(codigo) = LOWER($1) AND id != $2 LIMIT 1',
+        [codigo, prodId]
+      );
+      if (dup.length > 0) {
+        return res.status(400).json({ error: `El código "${codigo}" ya pertenece a otro producto.` });
+      }
+    }
+
+    await queryDB(
+      `UPDATE inventario
+       SET codigo = $1, nombre = $2, categoria = $3, precio = $4, cantidad = $5,
+           stock_minimo = $6, fecha_actualizacion = CURRENT_TIMESTAMP
+       WHERE id = $7`,
+      [codigo, nombre, categoria, precio, cantidad, stock_minimo, prodId]
+    );
+    console.log(`[AUDIT] Inventario editado #${prodId} ("${nombre}", cant: ${cantidad}, precio: ${precio}) por ${req.usuario.username}.`);
+    res.json({ message: 'Producto actualizado correctamente.' });
+  } catch (err) {
+    console.error('Error en PUT /api/inventario/:id:', err.message);
+    res.status(500).json({ error: 'Error al actualizar el producto.' });
+  }
+});
+
+// Ajuste atómico de stock relativo (+/- delta, solo admin) — evita sobreescrituras por clics concurrentes
+router.patch('/api/inventario/:id/stock', verificarToken, verificarAdmin, async (req, res) => {
+  const prodId = parseInt(req.params.id, 10);
+  const delta = parseInt(req.body.delta, 10);
+
+  if (Number.isNaN(prodId) || Number.isNaN(delta) || delta === 0 || Math.abs(delta) > 10000) {
+    return res.status(400).json({ error: 'Parámetros de ajuste de stock inválidos.' });
+  }
+
+  try {
+    const upd = await execDB(
+      `UPDATE inventario
+       SET cantidad = CASE WHEN cantidad + $1 < 0 THEN 0 ELSE cantidad + $1 END,
+           fecha_actualizacion = CURRENT_TIMESTAMP
+       WHERE id = $2`,
+      [delta, prodId]
+    );
+    if (upd.rowCount === 0) {
+      return res.status(404).json({ error: 'Producto no encontrado.' });
+    }
+    const rows = await queryDB('SELECT id, nombre, cantidad FROM inventario WHERE id = $1', [prodId]);
+    const prod = rows[0];
+    console.log(`[AUDIT] Stock producto #${prodId} ("${prod?.nombre}") ajustado delta ${delta} -> ${prod?.cantidad} por ${req.usuario.username}.`);
+    res.json({
+      id: prodId,
+      cantidad: Number(prod?.cantidad) || 0,
+      message: 'Existencia actualizada.'
+    });
+  } catch (err) {
+    console.error('Error en PATCH /api/inventario/:id/stock:', err.message);
+    res.status(500).json({ error: 'Error al ajustar el stock del producto.' });
+  }
+});
+
+// Eliminación de producto (solo admin)
+router.delete('/api/inventario/:id', verificarToken, verificarAdmin, async (req, res) => {
+  const prodId = parseInt(req.params.id, 10);
+  if (Number.isNaN(prodId)) {
+    return res.status(400).json({ error: 'ID de producto inválido.' });
+  }
+
+  try {
+    const existe = await queryDB('SELECT id, nombre FROM inventario WHERE id = $1', [prodId]);
+    if (existe.length === 0) {
+      return res.status(404).json({ error: 'Producto no encontrado.' });
+    }
+    await execDB('DELETE FROM inventario WHERE id = $1', [prodId]);
+    console.log(`[AUDIT] Producto inventario #${prodId} ("${existe[0].nombre}") eliminado por ${req.usuario.username}.`);
+    res.json({ message: 'Producto eliminado del inventario.' });
+  } catch (err) {
+    console.error('Error en DELETE /api/inventario/:id:', err.message);
+    res.status(500).json({ error: 'Error al eliminar el producto.' });
+  }
+});
+
+module.exports = router;

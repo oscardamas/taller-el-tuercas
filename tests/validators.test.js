@@ -1,0 +1,74 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// Garantiza entorno de prueba aislado sin depender de .env ni DATABASE_URL
+delete process.env.DATABASE_URL;
+process.env.NODE_ENV = 'test';
+
+const {
+  parseEnteroNoNegativo,
+  detectarTipoImagenPorBytes,
+  sanitizarRefaccionesLista,
+  calcularCostoPiezasDesdeRefacciones,
+  esPublicIdEvidenciaValido,
+  esPublicIdLogoValido,
+  esUrlImagenSegura
+} = require('../src/utils/validators');
+const { convertirSqlASqlite } = require('../src/db');
+
+test('parseEnteroNoNegativo preserva 0 y usa default solo en vacíos/NaN', () => {
+  assert.equal(parseEnteroNoNegativo(0, 3), 0);
+  assert.equal(parseEnteroNoNegativo('0', 3), 0);
+  assert.equal(parseEnteroNoNegativo(-5, 3), 0);
+  assert.equal(parseEnteroNoNegativo('', 3), 3);
+  assert.equal(parseEnteroNoNegativo(undefined, 3), 3);
+  assert.equal(parseEnteroNoNegativo('abc', 3), 3);
+  assert.equal(parseEnteroNoNegativo('12', 3), 12);
+});
+
+test('detectarTipoImagenPorBytes valida encabezados reales JPEG, PNG y WEBP', () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0, 0, 0, 0]), Buffer.from('WEBP')]);
+  const htmlFalso = Buffer.from('<html><script>alert(1)</script></html>');
+
+  assert.equal(detectarTipoImagenPorBytes(jpeg), 'image/jpeg');
+  assert.equal(detectarTipoImagenPorBytes(png), 'image/png');
+  assert.equal(detectarTipoImagenPorBytes(webp), 'image/webp');
+  assert.equal(detectarTipoImagenPorBytes(htmlFalso), null);
+});
+
+test('calcularCostoPiezasDesdeRefacciones recalcula suma exacta e ignora manipulación', () => {
+  const lista = sanitizarRefaccionesLista([
+    { producto_id: 1, descripcion: 'Aceite 5W-30', cantidad: 4, precio_unitario: 250, precio: 1 },
+    { descripcion: 'Filtro de aire', precio: 185.5 }
+  ]);
+  assert.equal(lista.length, 2);
+  assert.equal(lista[0].precio, 1000);
+  assert.equal(calcularCostoPiezasDesdeRefacciones(lista, 0), 1185.5);
+  assert.equal(calcularCostoPiezasDesdeRefacciones([], 320.45), 320.45);
+});
+
+test('convertirSqlASqlite expande parámetros reutilizados ($1 varias veces) correctamente', () => {
+  const { sql, params } = convertirSqlASqlite(
+    'SELECT * FROM clientes WHERE LOWER(nombre) LIKE LOWER($1) OR LOWER(telefono) LIKE LOWER($1) LIMIT $2',
+    ['%juan%', 25]
+  );
+  assert.equal(
+    sql,
+    'SELECT * FROM clientes WHERE LOWER(nombre) LIKE LOWER(?) OR LOWER(telefono) LIKE LOWER(?) LIMIT ?'
+  );
+  assert.deepEqual(params, ['%juan%', '%juan%', 25]);
+});
+
+test('validación de public_id y URLs de imágenes bloquea traversal y esquemas inseguros', () => {
+  assert.equal(esPublicIdEvidenciaValido('tutallermecanicomx/evidencias/foto_123'), true);
+  assert.equal(esPublicIdEvidenciaValido('tutallermecanicomx/evidencias/../logos/x'), false);
+  assert.equal(esPublicIdEvidenciaValido('otra_carpeta/foto_123'), false);
+
+  assert.equal(esPublicIdLogoValido('tutallermecanicomx/logos/logo_1'), true);
+  assert.equal(esPublicIdLogoValido('tutallermecanicomx/evidencias/logo_1'), false);
+
+  assert.equal(esUrlImagenSegura('https://res.cloudinary.com/demo/image/upload/a.jpg'), true);
+  assert.equal(esUrlImagenSegura('javascript:alert(1)'), false);
+});
