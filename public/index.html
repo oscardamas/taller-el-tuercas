@@ -4,7 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="stylesheet" href="style.css?v=20">
   <!-- Librerías para generación de PDFs reales (PC y Móvil) -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" crossorigin="anonymous" defer></script>
@@ -51,9 +53,9 @@
       <p id="login-taller-subtitulo" style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 18px;">Tu Taller Mecánico — Panel Administrativo</p>
       <form id="form-login">
         <label for="login-user" style="text-align: left;">Usuario</label>
-        <input type="text" id="login-user" required maxlength="50" placeholder="Ingresa tu usuario" autocomplete="username">
+        <input type="text" id="login-user" name="username" required maxlength="50" placeholder="Ingresa tu usuario" autocomplete="username">
         <label for="login-pass" style="text-align: left;">Contraseña</label>
-        <input type="password" id="login-pass" required maxlength="100" placeholder="••••••••" autocomplete="current-password" style="margin-bottom: 20px;">
+        <input type="password" id="login-pass" name="password" required maxlength="100" placeholder="••••••••" autocomplete="current-password" style="margin-bottom: 20px;">
         <button type="submit" class="btn" style="width: 100%;">Iniciar Sesión</button>
       </form>
     </div>
@@ -184,7 +186,7 @@
         </div>
         <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 14px;">Escribe teléfono, nombre, RFC, razón social, placas, VIN (17 dígitos), marca o modelo.</p>
         <div class="search-group">
-          <input type="text" id="input-buscar-telefono" maxlength="60" placeholder="Teléfono, Nombre, RFC, Placas, VIN o Modelo...">
+          <input type="text" id="input-buscar-telefono" name="buscar_cliente" aria-label="Buscar cliente, RFC, placas, VIN o vehículo" maxlength="60" placeholder="Teléfono, Nombre, RFC, Placas, VIN o Modelo...">
           <button type="button" id="btn-buscar" class="btn">Buscar</button>
         </div>
         <div id="resultados-busqueda" class="results-list" style="margin-top: 15px;"></div>
@@ -417,7 +419,7 @@
 
         <div class="patio-toolbar">
           <div class="patio-toolbar-search">
-            <input type="text" id="patio-buscar" placeholder="🔍 Buscar en patio por placas, VIN, cliente, marca/modelo, folio o falla...">
+            <input type="text" id="patio-buscar" name="patio_buscar" aria-label="Buscar en patio" placeholder="🔍 Buscar en patio por placas, VIN, cliente, marca/modelo, folio o falla...">
           </div>
           <select id="patio-filtro-mecanico" class="patio-toolbar-select" aria-label="Filtrar por mecánico">
             <option value="todos">👨‍🔧 Todos los mecánicos</option>
@@ -506,7 +508,7 @@
 
         <div class="patio-toolbar">
           <div class="patio-toolbar-search">
-            <input type="text" id="inv-buscar" placeholder="🔍 Buscar producto por nombre, código/SKU o categoría...">
+            <input type="text" id="inv-buscar" name="inv_buscar" aria-label="Buscar producto en inventario" placeholder="🔍 Buscar producto por nombre, código/SKU o categoría...">
           </div>
           <select id="inv-filtro-stock" class="patio-toolbar-select" aria-label="Filtrar por nivel de stock">
             <option value="todos">📦 Todo el inventario</option>
@@ -663,7 +665,7 @@
           <div class="report-panel">
             <div class="report-orders-toolbar">
               <div class="report-orders-search">
-                <input type="text" id="rep-buscar-orden" placeholder="🔍 Filtrar rápido por folio, cliente, auto, placas o mecánico...">
+                <input type="text" id="rep-buscar-orden" name="rep_buscar_orden" aria-label="Filtrar órdenes del reporte" placeholder="🔍 Filtrar rápido por folio, cliente, auto, placas o mecánico...">
               </div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <span id="rep-ordenes-coincidencias" class="report-panel-sub"></span>
@@ -775,8 +777,8 @@
       <h4 style="color: var(--text-strong); margin-bottom: 8px;">Crear Nuevo Usuario</h4>
       <form id="form-nuevo-usuario">
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-          <input type="text" id="nuevo-user" placeholder="Nombre de usuario" required minlength="3" maxlength="50">
-          <input type="password" id="nuevo-pass" placeholder="Contraseña (mín. 6)" required minlength="6" maxlength="100">
+          <input type="text" id="nuevo-user" name="nuevo_usuario" aria-label="Nombre de usuario nuevo" placeholder="Nombre de usuario" required minlength="3" maxlength="50" autocomplete="off">
+          <input type="password" id="nuevo-pass" name="nuevo_password" aria-label="Contraseña de usuario nuevo" placeholder="Contraseña (mín. 6)" required minlength="6" maxlength="100" autocomplete="new-password">
           <select id="nuevo-rol" aria-label="Rol del usuario">
             <option value="empleado">Empleado</option>
             <option value="admin">Administrador</option>
@@ -823,7 +825,7 @@
           <img id="cfg-logo-preview" class="logo-preview-img hidden" src="" alt="Vista previa del logo">
           <p id="cfg-logo-empty" style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">Sin logo configurado (se mostrará el encabezado de texto).</p>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; width: 100%;">
-            <input type="file" id="cfg-logo-archivo" accept="image/png,image/jpeg,image/webp" style="flex: 1; min-width: 180px; padding: 6px; font-size: 0.84rem;">
+            <input type="file" id="cfg-logo-archivo" name="cfg_logo" aria-label="Seleccionar archivo de logo del taller" accept="image/png,image/jpeg,image/webp" style="flex: 1; min-width: 180px; padding: 6px; font-size: 0.84rem;">
             <button type="button" id="btn-subir-logo" class="btn btn-sm" style="background: #0284c7; color: #fff;">⬆ Subir Logo</button>
             <button type="button" id="btn-quitar-logo" class="btn btn-secondary btn-sm">🗑️ Quitar</button>
           </div>
@@ -1085,8 +1087,8 @@
 
         <div style="font-size: 0.78rem; color: var(--text-muted); margin: 8px 0 4px 0;">O agrega una refacción externa / manual (no afecta inventario):</div>
         <div style="display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
-          <input type="text" id="ref-nombre" maxlength="120" placeholder="Nombre/Descripción manual (ej. Pieza especial)" style="flex: 2; min-width: 180px;">
-          <input type="number" step="0.01" min="0" id="ref-precio" placeholder="Precio ($)" style="flex: 1; min-width: 100px;">
+          <input type="text" id="ref-nombre" name="ref_nombre" aria-label="Nombre o descripción de refacción manual" maxlength="120" placeholder="Nombre/Descripción manual (ej. Pieza especial)" style="flex: 2; min-width: 180px;">
+          <input type="number" step="0.01" min="0" id="ref-precio" name="ref_precio" aria-label="Precio de refacción manual" placeholder="Precio ($)" style="flex: 1; min-width: 100px;">
           <button type="button" id="btn-agregar-refaccion" class="btn btn-sm" style="background-color: #3b82f6; color: #fff;">➕ Manual</button>
         </div>
 
@@ -1142,10 +1144,10 @@
               <option value="Piezas Cambiadas">Piezas cambiadas</option>
               <option value="Entrega">Entrega final</option>
             </select>
-            <input type="text" id="evi-descripcion" maxlength="120" placeholder="Nota opcional (ej. Rayón defensa delantera)">
+            <input type="text" id="evi-descripcion" name="evi_descripcion" aria-label="Descripción opcional de evidencia fotográfica" maxlength="120" placeholder="Nota opcional (ej. Rayón defensa delantera)">
           </div>
           <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
-            <input type="file" id="evi-archivo" accept="image/*" multiple style="flex: 1; padding: 6px; font-size: 0.85rem;">
+            <input type="file" id="evi-archivo" name="evi_archivo" aria-label="Seleccionar fotografías de evidencia" accept="image/*" multiple style="flex: 1; padding: 6px; font-size: 0.85rem;">
             <button type="button" id="btn-subir-evidencia" class="btn btn-sm" style="background: #0284c7; color: #fff;">⬆ Subir Foto(s)</button>
           </div>
           <div id="lista-evidencias" class="evidence-grid"></div>
@@ -1264,8 +1266,8 @@
           </div>
         </div>
         <div style="display: flex; gap: 8px; margin: 6px 0 8px 0; flex-wrap: wrap;">
-          <input type="text" id="pkg-ref-nombre" maxlength="120" placeholder="O refacción manual..." style="flex: 2; min-width: 170px;">
-          <input type="number" id="pkg-ref-precio" step="0.01" min="0" placeholder="Precio ($)" style="flex: 1; min-width: 90px;">
+          <input type="text" id="pkg-ref-nombre" name="pkg_ref_nombre" aria-label="Nombre de refacción manual del paquete" maxlength="120" placeholder="O refacción manual..." style="flex: 2; min-width: 170px;">
+          <input type="number" id="pkg-ref-precio" name="pkg_ref_precio" aria-label="Precio de refacción manual del paquete" step="0.01" min="0" placeholder="Precio ($)" style="flex: 1; min-width: 90px;">
           <button type="button" id="btn-pkg-add-manual" class="btn btn-sm" style="background: #3b82f6; color: #fff;">➕ Manual</button>
         </div>
         <div id="pkg-lista-refacciones" style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px;"></div>
@@ -1428,6 +1430,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=19"></script>
+  <script type="module" src="js/main.js?v=20"></script>
 </body>
 </html>

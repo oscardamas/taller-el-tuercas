@@ -457,6 +457,38 @@ test('Flotillas, datos fiscales, paquetes reutilizables, pagos parciales, DVI, c
   assert.equal(mecLuis.tarifa_efectiva_hora, 500);
 });
 
+test('Regresión QA: búsqueda con guion bajo (_) y comodines (%) + favicons 200', async () => {
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      nombre: 'QA_UNDERSCORE_CLIENTE',
+      telefono: '9847776655',
+      email: 'juan_perez@taller.mx'
+    }
+  });
+  assert.equal(cli.status, 200);
+
+  const busqNombre = await reqJson('/api/clientes/buscar?q=QA_UNDERSCORE_CLIENTE', { token: adminToken });
+  assert.equal(busqNombre.status, 200);
+  assert.ok(busqNombre.data.some((c) => c.id === cli.data.id));
+
+  const busqEmail = await reqJson('/api/clientes/buscar?q=juan_perez', { token: adminToken });
+  assert.equal(busqEmail.status, 200);
+  assert.ok(busqEmail.data.some((c) => c.id === cli.data.id));
+
+  // El comodín '%' literal no debe devolver coincidencias falsas
+  const busqWildcard = await reqJson('/api/clientes/buscar?q=%25%25', { token: adminToken });
+  assert.equal(busqWildcard.status, 200);
+  assert.equal(busqWildcard.data.length, 0);
+
+  // Favicons disponibles sin 404
+  const icoRes = await fetch(`${baseUrl}/favicon.ico`);
+  assert.equal(icoRes.status, 200);
+  const svgRes = await fetch(`${baseUrl}/favicon.svg`);
+  assert.equal(svgRes.status, 200);
+});
+
 test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {
   for (let i = 0; i < 6; i++) {
     const ok = await reqJson('/api/login', {

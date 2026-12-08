@@ -20,7 +20,7 @@ import {
   actualizarAvisoStockModal
 } from './inventario.js';
 import { cargarPaquetes, poblarSelectorPaquetesOrden } from './paquetes.js';
-import { cargarAlertasMantenimiento } from './alertas.js';
+import { cargarAlertasMantenimiento, cargarPostServicio } from './alertas.js';
 import { cargarListaMecanicos } from './mecanicos.js';
 
 let callbacksServicio = {
@@ -481,6 +481,7 @@ export async function guardarServicio(e) {
         await callbacksServicio.recargarClienteActual();
       }
       cargarAlertasMantenimiento();
+      cargarPostServicio();
       cargarListaMecanicos();
       cargarInventario(state.vistaActual === 'vista-inventario');
     } else {
@@ -554,6 +555,7 @@ export async function eliminarServicioPorId(servicioId) {
       await callbacksServicio.recargarClienteActual();
     }
     cargarAlertasMantenimiento();
+    cargarPostServicio();
     cargarInventario(false);
   } catch (err) {
     if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {

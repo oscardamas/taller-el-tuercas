@@ -16,7 +16,8 @@ const {
   esVinValido,
   normalizarRFC,
   sanitizarInspeccionDVI,
-  calcularSegundosTotalesServicio
+  calcularSegundosTotalesServicio,
+  escaparLike
 } = require('../src/utils/validators');
 const { convertirSqlASqlite } = require('../src/db');
 
@@ -101,4 +102,10 @@ test('validación de VIN, RFC, Inspección DVI y cálculo de cronómetro', () =>
   const inicioHace120s = new Date(ahora - 120000).toISOString();
   const totalSegs = calcularSegundosTotalesServicio({ tiempo_segundos: 300, tiempo_inicio: inicioHace120s }, ahora);
   assert.equal(totalSegs, 420);
+});
+
+test('escaparLike escapa _, % y ! sin eliminarlos', () => {
+  assert.equal(escaparLike('QA_TEMP_FLOTILLA'), 'QA!_TEMP!_FLOTILLA');
+  assert.equal(escaparLike('juan_perez@empresa.com'), 'juan!_perez@empresa.com');
+  assert.equal(escaparLike('100% ok!'), '100!% ok!!');
 });

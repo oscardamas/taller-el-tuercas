@@ -19,6 +19,7 @@ const {
   extraerPublicIdsEvidencias,
   sanitizarInspeccionDVI,
   calcularSegundosTotalesServicio,
+  escaparLike,
   parseEnteroNoNegativo,
   parseNumeroNoNegativo
 } = require('../utils/validators');
@@ -747,7 +748,7 @@ router.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => 
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
   const offset = (page - 1) * limit;
 
-  const termino = String(req.query.q || '').trim().replace(/[%_]/g, '');
+  const termino = String(req.query.q || '').trim();
   const mecanicoFiltro = String(req.query.mecanico || 'todos').trim();
   const orden = String(req.query.orden || 'recientes').trim();
 
@@ -764,18 +765,18 @@ router.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => 
   }
 
   if (termino) {
-    const patron = `%${termino}%`;
+    const patron = `%${escaparLike(termino)}%`;
     params.push(patron);
     const idx = params.length;
     condiciones.push(`(
-      LOWER('#' || CAST(s.id AS TEXT)) LIKE LOWER($${idx})
-      OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($${idx})
-      OR LOWER(COALESCE(v.vin, '')) LIKE LOWER($${idx})
-      OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '') || ' ' || COALESCE(CAST(v.anio AS TEXT), '')) LIKE LOWER($${idx})
-      OR LOWER(COALESCE(c.nombre, '')) LIKE LOWER($${idx})
-      OR LOWER(COALESCE(c.telefono, '')) LIKE LOWER($${idx})
-      OR LOWER(COALESCE(s.diagnostico, '')) LIKE LOWER($${idx})
-      OR LOWER(COALESCE(s.mecanico_asignado, '')) LIKE LOWER($${idx})
+      LOWER('#' || CAST(s.id AS TEXT)) LIKE LOWER($${idx}) ESCAPE '!'
+      OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($${idx}) ESCAPE '!'
+      OR LOWER(COALESCE(v.vin, '')) LIKE LOWER($${idx}) ESCAPE '!'
+      OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '') || ' ' || COALESCE(CAST(v.anio AS TEXT), '')) LIKE LOWER($${idx}) ESCAPE '!'
+      OR LOWER(COALESCE(c.nombre, '')) LIKE LOWER($${idx}) ESCAPE '!'
+      OR LOWER(COALESCE(c.telefono, '')) LIKE LOWER($${idx}) ESCAPE '!'
+      OR LOWER(COALESCE(s.diagnostico, '')) LIKE LOWER($${idx}) ESCAPE '!'
+      OR LOWER(COALESCE(s.mecanico_asignado, '')) LIKE LOWER($${idx}) ESCAPE '!'
     )`);
   }
 

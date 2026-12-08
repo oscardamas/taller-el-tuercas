@@ -6,6 +6,7 @@ const {
   combinarMapasInventario,
   extraerPublicIdsEvidencias,
   normalizarRFC,
+  escaparLike,
   parseEnteroNoNegativo,
   parseNumeroNoNegativo
 } = require('../utils/validators');
@@ -16,7 +17,7 @@ const router = express.Router();
 
 // Buscador omnicanal (teléfono, nombre, email, RFC, razón social, contacto flotilla, placas, VIN, auto)
 router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
-  const termino = String(req.query.q || req.query.telefono || '').trim().replace(/[%_]/g, '');
+  const termino = String(req.query.q || req.query.telefono || '').trim();
   const soloFlotillas = req.query.flotilla === '1' || req.query.flotilla === 'true';
 
   if (!termino && !soloFlotillas) {
@@ -26,7 +27,7 @@ router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
   try {
     let clientes = [];
     if (termino) {
-      const patron = `%${termino}%`;
+      const patron = `%${escaparLike(termino)}%`;
       const extraWhere = soloFlotillas ? 'AND COALESCE(c.es_flotilla, 0) = 1' : '';
       clientes = await queryDB(
         `SELECT DISTINCT c.id, c.nombre, c.telefono, c.email, c.notas, c.fecha_registro,
@@ -35,15 +36,15 @@ router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
          FROM clientes c
          LEFT JOIN vehiculos v ON v.cliente_id = c.id
          WHERE (
-            LOWER(COALESCE(c.telefono, '')) LIKE LOWER($1)
-            OR LOWER(COALESCE(c.nombre, '')) LIKE LOWER($1)
-            OR LOWER(COALESCE(c.email, '')) LIKE LOWER($1)
-            OR LOWER(COALESCE(c.rfc, '')) LIKE LOWER($1)
-            OR LOWER(COALESCE(c.razon_social, '')) LIKE LOWER($1)
-            OR LOWER(COALESCE(c.empresa_contacto, '')) LIKE LOWER($1)
-            OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($1)
-            OR LOWER(COALESCE(v.vin, '')) LIKE LOWER($1)
-            OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '')) LIKE LOWER($1)
+            LOWER(COALESCE(c.telefono, '')) LIKE LOWER($1) ESCAPE '!'
+            OR LOWER(COALESCE(c.nombre, '')) LIKE LOWER($1) ESCAPE '!'
+            OR LOWER(COALESCE(c.email, '')) LIKE LOWER($1) ESCAPE '!'
+            OR LOWER(COALESCE(c.rfc, '')) LIKE LOWER($1) ESCAPE '!'
+            OR LOWER(COALESCE(c.razon_social, '')) LIKE LOWER($1) ESCAPE '!'
+            OR LOWER(COALESCE(c.empresa_contacto, '')) LIKE LOWER($1) ESCAPE '!'
+            OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($1) ESCAPE '!'
+            OR LOWER(COALESCE(v.vin, '')) LIKE LOWER($1) ESCAPE '!'
+            OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '')) LIKE LOWER($1) ESCAPE '!'
          )
          ${extraWhere}
          ORDER BY c.id DESC

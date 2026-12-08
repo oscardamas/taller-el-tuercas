@@ -319,6 +319,10 @@ function calcularSegundosTotalesServicio(servicio, ahoraMs = Date.now()) {
   return total;
 }
 
+function escaparLike(texto) {
+  return String(texto || '').replace(/[!%_]/g, '!$&');
+}
+
 module.exports = {
   obtenerFechaLocalISO,
   sumarDiasAFechaLocalISO,
@@ -340,6 +344,7 @@ module.exports = {
   extraerPublicIdsEvidencias,
   sanitizarInspeccionDVI,
   calcularSegundosTotalesServicio,
+  escaparLike,
   parseEnteroNoNegativo,
   parseNumeroNoNegativo
 };

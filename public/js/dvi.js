@@ -128,7 +128,7 @@ function renderizarChecklistDVI() {
                 <button type="button" class="dvi-btn ${est === 'rojo' ? 'active-rojo' : ''}" data-action="dvi-estado" data-punto-id="${escapeHtml(p.id)}" data-estado="rojo" title="Atención urgente">🔴 Urgente</button>
                 <button type="button" class="dvi-btn ${est === 'na' ? 'active-na' : ''}" data-action="dvi-estado" data-punto-id="${escapeHtml(p.id)}" data-estado="na" title="No aplica">N/A</button>
               </div>
-              <input type="text" class="dvi-note-input js-dvi-note" data-punto-id="${escapeHtml(p.id)}" maxlength="200" value="${escapeHtml(p.nota || '')}" placeholder="Nota (ej. 3mm restantes)">
+              <input type="text" id="dvi-nota-${escapeHtml(p.id)}" name="dvi_nota_${escapeHtml(p.id)}" aria-label="Nota para ${escapeHtml(p.nombre)}" class="dvi-note-input js-dvi-note" data-punto-id="${escapeHtml(p.id)}" maxlength="200" value="${escapeHtml(p.nota || '')}" placeholder="Nota (ej. 3mm restantes)">
             </div>
           `;
         })

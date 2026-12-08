@@ -18,7 +18,7 @@ import {
 } from './utils.js';
 import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
 import { navegarA } from './navigation.js';
-import { cargarAlertasMantenimiento } from './alertas.js';
+import { cargarAlertasMantenimiento, cargarPostServicio } from './alertas.js';
 import { cargarInventario } from './inventario.js';
 import {
   descargarNotaPDF,
@@ -492,6 +492,7 @@ export async function guardarEdicionCliente(e) {
       mostrarToast('Cliente actualizado.', 'success');
       cargarExpedienteCompleto(id, true);
       cargarAlertasMantenimiento();
+      cargarPostServicio();
     } else {
       mostrarToast(result.error || 'Error al actualizar cliente.', 'error');
     }
@@ -523,6 +524,7 @@ export async function eliminarClienteActual() {
       state.vehiculoSeleccionadoId = null;
       mostrarToast(data.message || 'Cliente eliminado.', 'success');
       cargarAlertasMantenimiento();
+      cargarPostServicio();
       cargarInventario(false);
       navegarA('vista-menu');
     } else {
@@ -631,6 +633,7 @@ export async function guardarVehiculo(e) {
       mostrarToast(result.message || 'Vehículo guardado.', 'success');
       await recargarClienteYVistaActual();
       cargarAlertasMantenimiento();
+      cargarPostServicio();
     } else {
       mostrarToast(result.error || 'Error al guardar vehículo.', 'error');
     }
@@ -663,6 +666,7 @@ export async function eliminarVehiculoActual() {
       mostrarToast(data.message || 'Vehículo eliminado.', 'success');
       await cargarExpedienteCompleto(state.clienteActualId, true);
       cargarAlertasMantenimiento();
+      cargarPostServicio();
       cargarInventario(false);
     } else {
       mostrarToast(data.error || 'No se pudo eliminar el vehículo.', 'error');
