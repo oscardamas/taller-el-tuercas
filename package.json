@@ -1,6 +1,6 @@
 {
   "name": "gestion-taller-mecanico",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Sistema web para administración de clientes y vehículos de taller mecánico",
   "main": "server.js",
   "type": "commonjs",

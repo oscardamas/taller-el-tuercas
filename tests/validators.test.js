@@ -12,7 +12,11 @@ const {
   calcularCostoPiezasDesdeRefacciones,
   esPublicIdEvidenciaValido,
   esPublicIdLogoValido,
-  esUrlImagenSegura
+  esUrlImagenSegura,
+  esVinValido,
+  normalizarRFC,
+  sanitizarInspeccionDVI,
+  calcularSegundosTotalesServicio
 } = require('../src/utils/validators');
 const { convertirSqlASqlite } = require('../src/db');
 
@@ -71,4 +75,30 @@ test('validación de public_id y URLs de imágenes bloquea traversal y esquemas 
 
   assert.equal(esUrlImagenSegura('https://res.cloudinary.com/demo/image/upload/a.jpg'), true);
   assert.equal(esUrlImagenSegura('javascript:alert(1)'), false);
+});
+
+test('validación de VIN, RFC, Inspección DVI y cálculo de cronómetro', () => {
+  assert.equal(esVinValido('3N1CN7AD0KL812345'), true);
+  assert.equal(esVinValido('3N1CN7AD0IL812345'), false); // contiene I inválida
+  assert.equal(esVinValido('12345'), false);
+  assert.equal(esVinValido(''), true); // opcional
+
+  assert.equal(normalizarRFC(' xaxx-010101-000 '), 'XAXX010101000');
+
+  const dviJson = sanitizarInspeccionDVI({
+    nivel_combustible: '1/2',
+    puntos: [
+      { id: 'balatas_del', categoria: 'Frenos', nombre: 'Balatas', estado: 'rojo', nota: '2mm' },
+      { id: 'invalido_est', categoria: 'Frenos', nombre: 'Discos', estado: 'morado', nota: '' }
+    ]
+  });
+  const dvi = JSON.parse(dviJson);
+  assert.equal(dvi.puntos.length, 2);
+  assert.equal(dvi.puntos[0].estado, 'rojo');
+  assert.equal(dvi.puntos[1].estado, 'na');
+
+  const ahora = Date.now();
+  const inicioHace120s = new Date(ahora - 120000).toISOString();
+  const totalSegs = calcularSegundosTotalesServicio({ tiempo_segundos: 300, tiempo_inicio: inicioHace120s }, ahora);
+  assert.equal(totalSegs, 420);
 });

@@ -231,13 +231,104 @@ function parseEnteroNoNegativo(valor, defecto = 0) {
   return Math.max(0, n);
 }
 
+function parseNumeroNoNegativo(valor, defecto = 0, maxVal = Number.MAX_SAFE_INTEGER) {
+  if (valor === undefined || valor === null || String(valor).trim() === '') {
+    return defecto;
+  }
+  const n = parseFloat(valor);
+  if (Number.isNaN(n)) return defecto;
+  return Number(Math.min(maxVal, Math.max(0, n)).toFixed(2));
+}
+
+function esUrlHttpSegura(url) {
+  if (!url) return true;
+  const limpia = String(url).trim();
+  return /^https?:\/\/[^\s"'<>]+$/i.test(limpia);
+}
+
+function esVinValido(vin) {
+  const limpio = String(vin || '').trim().toUpperCase();
+  if (!limpio) return true;
+  return /^[A-HJ-NPR-Z0-9]{17}$/.test(limpio);
+}
+
+function normalizarRFC(rfc) {
+  return String(rfc || '').trim().toUpperCase().replace(/[^A-ZÑ&0-9]/g, '').slice(0, 15);
+}
+
+const ESTADOS_DVI_VALIDOS = new Set(['verde', 'amarillo', 'rojo', 'na']);
+
+function sanitizarInspeccionDVI(raw) {
+  if (!raw) return '';
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!parsed || typeof parsed !== 'object') return '';
+
+    const nivelCombustible = String(parsed.nivel_combustible || '').trim().slice(0, 20);
+    const testigosTablero = String(parsed.testigos_tablero || '').trim().slice(0, 250);
+    const observacionesGenerales = String(parsed.observaciones_generales || '').trim().slice(0, 600);
+    const fecha = String(parsed.fecha || obtenerFechaLocalISO()).trim().slice(0, 20);
+    const inspector = String(parsed.inspector || '').trim().slice(0, 100);
+
+    const accesoriosIn = parsed.accesorios && typeof parsed.accesorios === 'object' ? parsed.accesorios : {};
+    const accesorios = {
+      llanta_refaccion: Boolean(accesoriosIn.llanta_refaccion),
+      gato_llave: Boolean(accesoriosIn.gato_llave),
+      birlo_seguridad: Boolean(accesoriosIn.birlo_seguridad),
+      tapetes: Boolean(accesoriosIn.tapetes),
+      estereo_pantalla: Boolean(accesoriosIn.estereo_pantalla),
+      tarjeta_circulacion: Boolean(accesoriosIn.tarjeta_circulacion)
+    };
+
+    const puntosIn = Array.isArray(parsed.puntos) ? parsed.puntos : [];
+    const puntos = [];
+    for (const p of puntosIn.slice(0, 60)) {
+      if (!p || typeof p !== 'object') continue;
+      const id = String(p.id || '').trim().slice(0, 50);
+      const nombre = String(p.nombre || '').trim().slice(0, 100);
+      if (!id || !nombre) continue;
+      const categoria = String(p.categoria || 'General').trim().slice(0, 60);
+      const estado = ESTADOS_DVI_VALIDOS.has(p.estado) ? p.estado : 'na';
+      const nota = String(p.nota || '').trim().slice(0, 200);
+      puntos.push({ id, categoria, nombre, estado, nota });
+    }
+
+    return JSON.stringify({
+      fecha,
+      inspector,
+      nivel_combustible: nivelCombustible,
+      testigos_tablero: testigosTablero,
+      accesorios,
+      observaciones_generales: observacionesGenerales,
+      puntos
+    });
+  } catch (e) {
+    return '';
+  }
+}
+
+function calcularSegundosTotalesServicio(servicio, ahoraMs = Date.now()) {
+  let total = Math.max(0, parseInt(servicio?.tiempo_segundos, 10) || 0);
+  const inicio = String(servicio?.tiempo_inicio || '').trim();
+  if (inicio) {
+    const msInicio = Date.parse(inicio);
+    if (!Number.isNaN(msInicio) && ahoraMs > msInicio) {
+      total += Math.floor((ahoraMs - msInicio) / 1000);
+    }
+  }
+  return total;
+}
+
 module.exports = {
   obtenerFechaLocalISO,
   sumarDiasAFechaLocalISO,
   esFechaISOSimple,
   esUrlImagenSegura,
+  esUrlHttpSegura,
   esPublicIdEvidenciaValido,
   esPublicIdLogoValido,
+  esVinValido,
+  normalizarRFC,
   detectarTipoImagenPorBytes,
   generarHuellaPassword,
   sanitizarRefaccionesLista,
@@ -247,5 +338,8 @@ module.exports = {
   combinarMapasInventario,
   sanitizarEvidencias,
   extraerPublicIdsEvidencias,
-  parseEnteroNoNegativo
+  sanitizarInspeccionDVI,
+  calcularSegundosTotalesServicio,
+  parseEnteroNoNegativo,
+  parseNumeroNoNegativo
 };

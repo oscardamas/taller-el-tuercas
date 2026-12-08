@@ -94,8 +94,12 @@ const CONFIG_DEFAULT = {
   direccion: '',
   logo_url: '',
   logo_public_id: '',
-  tema_default: 'default'
+  tema_default: 'default',
+  comision_mecanico_default: 0,
+  google_maps_review_url: ''
 };
+
+const METODOS_PAGO_VALIDOS = ['Efectivo', 'Tarjeta', 'Transferencia', 'Otro'];
 
 module.exports = {
   cargarArchivoEnv,
@@ -109,5 +113,6 @@ module.exports = {
   ESTADOS_VALIDOS,
   ESTADOS_DESCUENTAN_STOCK,
   TEMAS_VALIDOS,
+  METODOS_PAGO_VALIDOS,
   CONFIG_DEFAULT
 };

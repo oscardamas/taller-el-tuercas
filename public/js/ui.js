@@ -161,7 +161,10 @@ export function cerrarModales({ cancelado = false } = {}) {
     'modal-cambiar-password',
     'modal-reset-password',
     'modal-config-taller',
-    'modal-producto-inventario'
+    'modal-producto-inventario',
+    'modal-paquete',
+    'modal-pagos',
+    'modal-dvi'
   ];
   ids.forEach((id) => document.getElementById(id)?.classList.add('hidden'));
   cerrarLightbox();

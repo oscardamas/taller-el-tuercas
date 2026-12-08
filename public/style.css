@@ -2365,3 +2365,241 @@ footer {
     transform: translateY(0);
   }
 }
+
+/* =========================================================
+   NUEVOS MÓDULOS: FLOTILLAS, PAQUETES, VIN, PAGOS, DVI, TIMER
+   ========================================================= */
+.tile-indigo:hover { border-color: #6366f1; }
+.tile-emerald:hover { border-color: #10b981; }
+
+.flotilla-card-shell {
+  border-left: 5px solid #6366f1;
+}
+
+.pkg-card-shell {
+  border-left: 5px solid #10b981;
+}
+
+.badge-flotilla {
+  background: rgba(99, 102, 241, 0.22);
+  color: #a5b4fc;
+  border: 1px solid rgba(99, 102, 241, 0.45);
+}
+
+[data-theme="light"] .badge-flotilla,
+[data-theme="classic"] .badge-flotilla {
+  background: #e0e7ff;
+  color: #3730a3;
+  border: 1px solid #6366f1;
+}
+
+.optional-fieldset {
+  margin-top: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  padding: 10px 12px;
+}
+
+.optional-fieldset summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--text-strong);
+  user-select: none;
+}
+
+.optional-fieldset-body {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.checkbox-inline {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px !important;
+  margin-bottom: 6px !important;
+  cursor: pointer;
+  color: var(--text-main) !important;
+  font-size: 0.85rem !important;
+}
+
+.checkbox-inline input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.vin-decoder-box {
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px dashed rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.pkg-picker-box {
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px dashed rgba(16, 185, 129, 0.45);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+/* Cronómetro de mecánico */
+.timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+}
+
+.timer-pill.timer-running {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #34d399;
+}
+
+[data-theme="light"] .timer-pill.timer-running,
+[data-theme="classic"] .timer-pill.timer-running {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #16a34a;
+}
+
+/* Inspección Digital Multipunto (DVI) */
+.dvi-accesorios-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 12px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.dvi-checklist-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.dvi-cat-group {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.dvi-cat-title {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  margin-bottom: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dvi-item-row {
+  display: grid;
+  grid-template-columns: minmax(145px, 1.1fr) auto minmax(140px, 1.3fr);
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.dvi-item-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.dvi-item-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.dvi-status-group {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.dvi-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.dvi-btn:hover {
+  border-color: var(--accent);
+}
+
+.dvi-btn.active-verde {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+.dvi-btn.active-amarillo {
+  background: #d97706;
+  border-color: #d97706;
+  color: #ffffff;
+}
+
+.dvi-btn.active-rojo {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.dvi-btn.active-na {
+  background: #475569;
+  border-color: #475569;
+  color: #ffffff;
+}
+
+.dvi-note-input {
+  padding: 5px 8px !important;
+  font-size: 0.8rem !important;
+}
+
+@media (max-width: 680px) {
+  .dvi-item-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
+[data-theme="classic"] .optional-fieldset,
+[data-theme="classic"] .dvi-cat-group,
+[data-theme="classic"] .vin-decoder-box,
+[data-theme="classic"] .pkg-picker-box {
+  border-radius: 0 !important;
+  background: #ffffff;
+  border: 1px solid #808080;
+}
+
+[data-theme="classic"] .dvi-btn {
+  border-radius: 0 !important;
+}

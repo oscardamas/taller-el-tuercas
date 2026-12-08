@@ -5,12 +5,76 @@ const {
   extraerMapaCantidadesInventario,
   combinarMapasInventario,
   extraerPublicIdsEvidencias,
+  esVinValido,
   parseEnteroNoNegativo
 } = require('../utils/validators');
 const { ajustarStockInventarioTx } = require('../services/inventory.service');
 const { destruirEvidenciasEnLote } = require('../services/cloudinary.service');
 
 const router = express.Router();
+
+// Decodificador automático de VIN vía API pública gratuita de NHTSA
+router.get('/api/vehiculos/decodificar-vin/:vin', verificarToken, async (req, res) => {
+  const vin = String(req.params.vin || '').trim().toUpperCase();
+  if (!vin || vin.length !== 17 || !esVinValido(vin)) {
+    return res.status(400).json({
+      error: 'El VIN debe tener exactamente 17 caracteres alfanuméricos válidos (sin letras I, O ni Q).'
+    });
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const url = `https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValuesExtended/${encodeURIComponent(vin)}?format=json`;
+    const resp = await fetch(url, { signal: controller.signal });
+    if (!resp.ok) {
+      return res.status(502).json({ error: 'El servicio de decodificación VIN no respondió correctamente.' });
+    }
+
+    const payload = await resp.json();
+    const row = Array.isArray(payload?.Results) ? payload.Results[0] : null;
+    if (!row) {
+      return res.status(404).json({ error: 'No se encontraron datos para ese VIN.' });
+    }
+
+    const marca = String(row.Make || '').trim();
+    const modelo = String(row.Model || '').trim();
+    const anioNum = parseInt(row.ModelYear, 10);
+    const anio = !Number.isNaN(anioNum) && anioNum >= 1900 && anioNum <= 2100 ? anioNum : null;
+
+    const motorPartes = [];
+    const dispL = String(row.DisplacementL || '').trim();
+    const cyls = String(row.EngineCylinders || '').trim();
+    const fuel = String(row.FuelTypePrimary || '').trim();
+    if (dispL) motorPartes.push(`${Number(dispL).toFixed(1)}L`);
+    if (cyls) motorPartes.push(`${cyls} Cil.`);
+    if (fuel) motorPartes.push(fuel);
+    const motor = motorPartes.join(' · ').slice(0, 100);
+
+    if (!marca && !modelo && !anio) {
+      return res.status(404).json({ error: 'No se pudo identificar marca/modelo para ese VIN. Verifica los 17 caracteres.' });
+    }
+
+    res.json({
+      vin,
+      marca: marca.slice(0, 100),
+      modelo: modelo.slice(0, 100),
+      anio,
+      motor,
+      combustible: fuel.slice(0, 60),
+      tipo_vehiculo: String(row.VehicleType || '').trim().slice(0, 80)
+    });
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      return res.status(504).json({ error: 'Tiempo de espera agotado al consultar el decodificador VIN.' });
+    }
+    console.error('Error decodificando VIN:', err.message);
+    res.status(502).json({ error: 'No se pudo conectar con el servicio de decodificación VIN.' });
+  } finally {
+    clearTimeout(timeout);
+  }
+});
 
 router.post('/api/vehiculos', verificarToken, async (req, res) => {
   const cliente_id = parseInt(req.body.cliente_id, 10);
@@ -19,12 +83,17 @@ router.post('/api/vehiculos', verificarToken, async (req, res) => {
   const anio = parseInt(req.body.anio, 10);
   const placas = String(req.body.placas || '').trim().toUpperCase().slice(0, 50);
   const kilometraje = parseEnteroNoNegativo(req.body.kilometraje, 0);
+  const vin = String(req.body.vin || '').trim().toUpperCase().slice(0, 25);
+  const motor = String(req.body.motor || '').trim().slice(0, 100);
 
   if (Number.isNaN(cliente_id) || !marca || !modelo || Number.isNaN(anio) || !placas) {
     return res.status(400).json({ error: 'Todos los campos marcados con * son obligatorios.' });
   }
   if (anio < 1900 || anio > 2100) {
     return res.status(400).json({ error: 'El año del vehículo debe estar entre 1900 y 2100.' });
+  }
+  if (vin && !esVinValido(vin)) {
+    return res.status(400).json({ error: 'El VIN debe tener 17 caracteres alfanuméricos válidos (sin I, O ni Q) o dejarse vacío.' });
   }
 
   try {
@@ -34,8 +103,8 @@ router.post('/api/vehiculos', verificarToken, async (req, res) => {
     }
 
     const rows = await queryDB(
-      'INSERT INTO vehiculos (cliente_id, marca, modelo, anio, placas, kilometraje) VALUES ($1, $2, $3, $4, $5, $6)',
-      [cliente_id, marca, modelo, anio, placas, kilometraje]
+      'INSERT INTO vehiculos (cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor]
     );
     res.json({ id: rows[0]?.id, message: 'Vehículo registrado.' });
   } catch (err) {
@@ -54,6 +123,8 @@ router.put('/api/vehiculos/:id', verificarToken, async (req, res) => {
   const anio = parseInt(req.body.anio, 10);
   const placas = String(req.body.placas || '').trim().toUpperCase().slice(0, 50);
   const kilometraje = parseEnteroNoNegativo(req.body.kilometraje, 0);
+  const vin = String(req.body.vin || '').trim().toUpperCase().slice(0, 25);
+  const motor = String(req.body.motor || '').trim().slice(0, 100);
 
   if (Number.isNaN(vehId) || !marca || !modelo || Number.isNaN(anio) || !placas) {
     return res.status(400).json({ error: 'Datos del vehículo inválidos.' });
@@ -61,11 +132,14 @@ router.put('/api/vehiculos/:id', verificarToken, async (req, res) => {
   if (anio < 1900 || anio > 2100) {
     return res.status(400).json({ error: 'El año del vehículo debe estar entre 1900 y 2100.' });
   }
+  if (vin && !esVinValido(vin)) {
+    return res.status(400).json({ error: 'El VIN debe tener 17 caracteres alfanuméricos válidos (sin I, O ni Q) o dejarse vacío.' });
+  }
 
   try {
     const result = await execDB(
-      'UPDATE vehiculos SET marca = $1, modelo = $2, anio = $3, placas = $4, kilometraje = $5 WHERE id = $6',
-      [marca, modelo, anio, placas, kilometraje, vehId]
+      'UPDATE vehiculos SET marca = $1, modelo = $2, anio = $3, placas = $4, kilometraje = $5, vin = $6, motor = $7 WHERE id = $8',
+      [marca, modelo, anio, placas, kilometraje, vin, motor, vehId]
     );
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Vehículo no encontrado.' });

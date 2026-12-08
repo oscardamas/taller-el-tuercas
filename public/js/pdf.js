@@ -121,11 +121,14 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
   doc.setTextColor(51, 65, 85);
   doc.text(`Nombre: ${String(state.clienteDataGlobal.nombre || '').slice(0, 38)}`, 18, 41);
   doc.text(`Telefono: ${state.clienteDataGlobal.telefono || 'N/A'}`, 18, 46.5);
-  doc.text(`Email: ${String(state.clienteDataGlobal.email || 'No registrado').slice(0, 38)}`, 18, 52);
+  const lineaFiscalCli = state.clienteDataGlobal.rfc
+    ? `RFC: ${state.clienteDataGlobal.rfc}`
+    : `Email: ${String(state.clienteDataGlobal.email || 'No registrado').slice(0, 38)}`;
+  doc.text(lineaFiscalCli, 18, 52);
 
   doc.text(`Auto: ${vehiculo.marca || ''} ${vehiculo.modelo || ''} (${vehiculo.anio || ''})`, 115, 41);
-  doc.text(`Placas: ${vehiculo.placas || 'N/A'}`, 115, 46.5);
-  doc.text(`Kilometraje: ${kmMostrar > 0 ? kmMostrar.toLocaleString() + ' km' : 'N/A'}`, 115, 52);
+  doc.text(`Placas: ${vehiculo.placas || 'N/A'}${vehiculo.vin ? ' | VIN: ' + String(vehiculo.vin).slice(-8) : ''}`, 115, 46.5);
+  doc.text(`KM: ${kmMostrar > 0 ? kmMostrar.toLocaleString() + ' km' : 'N/A'}${vehiculo.motor ? ' | ' + String(vehiculo.motor).slice(0, 22) : ''}`, 115, 52);
 
   let cursorY = 63;
   doc.setFont('helvetica', 'bold');
@@ -182,7 +185,24 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
   doc.setFontSize(13);
   doc.setTextColor(255, 69, 0);
   doc.text(`TOTAL: $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN`, 202, cursorY, { align: 'right' });
-  cursorY += 8;
+  cursorY += 6;
+
+  const pagadoPdf = Number(servicio.total_pagado) || 0;
+  if (pagadoPdf > 0) {
+    const saldoPdf = Math.max(0, Number(total) - pagadoPdf);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(51, 65, 85);
+    doc.text(
+      `Abonado / Pagado: ${formatearMoneda(pagadoPdf)} MXN   |   Saldo Pendiente: ${formatearMoneda(saldoPdf)} MXN`,
+      202,
+      cursorY,
+      { align: 'right' }
+    );
+    cursorY += 6;
+  } else {
+    cursorY += 2;
+  }
 
   if (servicio.proximo_servicio_fecha) {
     if (cursorY > 235) {
@@ -573,4 +593,224 @@ export async function descargarReporteFinancieroPDF() {
   });
 
   doc.save(`Reporte_Taller_${f.desde || 'todo'}_a_${f.hasta || 'hoy'}.pdf`);
+}
+
+// Estado de Cuenta PDF para Clientes Corporativos / Flotillas (o cualquier cliente)
+export async function descargarEstadoCuentaClientePDF(cliente) {
+  if (!cliente) return;
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    mostrarToast('La librería PDF aún está cargando. Intenta de nuevo en unos segundos.', 'warning');
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const nombreTaller = obtenerNombreTaller().toUpperCase();
+  const contactoTaller = obtenerContactoTallerLinea();
+
+  doc.setFillColor(99, 102, 241);
+  doc.rect(0, 0, 280, 4, 'F');
+
+  let textoInicioX = 14;
+  if (state.configTallerGlobal.logo_url) {
+    const logoLoaded = await cargarImagenParaPDF(state.configTallerGlobal.logo_url);
+    if (logoLoaded) {
+      const logoH = 12;
+      const logoW = Math.min(28, logoH * (logoLoaded.ratio || 1));
+      doc.addImage(logoLoaded.dataUrl, 'JPEG', 14, 7.5, logoW, logoH);
+      textoInicioX = 14 + logoW + 4;
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(79, 70, 229);
+  doc.text(`ESTADO DE CUENTA ${Number(cliente.es_flotilla) === 1 ? 'DE FLOTILLA ' : ''}— ${nombreTaller}`, textoInicioX, 14.5);
+
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Fecha de emision: ${obtenerFechaLocalISO()}${contactoTaller ? '  |  ' + contactoTaller : ''}`,
+    textoInicioX,
+    20
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `Cliente: ${cliente.nombre}${cliente.razon_social ? '  |  Razon Social: ' + cliente.razon_social : ''}${cliente.rfc ? '  |  RFC: ' + cliente.rfc : ''}`,
+    14,
+    28
+  );
+  doc.setFont('helvetica', 'normal');
+  doc.text(
+    `Tel: ${cliente.telefono || 'N/A'}${cliente.empresa_contacto ? '  |  Contacto: ' + cliente.empresa_contacto : ''}${Number(cliente.limite_credito) > 0 ? '  |  Limite Credito: ' + formatearMoneda(cliente.limite_credito) + ' (' + (cliente.dias_credito || 0) + ' dias)' : ''}`,
+    14,
+    33.5
+  );
+
+  const resumen = cliente.resumen_cuenta || { total_facturado: 0, total_pagado: 0, saldo_pendiente: 0 };
+  doc.autoTable({
+    startY: 38,
+    head: [['Unidades Registradas', 'Total Facturado (sin cotiz.)', 'Total Pagado / Abonado', 'Saldo Pendiente']],
+    body: [
+      [
+        String((cliente.vehiculos || []).length),
+        formatearMoneda(resumen.total_facturado),
+        formatearMoneda(resumen.total_pagado),
+        formatearMoneda(resumen.saldo_pendiente)
+      ]
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [30, 41, 59], fontSize: 9 },
+    bodyStyles: { fontSize: 10, fontStyle: 'bold' },
+    margin: { left: 14, right: 14 }
+  });
+
+  const filas = [];
+  (cliente.vehiculos || []).forEach(v => {
+    ordenarPorFechaReciente(v.servicios || []).forEach(s => {
+      const total = (Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0);
+      const pagado = Number(s.total_pagado) || 0;
+      const saldo = Math.max(0, total - pagado);
+      filas.push([
+        s.fecha || '',
+        `#${s.id}`,
+        `${v.marca} ${v.modelo} (${v.placas})`,
+        s.estado || '',
+        String(s.diagnostico || '').slice(0, 45),
+        formatearMoneda(total),
+        formatearMoneda(pagado),
+        formatearMoneda(saldo)
+      ]);
+    });
+  });
+
+  doc.autoTable({
+    startY: doc.lastAutoTable.finalY + 8,
+    head: [['Fecha', 'Folio', 'Vehiculo / Placas', 'Estado', 'Servicio / Motivo', 'Total', 'Pagado', 'Saldo']],
+    body: filas.length > 0 ? filas : [['-', '-', '-', '-', 'Sin servicios registrados', '$0.00', '$0.00', '$0.00']],
+    theme: 'striped',
+    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
+    bodyStyles: { fontSize: 8 },
+    columnStyles: { 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right', fontStyle: 'bold' } },
+    margin: { left: 14, right: 14 }
+  });
+
+  const nombreLimpio = String(cliente.nombre || 'Cliente').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  doc.save(`Estado_Cuenta_${nombreLimpio}_${obtenerFechaLocalISO()}.pdf`);
+}
+
+// Reporte PDF de Inspección Digital Multipunto (DVI tipo Semáforo)
+export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo) {
+  if (!dvi || !servicio) return;
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    mostrarToast('La librería PDF aún está cargando. Intenta de nuevo en unos segundos.', 'warning');
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const nombreTaller = obtenerNombreTaller().toUpperCase();
+  const contactoTaller = obtenerContactoTallerLinea();
+
+  doc.setFillColor(16, 185, 129);
+  doc.rect(0, 0, 216, 4, 'F');
+
+  let textoInicioX = 14;
+  if (state.configTallerGlobal.logo_url) {
+    const logoLoaded = await cargarImagenParaPDF(state.configTallerGlobal.logo_url);
+    if (logoLoaded) {
+      const logoH = 12;
+      const logoW = Math.min(28, logoH * (logoLoaded.ratio || 1));
+      doc.addImage(logoLoaded.dataUrl, 'JPEG', 14, 8, logoW, logoH);
+      textoInicioX = 14 + logoW + 4;
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`INSPECCION DIGITAL MULTIPUNTO (DVI)`, textoInicioX, 14.5);
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(100, 116, 139);
+  doc.text(`${nombreTaller}${contactoTaller ? '  |  ' + contactoTaller : ''}`, textoInicioX, 20);
+  doc.text(`Orden #${Number(servicio.id)}  |  Fecha: ${dvi.fecha || obtenerFechaLocalISO()}`, 202, 14.5, { align: 'right' });
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.text(
+    `Vehiculo: ${vehiculo?.marca || ''} ${vehiculo?.modelo || ''} (${vehiculo?.anio || ''})  |  Placas: ${vehiculo?.placas || 'N/A'}`,
+    14,
+    29
+  );
+  doc.setFont('helvetica', 'normal');
+  doc.text(
+    `Cliente: ${cliente?.nombre || ''} (${cliente?.telefono || ''})  |  Combustible: ${dvi.nivel_combustible || 'N/A'}  |  Testigos: ${dvi.testigos_tablero || 'Ninguno'}`,
+    14,
+    34.5
+  );
+
+  const acc = dvi.accesorios || {};
+  const listaAcc = [];
+  if (acc.llanta_refaccion) listaAcc.push('Llanta refaccion');
+  if (acc.gato_llave) listaAcc.push('Gato y llave');
+  if (acc.birlo_seguridad) listaAcc.push('Birlo seguridad');
+  if (acc.tapetes) listaAcc.push('Tapetes');
+  if (acc.estereo_pantalla) listaAcc.push('Estereo');
+  if (acc.tarjeta_circulacion) listaAcc.push('Tarjeta circulacion');
+  doc.text(`Accesorios recibidos: ${listaAcc.length > 0 ? listaAcc.join(', ') : 'Sin marcar'}`, 14, 40);
+
+  const etiquetasEstado = {
+    verde: 'BIEN (OK)',
+    amarillo: 'VIGILAR / PROXIMO',
+    rojo: 'URGENTE',
+    na: 'N/A'
+  };
+
+  const filas = (dvi.puntos || []).map(p => [
+    p.categoria || '',
+    p.nombre || '',
+    etiquetasEstado[p.estado] || 'N/A',
+    p.nota || ''
+  ]);
+
+  doc.autoTable({
+    startY: 45,
+    head: [['Sistema', 'Punto Revisado', 'Estado', 'Observaciones']],
+    body: filas,
+    theme: 'grid',
+    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
+    bodyStyles: { fontSize: 8 },
+    didParseCell: (hookData) => {
+      if (hookData.section === 'body' && hookData.column.index === 2) {
+        const txt = String(hookData.cell.raw || '');
+        if (txt.startsWith('URGENTE')) {
+          hookData.cell.styles.textColor = [185, 28, 28];
+          hookData.cell.styles.fontStyle = 'bold';
+        } else if (txt.startsWith('VIGILAR')) {
+          hookData.cell.styles.textColor = [180, 83, 9];
+          hookData.cell.styles.fontStyle = 'bold';
+        } else if (txt.startsWith('BIEN')) {
+          hookData.cell.styles.textColor = [21, 128, 61];
+          hookData.cell.styles.fontStyle = 'bold';
+        }
+      }
+    },
+    margin: { left: 14, right: 14 }
+  });
+
+  if (dvi.observaciones_generales) {
+    const yObs = doc.lastAutoTable.finalY + 8;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text('Observaciones Generales / Trabajos Recomendados:', 14, yObs);
+    doc.setFont('helvetica', 'normal');
+    const lines = doc.splitTextToSize(dvi.observaciones_generales, 188);
+    doc.text(lines, 14, yObs + 5);
+  }
+
+  doc.save(`Inspeccion_DVI_Orden_${Number(servicio.id)}_${String(vehiculo?.placas || 'Auto').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`);
 }

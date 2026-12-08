@@ -19,6 +19,7 @@ import {
   poblarSelectorInventarioOrden,
   actualizarAvisoStockModal
 } from './inventario.js';
+import { cargarPaquetes, poblarSelectorPaquetesOrden } from './paquetes.js';
 import { cargarAlertasMantenimiento } from './alertas.js';
 import { cargarListaMecanicos } from './mecanicos.js';
 
@@ -276,6 +277,7 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
     setValorElemento('srv-costo-obra', servicio.costo_mano_obra || 0);
     setValorElemento('srv-estado', servicio.estado || 'En Proceso');
     setValorElemento('srv-mecanico', servicio.mecanico_asignado || '');
+    setValorElemento('srv-comision-pct', Number(servicio.porcentaje_comision) || 0);
     setValorElemento('srv-proximo-fecha', servicio.proximo_servicio_fecha || '');
     setValorElemento('srv-proximo-km', servicio.proximo_servicio_km || '');
     setValorElemento('srv-proximo-motivo', servicio.proximo_motivo || '');
@@ -315,16 +317,100 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
     setValorElemento('srv-costo-obra', 0);
     setValorElemento('srv-estado', 'En Proceso');
     setValorElemento('srv-mecanico', '');
+    setValorElemento('srv-comision-pct', 0);
     setValorElemento('srv-proximo-fecha', '');
     setValorElemento('srv-proximo-km', '');
     setValorElemento('srv-proximo-motivo', '');
   }
 
   poblarSelectorInventarioOrden();
+  poblarSelectorPaquetesOrden();
   cargarInventario(false);
+  cargarPaquetes(false);
   renderizarRefaccionesFormulario();
   renderizarEvidenciasFormulario();
   document.getElementById('modal-servicio')?.classList.remove('hidden');
+}
+
+// Aplica un paquete reutilizable al formulario actual de orden en 1 clic
+export function aplicarPaqueteEnModalOrden() {
+  const pkgId = parseInt(getValorElemento('srv-paquete-select'), 10);
+  if (Number.isNaN(pkgId) || pkgId <= 0) {
+    mostrarToast('Selecciona un paquete de servicio primero.', 'warning');
+    return;
+  }
+
+  const pkg = state.paquetesGlobal.find(p => Number(p.id) === pkgId);
+  if (!pkg) {
+    mostrarToast('Paquete no encontrado.', 'error');
+    return;
+  }
+
+  if (pkg.descripcion_diagnostico && !getValorElemento('srv-diagnostico').trim()) {
+    setValorElemento('srv-diagnostico', pkg.descripcion_diagnostico);
+  } else if (pkg.descripcion_diagnostico) {
+    const actual = getValorElemento('srv-diagnostico').trim();
+    if (!actual.includes(pkg.descripcion_diagnostico)) {
+      setValorElemento('srv-diagnostico', `${actual} + ${pkg.descripcion_diagnostico}`);
+    }
+  }
+
+  if (pkg.trabajo_realizado) {
+    const trabActual = getValorElemento('srv-trabajo').trim();
+    setValorElemento('srv-trabajo', trabActual ? `${trabActual}\n${pkg.trabajo_realizado}` : pkg.trabajo_realizado);
+  }
+
+  const obraActual = Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0);
+  setValorElemento('srv-costo-obra', (obraActual + (Number(pkg.costo_mano_obra) || 0)).toFixed(2));
+
+  if (!Array.isArray(state.refaccionesTemporales)) state.refaccionesTemporales = [];
+  const refsPkg = Array.isArray(pkg.refacciones) ? pkg.refacciones : [];
+  refsPkg.forEach(item => {
+    const prodId = Number(item.producto_id);
+    if (prodId > 0) {
+      const prodInv = state.inventarioGlobal.find(p => Number(p.id) === prodId);
+      const cant = Math.max(1, parseInt(item.cantidad, 10) || 1);
+      const unit = prodInv ? Number(prodInv.precio) || 0 : Number(item.precio_unitario) || 0;
+      const desc = prodInv ? prodInv.nombre : item.descripcion;
+      const existente = state.refaccionesTemporales.find(r => Number(r.producto_id) === prodId);
+      if (existente) {
+        existente.cantidad = (parseInt(existente.cantidad, 10) || 1) + cant;
+        existente.precio_unitario = unit;
+        existente.precio = Number((existente.cantidad * unit).toFixed(2));
+      } else {
+        state.refaccionesTemporales.push({
+          producto_id: prodId,
+          descripcion: desc,
+          cantidad: cant,
+          precio_unitario: unit,
+          precio: Number((unit * cant).toFixed(2))
+        });
+      }
+    } else {
+      state.refaccionesTemporales.push({
+        descripcion: item.descripcion,
+        precio: Number(item.precio) || 0
+      });
+    }
+  });
+
+  // Recordatorio automático sugerido por el paquete
+  if (Number(pkg.proximo_meses) > 0 && !getValorElemento('srv-proximo-fecha')) {
+    establecerFechaProxima(Number(pkg.proximo_meses));
+  }
+  if (Number(pkg.proximo_km_delta) > 0 && !getValorElemento('srv-proximo-km')) {
+    const kmBase = Math.max(0, parseInt(getValorElemento('srv-km-ingreso'), 10) || 0);
+    if (kmBase > 0) {
+      setValorElemento('srv-proximo-km', kmBase + Number(pkg.proximo_km_delta));
+    }
+  }
+  if (pkg.proximo_motivo && !getValorElemento('srv-proximo-motivo').trim()) {
+    setValorElemento('srv-proximo-motivo', pkg.proximo_motivo);
+  }
+
+  setValorElemento('srv-paquete-select', '');
+  renderizarRefaccionesFormulario();
+  mostrarToast(`Paquete "${pkg.nombre}" aplicado a la orden.`, 'success', 3000);
 }
 
 export async function guardarServicio(e) {
@@ -357,6 +443,7 @@ export async function guardarServicio(e) {
     costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
     estado: getValorElemento('srv-estado', 'En Proceso'),
     mecanico_asignado: getValorElemento('srv-mecanico').trim(),
+    porcentaje_comision: Math.min(100, Math.max(0, parseFloat(getValorElemento('srv-comision-pct')) || 0)),
     proximo_servicio_fecha: getValorElemento('srv-proximo-fecha'),
     proximo_servicio_km: Math.max(0, parseInt(getValorElemento('srv-proximo-km'), 10) || 0),
     proximo_motivo: getValorElemento('srv-proximo-motivo').trim()
@@ -472,6 +559,33 @@ export async function eliminarServicioPorId(servicioId) {
     if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
       console.error('Error eliminando orden:', err);
       mostrarToast('Error de conexión al eliminar la orden.', 'error');
+    }
+  }
+}
+
+// Control de cronómetro del mecánico (iniciar / pausar) desde historial o Kanban
+export async function controlarTiempoServicio(servicioId, accion, origen = 'historial') {
+  try {
+    const res = await fetchSeguro(`/api/servicios/${Number(servicioId)}/tiempo`, {
+      method: 'PUT',
+      body: JSON.stringify({ accion })
+    });
+    const data = await leerJsonSeguro(res);
+    if (!res.ok) {
+      mostrarToast(data.error || 'No se pudo actualizar el cronómetro.', 'error');
+      return;
+    }
+
+    mostrarToast(data.corriendo ? '⏱️ Cronómetro iniciado.' : '⏸ Cronómetro pausado.', 'success', 2200);
+    if (origen === 'patio' && callbacksServicio.recargarPatio) {
+      await callbacksServicio.recargarPatio();
+    } else if (callbacksServicio.recargarClienteActual) {
+      await callbacksServicio.recargarClienteActual();
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error controlando cronómetro:', err);
+      mostrarToast('Error de conexión al actualizar el tiempo.', 'error');
     }
   }
 }

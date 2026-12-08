@@ -33,7 +33,9 @@ export function navegarA(vistaDestino) {
     const esAncha =
       vistaDestino === 'vista-reportes' ||
       vistaDestino === 'vista-estados' ||
-      vistaDestino === 'vista-inventario';
+      vistaDestino === 'vista-inventario' ||
+      vistaDestino === 'vista-flotillas' ||
+      vistaDestino === 'vista-paquetes';
     mainCont.classList.toggle('container-wide', esAncha);
   }
 

@@ -215,6 +215,99 @@ export function generarEnlaceWhatsAppListo(item) {
   return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(mensaje)}`;
 }
 
+export function generarEnlaceWhatsAppPostServicio(item) {
+  const telefonoFinal = formatearTelefonoWhatsApp(item.cliente_telefono);
+  const reviewUrl = String(state.configTallerGlobal.google_maps_review_url || '').trim();
+  const bloqueResena = reviewUrl
+    ? `\n\n⭐ Si quedaste satisfecho con nuestra atención, nos ayudarías muchísimo dejando una breve reseña en Google Maps:\n${reviewUrl}`
+    : '';
+
+  const mensaje =
+    `Hola *${item.cliente_nombre}*, te saludamos de *${obtenerNombreTaller()}* 🔧😊\n\n` +
+    `Queremos asegurarnos de que tu *${item.marca || ''} ${item.modelo || ''}* (${item.placas || 'N/A'}) esté funcionando al 100% después del servicio que realizamos.\n` +
+    `¿Cómo lo has sentido en estos días? Estamos a tus órdenes para cualquier duda.${bloqueResena}`;
+
+  return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(mensaje)}`;
+}
+
+export function parseInspeccionDVI(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function contarResumenDVI(dvi) {
+  const res = { verde: 0, amarillo: 0, rojo: 0, na: 0, total: 0 };
+  if (!dvi || !Array.isArray(dvi.puntos)) return res;
+  dvi.puntos.forEach(p => {
+    const est = p?.estado || 'na';
+    if (est === 'verde') res.verde += 1;
+    else if (est === 'amarillo') res.amarillo += 1;
+    else if (est === 'rojo') res.rojo += 1;
+    else res.na += 1;
+  });
+  res.total = res.verde + res.amarillo + res.rojo;
+  return res;
+}
+
+export function generarEnlaceWhatsAppDVI(dvi, servicio, cliente, vehiculo) {
+  const telefonoFinal = formatearTelefonoWhatsApp(cliente?.telefono || '');
+  const puntos = Array.isArray(dvi?.puntos) ? dvi.puntos : [];
+  const rojos = puntos.filter(p => p.estado === 'rojo');
+  const amarillos = puntos.filter(p => p.estado === 'amarillo');
+  const verdes = puntos.filter(p => p.estado === 'verde');
+
+  const fmtLista = (arr) =>
+    arr.map(p => `• ${p.nombre}${p.nota ? `: ${p.nota}` : ''}`).join('\n');
+
+  let cuerpo =
+    `Hola *${cliente?.nombre || 'Cliente'}*, te compartimos el resumen de la *Inspección Digital Multipunto* de *${obtenerNombreTaller()}* 🩺🔧\n\n` +
+    `🚘 *Vehículo:* ${vehiculo?.marca || ''} ${vehiculo?.modelo || ''} (${vehiculo?.anio || ''}) · Placas: *${vehiculo?.placas || 'N/A'}*\n` +
+    `📋 *Orden:* #${Number(servicio?.id || 0)}\n`;
+
+  if (rojos.length > 0) {
+    cuerpo += `\n🔴 *Atención Urgente (${rojos.length}):*\n${fmtLista(rojos)}\n`;
+  }
+  if (amarillos.length > 0) {
+    cuerpo += `\n🟡 *Vigilar / Próximo Servicio (${amarillos.length}):*\n${fmtLista(amarillos)}\n`;
+  }
+  if (verdes.length > 0) {
+    cuerpo += `\n🟢 *Puntos en Buen Estado:* ${verdes.length} revisados OK\n`;
+  }
+  if (dvi?.observaciones_generales) {
+    cuerpo += `\n📝 *Observaciones:* ${dvi.observaciones_generales}\n`;
+  }
+  cuerpo += `\n¿Gustas que te coticemos alguno de los puntos recomendados?`;
+
+  return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(cuerpo)}`;
+}
+
+export function calcularSegundosServicio(servicio) {
+  let total = Math.max(0, parseInt(servicio?.tiempo_segundos, 10) || 0);
+  const inicio = String(servicio?.tiempo_inicio || '').trim();
+  if (inicio) {
+    const msInicio = Date.parse(inicio);
+    const ahora = Date.now();
+    if (!Number.isNaN(msInicio) && ahora > msInicio) {
+      total += Math.floor((ahora - msInicio) / 1000);
+    }
+  }
+  return total;
+}
+
+export function formatearDuracionSegundos(segundos) {
+  const seg = Math.max(0, Math.floor(Number(segundos) || 0));
+  const horas = Math.floor(seg / 3600);
+  const minutos = Math.floor((seg % 3600) / 60);
+  if (horas > 0) return `${horas}h ${String(minutos).padStart(2, '0')}m`;
+  if (minutos > 0) return `${minutos}m`;
+  return seg > 0 ? `${seg}s` : '0m';
+}
+
 export function comprimirImagenArchivo(file, maxAncho = 1200, calidad = 0.76) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

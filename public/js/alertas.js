@@ -4,7 +4,8 @@ import {
   leerJsonSeguro,
   getValorElemento,
   escapeHtml,
-  generarEnlaceWhatsApp
+  generarEnlaceWhatsApp,
+  generarEnlaceWhatsAppPostServicio
 } from './utils.js';
 import { mostrarToast } from './ui.js';
 
@@ -14,6 +15,33 @@ function calcularDiasDiferencia(fechaObjetivoStr) {
   const objetivo = new Date(fechaObjetivoStr + 'T00:00:00');
   const diffMs = objetivo - hoy;
   return Math.round(diffMs / (1000 * 60 * 60 * 24));
+}
+
+function actualizarBadgeRadarMenu() {
+  const pendMant = state.alertasMantenimientoGlobal.filter(a => Number(a.aviso_enviado) === 0).length;
+  const pendPost = state.postServicioGlobal.filter(p => Number(p.seguimiento_enviado) === 0).length;
+
+  const contadorEl = document.getElementById('contador-alertas');
+  const contadorPostEl = document.getElementById('contador-postservicio');
+  const tileContadorEl = document.getElementById('tile-contador-alertas');
+
+  if (contadorEl) contadorEl.innerText = pendMant;
+  if (contadorPostEl) contadorPostEl.innerText = pendPost;
+  if (tileContadorEl) tileContadorEl.innerText = pendMant + pendPost;
+}
+
+export function cambiarTabRadar(tab) {
+  state.radarTabActiva = tab === 'postservicio' ? 'postservicio' : 'mantenimiento';
+  const esPost = state.radarTabActiva === 'postservicio';
+
+  document.getElementById('radar-tab-btn-mantenimiento')?.classList.toggle('active', !esPost);
+  document.getElementById('radar-tab-btn-postservicio')?.classList.toggle('active', esPost);
+  document.getElementById('radar-panel-mantenimiento')?.classList.toggle('hidden', esPost);
+  document.getElementById('radar-panel-postservicio')?.classList.toggle('hidden', !esPost);
+
+  if (esPost) {
+    cargarPostServicio();
+  }
 }
 
 export async function cargarAlertasMantenimiento() {
@@ -36,12 +64,7 @@ export async function cargarAlertasMantenimiento() {
 export function renderizarAlertasMantenimiento() {
   const contenedor = document.getElementById('contenedor-alertas');
   const filtro = getValorElemento('filtro-alertas-tipo', 'pendientes');
-  const contadorEl = document.getElementById('contador-alertas');
-  const tileContadorEl = document.getElementById('tile-contador-alertas');
-
-  const pendientesCount = state.alertasMantenimientoGlobal.filter(a => Number(a.aviso_enviado) === 0).length;
-  if (contadorEl) contadorEl.innerText = pendientesCount;
-  if (tileContadorEl) tileContadorEl.innerText = pendientesCount;
+  actualizarBadgeRadarMenu();
 
   if (!contenedor) return;
 
@@ -119,5 +142,106 @@ export async function marcarAvisoEnviado(servicioId, estadoEnviado) {
     }
   } catch (error) {
     console.error('Error actualizando estado de aviso:', error);
+  }
+}
+
+// --- SEGUIMIENTO POST-SERVICIO + RESEÑAS EN GOOGLE MAPS ---
+export async function cargarPostServicio() {
+  const cont = document.getElementById('contenedor-postservicio');
+  try {
+    const res = await fetchSeguro('/api/alertas/post-servicio');
+    if (!res.ok) return;
+    const data = await leerJsonSeguro(res);
+    state.postServicioGlobal = Array.isArray(data) ? data : [];
+    renderizarPostServicio();
+  } catch (err) {
+    console.error('Error cargando post-servicio:', err);
+    if (cont) {
+      cont.innerHTML = '<p style="color: var(--text-muted); font-size: 0.9rem;">No se pudo cargar el seguimiento post-servicio.</p>';
+    }
+  }
+}
+
+export function renderizarPostServicio() {
+  const cont = document.getElementById('contenedor-postservicio');
+  const filtro = getValorElemento('filtro-postservicio-tipo', 'pendientes');
+  const avisoLink = document.getElementById('postservicio-aviso-link');
+  actualizarBadgeRadarMenu();
+
+  if (avisoLink) {
+    const tieneUrl = Boolean(String(state.configTallerGlobal.google_maps_review_url || '').trim());
+    avisoLink.classList.toggle('hidden', tieneUrl);
+  }
+
+  if (!cont) return;
+
+  const lista =
+    filtro === 'pendientes'
+      ? state.postServicioGlobal.filter(item => Number(item.seguimiento_enviado) === 0)
+      : state.postServicioGlobal;
+
+  if (lista.length === 0) {
+    cont.innerHTML =
+      '<p style="color: var(--text-muted); font-size: 0.9rem;">⭐ No hay seguimientos post-servicio pendientes de los últimos 30 días.</p>';
+    return;
+  }
+
+  cont.innerHTML = lista
+    .map(item => {
+      const yaEnviado = Number(item.seguimiento_enviado) === 1;
+      const fechaEnt = item.fecha_entrega_efectiva || item.fecha_entrega || item.fecha;
+      const diasDesdeEntrega = Math.max(0, -calcularDiasDiferencia(fechaEnt));
+      const urlWa = generarEnlaceWhatsAppPostServicio(item);
+      const badgeDias =
+        diasDesdeEntrega >= 2
+          ? `<span class="badge badge-Completado" style="margin-left: 8px;">⭐ Hace ${diasDesdeEntrega} día(s) — Momento ideal</span>`
+          : `<span class="badge badge-warning" style="margin-left: 8px;">Entregado ${diasDesdeEntrega === 0 ? 'hoy' : 'ayer'}</span>`;
+
+      return `
+        <div class="alert-card ${yaEnviado ? '' : 'alert-proxima'}">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div>
+              <strong>🚘 ${escapeHtml(item.marca)} ${escapeHtml(item.modelo)} (${Number(item.anio)}) — Placas: ${escapeHtml(item.placas)}</strong>
+              ${badgeDias}
+              ${yaEnviado ? '<span class="badge badge-Completado" style="margin-left: 6px;">✔ Seguimiento enviado</span>' : ''}
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <a href="${urlWa}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" data-action="marcar-seguimiento" data-servicio-id="${Number(item.servicio_id)}" data-enviado="true">⭐ Pedir Reseña WA</a>
+              ${
+                !yaEnviado
+                  ? `<button type="button" class="btn btn-secondary btn-sm" data-action="marcar-seguimiento" data-servicio-id="${Number(item.servicio_id)}" data-enviado="true">✔ Marcar Enviado</button>`
+                  : `<button type="button" class="btn btn-secondary btn-sm" data-action="marcar-seguimiento" data-servicio-id="${Number(item.servicio_id)}" data-enviado="false">↩ Reabrir</button>`
+              }
+              <button type="button" class="btn btn-secondary btn-sm" data-action="ver-expediente" data-cliente-id="${Number(item.cliente_id)}">📂 Expediente</button>
+            </div>
+          </div>
+          <p style="margin: 8px 0 4px 0; font-size: 0.9rem;">
+            <strong>👤 Cliente:</strong> ${escapeHtml(item.cliente_nombre)} | 📞 <strong>Tel:</strong> ${escapeHtml(item.cliente_telefono)} | <strong>Entregado:</strong> ${escapeHtml(fechaEnt)} | <strong>Orden:</strong> #${Number(item.servicio_id)}
+          </p>
+          <p style="margin: 0; font-size: 0.86rem; color: var(--text-muted);">
+            <strong>🔧 Trabajo realizado:</strong> ${escapeHtml(item.diagnostico)} ${item.mecanico_asignado ? `· 👨‍🔧 ${escapeHtml(item.mecanico_asignado)}` : ''}
+          </p>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+export async function marcarSeguimientoEnviado(servicioId, estadoEnviado) {
+  try {
+    const res = await fetchSeguro(`/api/servicios/${Number(servicioId)}/seguimiento-enviado`, {
+      method: 'PUT',
+      body: JSON.stringify({ enviado: Boolean(estadoEnviado) })
+    });
+    if (res.ok) {
+      cargarPostServicio();
+      mostrarToast(
+        estadoEnviado ? 'Seguimiento post-servicio marcado como enviado.' : 'Seguimiento reabierto.',
+        'success',
+        2500
+      );
+    }
+  } catch (err) {
+    console.error('Error actualizando seguimiento post-servicio:', err);
   }
 }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
   <!-- Librerías para generación de PDFs reales (PC y Móvil) -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" crossorigin="anonymous" defer></script>
@@ -13,6 +13,25 @@
 
   <!-- CONTENEDOR GLOBAL DE NOTIFICACIONES TOAST -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- CATÁLOGOS FISCALES SAT (REUTILIZABLES) -->
+  <datalist id="datalist-regimenes-sat">
+    <option value="601 - General de Ley Personas Morales"></option>
+    <option value="603 - Personas Morales con Fines no Lucrativos"></option>
+    <option value="605 - Sueldos y Salarios e Ingresos Asimilados"></option>
+    <option value="606 - Arrendamiento"></option>
+    <option value="612 - Personas Físicas con Actividades Empresariales y Profesionales"></option>
+    <option value="616 - Sin obligaciones fiscales"></option>
+    <option value="621 - Incorporación Fiscal"></option>
+    <option value="626 - Régimen Simplificado de Confianza (RESICO)"></option>
+  </datalist>
+  <datalist id="datalist-usos-cfdi">
+    <option value="G03 - Gastos en general"></option>
+    <option value="G01 - Adquisición de mercancías"></option>
+    <option value="I03 - Equipo de transporte"></option>
+    <option value="S01 - Sin efectos fiscales"></option>
+    <option value="CP01 - Pagos"></option>
+  </datalist>
 
   <!-- PANTALLA DE LOGIN CON DIFUMINADO -->
   <div id="login-overlay">
@@ -88,39 +107,51 @@
         <button type="button" class="mosaic-tile tile-blue" data-action="navegar" data-vista="vista-buscar">
           <div class="tile-icon">🔍</div>
           <div class="tile-title">Buscar Cliente o Vehículo</div>
-          <div class="tile-desc">Localiza expedientes por teléfono, nombre, placas, marca o modelo en una sola búsqueda.</div>
+          <div class="tile-desc">Localiza expedientes por teléfono, nombre, RFC, placas, VIN, marca o modelo en una sola búsqueda.</div>
         </button>
 
         <button type="button" class="mosaic-tile tile-green" data-action="navegar" data-vista="vista-registrar">
           <div class="tile-icon">➕</div>
           <div class="tile-title">Registrar Cliente</div>
-          <div class="tile-desc">Da de alta un cliente nuevo en el sistema para asignarle vehículos, cotizaciones y órdenes.</div>
+          <div class="tile-desc">Da de alta un cliente particular o flotilla corporativa con datos fiscales opcionales.</div>
+        </button>
+
+        <button type="button" class="mosaic-tile tile-indigo" data-action="navegar" data-vista="vista-flotillas">
+          <div class="tile-icon">🏢</div>
+          <div class="tile-title">Flotillas y Empresas</div>
+          <div class="tile-desc">Administra cuentas corporativas con múltiples vehículos, crédito, saldos y estados de cuenta PDF.</div>
         </button>
 
         <button type="button" class="mosaic-tile tile-amber" data-action="navegar" data-vista="vista-radar">
           <span id="tile-contador-alertas" class="tile-badge">0</span>
           <div class="tile-icon">🔔</div>
-          <div class="tile-title">Radar de Mantenimiento y Avisos</div>
-          <div class="tile-desc">Revisa servicios próximos o vencidos y envía recordatorios automáticos por WhatsApp.</div>
+          <div class="tile-title">Radar, Post-Servicio y Reseñas</div>
+          <div class="tile-desc">Servicios próximos/vencidos, seguimiento post-entrega y solicitud de reseñas en Google Maps por WhatsApp.</div>
         </button>
 
         <button type="button" class="mosaic-tile tile-orange" data-action="navegar" data-vista="vista-estados">
           <div class="tile-icon">📊</div>
           <div class="tile-title">Control de Patio y Cotizaciones</div>
-          <div class="tile-desc">Tablero Kanban de Cotizaciones, En Proceso, Completados y Entregados con avance rápido.</div>
+          <div class="tile-desc">Tablero Kanban con cronómetro de mecánicos, saldos, DVI y avance rápido Drag &amp; Drop.</div>
         </button>
 
         <button type="button" class="mosaic-tile tile-teal" data-action="navegar" data-vista="vista-inventario">
           <span id="tile-contador-stock-bajo" class="tile-badge hidden">0</span>
           <div class="tile-icon">📦</div>
           <div class="tile-title">Administración de Inventarios</div>
-          <div class="tile-desc">Consulta o gestiona productos con precio y stock; se descuentan automáticamente al pasar a En Proceso.</div>
+          <div class="tile-desc">Controla productos con precio y stock; se descuentan automáticamente al pasar a En Proceso.</div>
+        </button>
+
+        <button type="button" class="mosaic-tile tile-emerald" data-action="navegar" data-vista="vista-paquetes">
+          <div class="tile-icon">🧰</div>
+          <div class="tile-title">Paquetes de Servicio</div>
+          <div class="tile-desc">Plantillas reutilizables (afinaciones, frenos, etc.) para cargar piezas y mano de obra en 1 clic.</div>
         </button>
 
         <button type="button" id="tile-reportes" class="mosaic-tile tile-cyan hidden" data-action="navegar" data-vista="vista-reportes">
           <div class="tile-icon">📈</div>
-          <div class="tile-title">Reportes Financieros y PDF</div>
-          <div class="tile-desc">Analiza ingresos, mano de obra vs. refacciones, top piezas y exporta a PDF o Excel.</div>
+          <div class="tile-title">Reportes, Caja y Comisiones</div>
+          <div class="tile-desc">Ingresos, cobros por método de pago, horas y comisiones por mecánico, PDF y Excel.</div>
         </button>
 
         <button type="button" id="tile-admin-usuarios" class="mosaic-tile tile-purple hidden" data-action="abrir-modal-usuarios">
@@ -132,13 +163,13 @@
         <button type="button" id="tile-admin-config" class="mosaic-tile tile-rose hidden" data-action="abrir-modal-config">
           <div class="tile-icon">⚙️</div>
           <div class="tile-title">Personalizar Taller y Logo</div>
-          <div class="tile-desc">Edita el nombre, subtítulo, teléfono, dirección, logo y tema por defecto para tu taller y PDFs.</div>
+          <div class="tile-desc">Nombre, logo, tema, % de comisión por defecto y enlace de reseñas en Google Maps.</div>
         </button>
       </div>
     </main>
 
     <!-- =========================================================
-         PANTALLA 1: BUSCADOR OMNICANAL (CLIENTE / PLACAS / AUTO)
+         PANTALLA 1: BUSCADOR OMNICANAL
          ========================================================= -->
     <section id="vista-buscar" class="app-view hidden">
       <div class="view-header-bar">
@@ -147,10 +178,13 @@
       </div>
 
       <div class="card">
-        <h2>🔍 Buscar Cliente, Placas o Vehículo</h2>
-        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -6px; margin-bottom: 14px;">Escribe teléfono, nombre del cliente, placas, marca o modelo (ej. 984123..., Juan, ABC-123, Versa).</p>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 6px;">
+          <h2 style="margin: 0;">🔍 Buscar Cliente, RFC, Placas, VIN o Vehículo</h2>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-flotillas">🏢 Ver Flotillas</button>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 14px;">Escribe teléfono, nombre, RFC, razón social, placas, VIN (17 dígitos), marca o modelo.</p>
         <div class="search-group">
-          <input type="text" id="input-buscar-telefono" maxlength="60" placeholder="Teléfono, Nombre, Placas o Modelo...">
+          <input type="text" id="input-buscar-telefono" maxlength="60" placeholder="Teléfono, Nombre, RFC, Placas, VIN o Modelo...">
           <button type="button" id="btn-buscar" class="btn">Buscar</button>
         </div>
         <div id="resultados-busqueda" class="results-list" style="margin-top: 15px;"></div>
@@ -158,29 +192,90 @@
     </section>
 
     <!-- =========================================================
-         PANTALLA 2: REGISTRAR NUEVO CLIENTE
+         PANTALLA 2: REGISTRAR NUEVO CLIENTE (CON FISCAL + FLOTILLA OPCIONAL)
          ========================================================= -->
     <section id="vista-registrar" class="app-view hidden">
       <div class="view-header-bar">
         <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Alta de Clientes</span>
+        <span class="view-breadcrumb">Módulo: Alta de Clientes y Flotillas</span>
       </div>
 
-      <div class="card" style="max-width: 680px; margin: 0 auto;">
+      <div class="card" style="max-width: 720px; margin: 0 auto;">
         <h2>➕ Registrar Nuevo Cliente</h2>
-        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -6px; margin-bottom: 14px;">Al guardar, abrirás automáticamente su expediente para registrar su vehículo.</p>
+        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -6px; margin-bottom: 14px;">Al guardar, abrirás automáticamente su expediente para registrar sus vehículos.</p>
         <form id="form-cliente">
-          <label for="cli-nombre">Nombre Completo *</label>
-          <input type="text" id="cli-nombre" required maxlength="150" placeholder="Juan Pérez">
+          <label for="cli-nombre">Nombre Completo o Nombre Comercial *</label>
+          <input type="text" id="cli-nombre" required maxlength="150" placeholder="Juan Pérez o Transportes del Sureste">
 
-          <label for="cli-telefono">Teléfono / WhatsApp *</label>
-          <input type="text" id="cli-telefono" required maxlength="30" placeholder="9841234567">
-
-          <label for="cli-email">Correo Electrónico</label>
-          <input type="email" id="cli-email" maxlength="150" placeholder="cliente@correo.com">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div>
+              <label for="cli-telefono">Teléfono / WhatsApp *</label>
+              <input type="text" id="cli-telefono" required maxlength="30" placeholder="9841234567">
+            </div>
+            <div>
+              <label for="cli-email">Correo Electrónico</label>
+              <input type="email" id="cli-email" maxlength="150" placeholder="cliente@correo.com">
+            </div>
+          </div>
 
           <label for="cli-notas">Notas Generales</label>
-          <textarea id="cli-notas" rows="3" maxlength="500" placeholder="Preferencias o historial del cliente..."></textarea>
+          <textarea id="cli-notas" rows="2" maxlength="500" placeholder="Preferencias o historial del cliente..."></textarea>
+
+          <!-- SECCIÓN OPCIONAL: MODO FLOTILLA / CLIENTE CORPORATIVO -->
+          <details class="optional-fieldset" id="cli-flotilla-details">
+            <summary>🏢 Modo Flotilla / Cliente Corporativo (Opcional)</summary>
+            <div class="optional-fieldset-body">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="cli-es-flotilla">
+                <span>Activar como Cuenta de Flotilla / Empresa (múltiples vehículos y estado de cuenta)</span>
+              </label>
+              <div style="display: grid; grid-template-columns: 1.4fr 1fr 0.8fr; gap: 10px;">
+                <div>
+                  <label for="cli-empresa-contacto">Responsable / Contacto Flotilla</label>
+                  <input type="text" id="cli-empresa-contacto" maxlength="150" placeholder="Ej. Ing. Roberto Gómez">
+                </div>
+                <div>
+                  <label for="cli-limite-credito">Límite de Crédito ($)</label>
+                  <input type="number" id="cli-limite-credito" min="0" step="0.01" placeholder="0.00">
+                </div>
+                <div>
+                  <label for="cli-dias-credito">Días Crédito</label>
+                  <input type="number" id="cli-dias-credito" min="0" step="1" placeholder="0">
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- SECCIÓN OPCIONAL: DATOS FISCALES (CFDI MÉXICO) -->
+          <details class="optional-fieldset" id="cli-fiscal-details">
+            <summary>🧾 Datos Fiscales / Facturación (Opcional)</summary>
+            <div class="optional-fieldset-body">
+              <div style="display: grid; grid-template-columns: 1fr 1.6fr 0.7fr; gap: 10px;">
+                <div>
+                  <label for="cli-rfc">RFC</label>
+                  <input type="text" id="cli-rfc" maxlength="13" placeholder="XAXX010101000">
+                </div>
+                <div>
+                  <label for="cli-razon-social">Razón Social</label>
+                  <input type="text" id="cli-razon-social" maxlength="255" placeholder="Nombre fiscal exacto">
+                </div>
+                <div>
+                  <label for="cli-cp-fiscal">C.P. Fiscal</label>
+                  <input type="text" id="cli-cp-fiscal" maxlength="10" placeholder="77710">
+                </div>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <div>
+                  <label for="cli-regimen-fiscal">Régimen Fiscal</label>
+                  <input type="text" id="cli-regimen-fiscal" list="datalist-regimenes-sat" maxlength="120" placeholder="Ej. 626 - RESICO">
+                </div>
+                <div>
+                  <label for="cli-uso-cfdi">Uso de CFDI</label>
+                  <input type="text" id="cli-uso-cfdi" list="datalist-usos-cfdi" maxlength="80" placeholder="Ej. G03 - Gastos en general">
+                </div>
+              </div>
+            </div>
+          </details>
 
           <div style="display: flex; gap: 10px; margin-top: 16px;">
             <button type="submit" class="btn">💾 Guardar Cliente y Abrir Expediente</button>
@@ -191,26 +286,85 @@
     </section>
 
     <!-- =========================================================
-         PANTALLA 3: RADAR DE MANTENIMIENTO Y AVISOS
+         PANTALLA 2B: FLOTILLAS Y CLIENTES CORPORATIVOS
+         ========================================================= -->
+    <section id="vista-flotillas" class="app-view hidden">
+      <div class="view-header-bar">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
+        <span class="view-breadcrumb">Módulo: Flotillas y Clientes Corporativos</span>
+      </div>
+
+      <div class="card flotilla-card-shell">
+        <div class="patio-topbar">
+          <div>
+            <h2 style="margin: 0;">🏢 Flotillas y Cuentas Corporativas</h2>
+            <p class="patio-subtitle">Control centralizado de empresas con múltiples unidades, límites de crédito y saldos acumulados.</p>
+          </div>
+          <div class="patio-topbar-actions">
+            <button type="button" id="btn-nueva-flotilla" class="btn btn-sm">➕ Nueva Flotilla</button>
+            <button type="button" id="btn-actualizar-flotillas" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
+          </div>
+        </div>
+
+        <div id="flotillas-kpis" class="kpi-grid"></div>
+        <div id="flotillas-lista-contenedor" class="results-list"></div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         PANTALLA 3: RADAR DE MANTENIMIENTO + POST-SERVICIO Y RESEÑAS GOOGLE
          ========================================================= -->
     <section id="vista-radar" class="app-view hidden">
       <div class="view-header-bar">
         <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Seguimiento Preventivo</span>
+        <span class="view-breadcrumb">Módulo: Seguimiento Preventivo y Post-Servicio</span>
       </div>
 
       <div class="card" style="border-left: 5px solid #f59e0b;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-          <h2 style="margin: 0;">🔔 Radar de Mantenimiento y Avisos <span id="contador-alertas" class="badge badge-warning" style="margin-left: 8px;">0</span></h2>
-          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-            <select id="filtro-alertas-tipo" aria-label="Filtrar alertas" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
-              <option value="pendientes">Pendientes de avisar</option>
-              <option value="todos">Mostrar todos (incluye avisados)</option>
-            </select>
-            <button type="button" id="btn-actualizar-alertas" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
-          </div>
+        <div class="report-tabs" role="tablist" aria-label="Secciones del radar">
+          <button type="button" id="radar-tab-btn-mantenimiento" class="report-tab-btn active" data-action="radar-tab" data-tab="mantenimiento">
+            🔔 Mantenimiento Preventivo <span id="contador-alertas" class="tab-count">0</span>
+          </button>
+          <button type="button" id="radar-tab-btn-postservicio" class="report-tab-btn" data-action="radar-tab" data-tab="postservicio">
+            ⭐ Post-Servicio y Reseñas Google <span id="contador-postservicio" class="tab-count">0</span>
+          </button>
         </div>
-        <div id="contenedor-alertas" class="results-list" style="margin-top: 16px;"></div>
+
+        <!-- SUB-PESTAÑA 1: MANTENIMIENTO PREVENTIVO -->
+        <div id="radar-panel-mantenimiento">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <h2 style="margin: 0;">🔔 Radar de Mantenimiento Preventivo</h2>
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+              <select id="filtro-alertas-tipo" aria-label="Filtrar alertas" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
+                <option value="pendientes">Pendientes de avisar</option>
+                <option value="todos">Mostrar todos (incluye avisados)</option>
+              </select>
+              <button type="button" id="btn-actualizar-alertas" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
+            </div>
+          </div>
+          <div id="contenedor-alertas" class="results-list" style="margin-top: 16px;"></div>
+        </div>
+
+        <!-- SUB-PESTAÑA 2: SEGUIMIENTO POST-SERVICIO + GOOGLE MAPS -->
+        <div id="radar-panel-postservicio" class="hidden">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <div>
+              <h2 style="margin: 0;">⭐ Seguimiento Post-Servicio y Reseñas en Google Maps</h2>
+              <p style="margin: 4px 0 0 0; font-size: 0.85rem; color: var(--text-muted);">Vehículos entregados en los últimos 30 días. Confirma satisfacción y solicita una reseña de 5 estrellas por WhatsApp.</p>
+            </div>
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+              <select id="filtro-postservicio-tipo" aria-label="Filtrar seguimientos post-servicio" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
+                <option value="pendientes">Pendientes de seguimiento</option>
+                <option value="todos">Mostrar todos (incluye enviados)</option>
+              </select>
+              <button type="button" id="btn-actualizar-postservicio" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
+            </div>
+          </div>
+          <p id="postservicio-aviso-link" class="srv-stock-note hidden" style="margin-top: 10px;">
+            💡 Tip: Aún no has configurado tu <strong>Enlace de Reseñas en Google Maps</strong>. Un administrador puede agregarlo en <strong>⚙️ Taller</strong> para incluir el link automáticamente en cada WhatsApp.
+          </p>
+          <div id="contenedor-postservicio" class="results-list" style="margin-top: 16px;"></div>
+        </div>
       </div>
     </section>
 
@@ -238,7 +392,6 @@
           </div>
         </div>
 
-        <!-- 4 Tarjetas-Contador clicables en vivo -->
         <div id="patio-contadores" class="patio-stats-strip">
           <button type="button" class="patio-stat-card stat-Cotizacion" data-action="patio-contador-estado" data-estado="Cotización">
             <div class="patio-stat-head"><span class="stat-dot"></span><span>Cotización</span></div>
@@ -262,10 +415,9 @@
           </button>
         </div>
 
-        <!-- Barra rápida de filtros del patio -->
         <div class="patio-toolbar">
           <div class="patio-toolbar-search">
-            <input type="text" id="patio-buscar" placeholder="🔍 Buscar en patio por placas, cliente, marca/modelo, folio o falla...">
+            <input type="text" id="patio-buscar" placeholder="🔍 Buscar en patio por placas, VIN, cliente, marca/modelo, folio o falla...">
           </div>
           <select id="patio-filtro-mecanico" class="patio-toolbar-select" aria-label="Filtrar por mecánico">
             <option value="todos">👨‍🔧 Todos los mecánicos</option>
@@ -278,9 +430,8 @@
           </select>
         </div>
 
-        <!-- MODO 1: TABLERO KANBAN (PATIO ACTIVO) -->
         <div id="patio-kanban-wrap">
-          <p class="patio-drag-hint">💡 Arrastra una tarjeta a otra columna o usa el botón de avance rápido para mover vehículos en tiempo real.</p>
+          <p class="patio-drag-hint">💡 Arrastra una tarjeta a otra columna o usa los botones de avance rápido y cronómetro en tiempo real.</p>
           <div class="kanban-board">
             <div class="kanban-col kanban-col-Cotizacion" data-estado="Cotización">
               <div class="kanban-col-header">
@@ -311,7 +462,6 @@
           </div>
         </div>
 
-        <!-- MODO 2: VISTA LISTA DETALLADA E HISTORIAL DE ENTREGADOS (FILTRADA Y PAGINADA EN BD) -->
         <div id="patio-lista-wrap" class="hidden">
           <div class="patio-list-header">
             <div class="search-group" style="flex: 1; max-width: 340px;">
@@ -371,7 +521,33 @@
     </section>
 
     <!-- =========================================================
-         PANTALLA 5: REPORTES FINANCIEROS Y ESTADÍSTICAS (ADMIN)
+         PANTALLA 4C: PAQUETES DE SERVICIO REUTILIZABLES (CANNED JOBS)
+         ========================================================= -->
+    <section id="vista-paquetes" class="app-view hidden">
+      <div class="view-header-bar">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
+        <span class="view-breadcrumb">Módulo: Paquetes de Servicio Reutilizables</span>
+      </div>
+
+      <div class="card pkg-card-shell">
+        <div class="patio-topbar">
+          <div>
+            <h2 style="margin: 0;">🧰 Paquetes de Servicio Reutilizables</h2>
+            <p class="patio-subtitle">Crea plantillas de trabajos frecuentes (ej. Afinación Menor, Cambio de Balatas) y aplícalas en 1 clic al crear órdenes.</p>
+            <p id="pkg-nota-solo-lectura" class="srv-stock-note hidden" style="margin-top: 8px;">🔒 Modo consulta: puedes aplicar cualquier paquete en tus órdenes; solo administradores pueden crear o editar plantillas.</p>
+          </div>
+          <div class="patio-topbar-actions">
+            <button type="button" id="btn-nuevo-paquete" class="btn btn-sm">➕ Nuevo Paquete</button>
+            <button type="button" id="btn-actualizar-paquetes" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
+          </div>
+        </div>
+
+        <div id="paquetes-lista-contenedor" class="results-list"></div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         PANTALLA 5: REPORTES FINANCIEROS, CAJA Y COMISIONES (ADMIN)
          ========================================================= -->
     <section id="vista-reportes" class="app-view hidden">
       <div class="view-header-bar">
@@ -382,7 +558,7 @@
       <div class="card report-card-shell">
         <div class="report-topbar">
           <div>
-            <h2 style="margin: 0;">📈 Reportes Financieros y Operativos</h2>
+            <h2 style="margin: 0;">📈 Reportes Financieros, Cobros y Comisiones</h2>
             <p id="rep-resumen-filtro" class="report-active-summary">Mostrando: Este Mes · Todos los estados · Todos los mecánicos</p>
           </div>
           <div class="report-topbar-actions">
@@ -392,7 +568,6 @@
           </div>
         </div>
 
-        <!-- Panel colapsable de filtros -->
         <div id="rep-filtros-panel" class="report-filters-panel">
           <div id="rep-chips-rango" class="report-chips-row">
             <button type="button" class="btn-chip" data-action="rep-rango" data-rango="hoy">Hoy</button>
@@ -435,20 +610,15 @@
           </div>
         </div>
 
-        <!-- Tarjetas KPI -->
         <div id="rep-kpis" class="kpi-grid"></div>
-
-        <!-- Barra visual de proporción Mano de Obra vs Refacciones -->
         <div id="rep-composicion-bar" class="composition-card hidden"></div>
 
-        <!-- Barra de Sub-Pestañas del Dashboard -->
         <div class="report-tabs" role="tablist" aria-label="Secciones del reporte">
-          <button type="button" class="report-tab-btn active" data-action="rep-tab" data-tab="resumen">📊 Resumen y Tendencia</button>
-          <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="equipo">👨‍🔧 Equipo (Mecánicos y Usuarios)</button>
+          <button type="button" class="report-tab-btn active" data-action="rep-tab" data-tab="resumen">📊 Resumen, Caja y Tendencia</button>
+          <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="equipo">👨‍🔧 Mecánicos, Tiempos y Comisiones</button>
           <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="ordenes">📋 Detalle de Órdenes <span id="rep-tab-count-ordenes" class="tab-count">0</span></button>
         </div>
 
-        <!-- PESTAÑA 1: RESUMEN EJECUTIVO Y TENDENCIA -->
         <div id="rep-tab-resumen" class="report-tab-content">
           <div class="report-panel" style="margin-bottom: 16px;">
             <div class="report-panel-header">
@@ -458,23 +628,28 @@
             <div id="rep-grafica-tendencia"></div>
           </div>
 
-          <div class="report-grid-2">
+          <div class="report-grid-2" style="margin-bottom: 16px;">
             <div class="report-panel">
               <h3>📌 Resumen por Estado</h3>
               <div id="rep-por-estado" class="table-responsive"></div>
             </div>
             <div class="report-panel">
-              <h3>🔧 Top Refacciones Vendidas</h3>
-              <div id="rep-top-refacciones" class="table-responsive"></div>
+              <h3>💳 Cobros por Método de Pago</h3>
+              <div id="rep-por-metodo-pago" class="table-responsive"></div>
             </div>
+          </div>
+
+          <div class="report-panel">
+            <h3>🔧 Top Refacciones Vendidas</h3>
+            <div id="rep-top-refacciones" class="table-responsive"></div>
           </div>
         </div>
 
-        <!-- PESTAÑA 2: PRODUCTIVIDAD DEL EQUIPO -->
         <div id="rep-tab-equipo" class="report-tab-content hidden">
+          <p id="rep-comisiones-resumen" class="srv-stock-note" style="margin-bottom: 12px;"></p>
           <div class="report-grid-team">
             <div class="report-panel">
-              <h3>👨‍🔧 Productividad por Mecánico</h3>
+              <h3>👨‍🔧 Productividad, Tiempos y Comisiones por Mecánico</h3>
               <div id="rep-por-mecanico" class="table-responsive"></div>
             </div>
             <div class="report-panel">
@@ -484,7 +659,6 @@
           </div>
         </div>
 
-        <!-- PESTAÑA 3: DETALLE DE ÓRDENES -->
         <div id="rep-tab-ordenes" class="report-tab-content hidden">
           <div class="report-panel">
             <div class="report-orders-toolbar">
@@ -509,7 +683,7 @@
     </section>
 
     <!-- =========================================================
-         PANTALLA 6: EXPEDIENTE DIGITAL DEL CLIENTE (VEHÍCULOS EN FILAS)
+         PANTALLA 6: EXPEDIENTE DIGITAL DEL CLIENTE / FLOTILLA
          ========================================================= -->
     <section id="vista-expediente" class="app-view hidden">
       <div class="view-header-bar">
@@ -522,14 +696,19 @@
 
       <div id="expediente-cliente" class="card">
         <div class="header-expediente">
-          <h2 id="exp-nombre" style="margin-bottom: 0;">Cliente</h2>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <h2 id="exp-nombre" style="margin-bottom: 0;">Cliente</h2>
+            <span id="exp-badge-flotilla" class="badge badge-flotilla hidden">🏢 FLOTILLA</span>
+          </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btn-exp-estado-cuenta-pdf" class="btn btn-sm" style="background: #0ea5e9; color: #fff;">📄 Estado de Cuenta PDF</button>
             <button type="button" id="btn-editar-cliente" class="btn btn-secondary btn-sm">✏️ Editar Cliente</button>
             <button type="button" id="btn-eliminar-cliente" class="btn btn-danger btn-sm hidden">🗑️ Eliminar Cliente</button>
           </div>
         </div>
 
         <div id="exp-datos" class="client-details"></div>
+        <div id="exp-resumen-cuenta" class="kpi-grid hidden" style="margin-top: 12px; margin-bottom: 0;"></div>
 
         <hr>
 
@@ -611,7 +790,7 @@
     </div>
   </div>
 
-  <!-- MODAL: Restablecer Contraseña de Usuario (Solo Admin, input enmascarado) -->
+  <!-- MODAL: Restablecer Contraseña de Usuario (Solo Admin) -->
   <div id="modal-reset-password" class="modal modal-top hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-reset-pass">
     <div class="modal-content" style="max-width: 440px;">
       <h3 id="titulo-modal-reset-pass">🔑 Restablecer Contraseña</h3>
@@ -634,8 +813,8 @@
 
   <!-- MODAL: Configuración y Branding del Taller (Solo Admin) -->
   <div id="modal-config-taller" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-config">
-    <div class="modal-content" style="max-width: 580px; max-height: 92vh; overflow-y: auto;">
-      <h3 id="titulo-modal-config">⚙️ Personalizar Taller y Logo</h3>
+    <div class="modal-content" style="max-width: 600px; max-height: 92vh; overflow-y: auto;">
+      <h3 id="titulo-modal-config">⚙️ Personalizar Taller, Comisiones y Google Maps</h3>
       <form id="form-config-taller">
         <input type="hidden" id="cfg-logo-url">
         <input type="hidden" id="cfg-logo-public-id">
@@ -677,6 +856,17 @@
         <label for="cfg-direccion">Dirección del Taller</label>
         <input type="text" id="cfg-direccion" maxlength="255" placeholder="Ej. Av. Juárez #123, Col. Centro">
 
+        <div style="display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px;">
+          <div>
+            <label for="cfg-comision-default">👨‍🔧 % Comisión Default (Mano Obra)</label>
+            <input type="number" id="cfg-comision-default" min="0" max="100" step="0.5" placeholder="Ej. 20">
+          </div>
+          <div>
+            <label for="cfg-google-maps-url">⭐ URL Reseñas Google Maps</label>
+            <input type="url" id="cfg-google-maps-url" maxlength="500" placeholder="https://g.page/r/.../review">
+          </div>
+        </div>
+
         <div class="modal-actions">
           <button type="submit" id="btn-guardar-config" class="btn">💾 Guardar Configuración</button>
           <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
@@ -704,20 +894,81 @@
     </div>
   </div>
 
-  <!-- MODAL: Editar Cliente -->
+  <!-- MODAL: Editar Cliente (con Datos Fiscales y Modo Flotilla) -->
   <div id="modal-cliente" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-cliente">
-    <div class="modal-content">
+    <div class="modal-content" style="max-width: 620px; max-height: 92vh; overflow-y: auto;">
       <h3 id="titulo-modal-cliente">Editar Información del Cliente</h3>
       <form id="form-edit-cliente">
         <input type="hidden" id="edit-cli-id">
-        <label for="edit-cli-nombre">Nombre Completo</label>
+        <label for="edit-cli-nombre">Nombre Completo / Comercial *</label>
         <input type="text" id="edit-cli-nombre" required maxlength="150">
-        <label for="edit-cli-telefono">Teléfono / WhatsApp</label>
-        <input type="text" id="edit-cli-telefono" required maxlength="30">
-        <label for="edit-cli-email">Correo Electrónico</label>
-        <input type="email" id="edit-cli-email" maxlength="150">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label for="edit-cli-telefono">Teléfono / WhatsApp *</label>
+            <input type="text" id="edit-cli-telefono" required maxlength="30">
+          </div>
+          <div>
+            <label for="edit-cli-email">Correo Electrónico</label>
+            <input type="email" id="edit-cli-email" maxlength="150">
+          </div>
+        </div>
         <label for="edit-cli-notas">Notas Generales</label>
         <textarea id="edit-cli-notas" rows="2" maxlength="500"></textarea>
+
+        <details class="optional-fieldset" id="edit-cli-flotilla-details">
+          <summary>🏢 Modo Flotilla / Cliente Corporativo (Opcional)</summary>
+          <div class="optional-fieldset-body">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="edit-cli-es-flotilla">
+              <span>Activar como Cuenta de Flotilla / Empresa</span>
+            </label>
+            <div style="display: grid; grid-template-columns: 1.4fr 1fr 0.8fr; gap: 10px;">
+              <div>
+                <label for="edit-cli-empresa-contacto">Responsable / Contacto</label>
+                <input type="text" id="edit-cli-empresa-contacto" maxlength="150">
+              </div>
+              <div>
+                <label for="edit-cli-limite-credito">Límite Crédito ($)</label>
+                <input type="number" id="edit-cli-limite-credito" min="0" step="0.01">
+              </div>
+              <div>
+                <label for="edit-cli-dias-credito">Días Crédito</label>
+                <input type="number" id="edit-cli-dias-credito" min="0" step="1">
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <details class="optional-fieldset" id="edit-cli-fiscal-details">
+          <summary>🧾 Datos Fiscales / Facturación (Opcional)</summary>
+          <div class="optional-fieldset-body">
+            <div style="display: grid; grid-template-columns: 1fr 1.5fr 0.7fr; gap: 10px;">
+              <div>
+                <label for="edit-cli-rfc">RFC</label>
+                <input type="text" id="edit-cli-rfc" maxlength="13">
+              </div>
+              <div>
+                <label for="edit-cli-razon-social">Razón Social</label>
+                <input type="text" id="edit-cli-razon-social" maxlength="255">
+              </div>
+              <div>
+                <label for="edit-cli-cp-fiscal">C.P. Fiscal</label>
+                <input type="text" id="edit-cli-cp-fiscal" maxlength="10">
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+              <div>
+                <label for="edit-cli-regimen-fiscal">Régimen Fiscal</label>
+                <input type="text" id="edit-cli-regimen-fiscal" list="datalist-regimenes-sat" maxlength="120">
+              </div>
+              <div>
+                <label for="edit-cli-uso-cfdi">Uso de CFDI</label>
+                <input type="text" id="edit-cli-uso-cfdi" list="datalist-usos-cfdi" maxlength="80">
+              </div>
+            </div>
+          </div>
+        </details>
+
         <div class="modal-actions">
           <button type="submit" class="btn">Guardar Cambios</button>
           <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
@@ -726,22 +977,55 @@
     </div>
   </div>
 
-  <!-- MODAL: Registrar / Editar Vehículo -->
+  <!-- MODAL: Registrar / Editar Vehículo (con Decodificador de VIN automático) -->
   <div id="modal-vehiculo" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-veh-titulo">
-    <div class="modal-content">
+    <div class="modal-content" style="max-width: 540px; max-height: 92vh; overflow-y: auto;">
       <h3 id="modal-veh-titulo">Vehículo</h3>
       <form id="form-vehiculo">
         <input type="hidden" id="veh-id">
-        <label for="veh-marca">Marca *</label>
-        <input type="text" id="veh-marca" required maxlength="60">
-        <label for="veh-modelo">Modelo *</label>
-        <input type="text" id="veh-modelo" required maxlength="60">
-        <label for="veh-anio">Año *</label>
-        <input type="number" id="veh-anio" required min="1900" max="2100">
-        <label for="veh-placas">Placas / Matrícula *</label>
-        <input type="text" id="veh-placas" required maxlength="25">
-        <label for="veh-km">Kilometraje Actual</label>
-        <input type="number" id="veh-km" min="0">
+
+        <div class="vin-decoder-box">
+          <label for="veh-vin" style="margin-top: 0; color: var(--evidence-title);">🔢 Número de Serie / VIN (Opcional — 17 caracteres)</label>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <input type="text" id="veh-vin" maxlength="17" placeholder="Ej. 3N1CN7AD0KL812345" style="flex: 1; min-width: 190px; font-family: monospace; text-transform: uppercase;">
+            <button type="button" id="btn-decodificar-vin" class="btn btn-sm" style="background: #0284c7; color: #fff;">🔎 Decodificar VIN</button>
+          </div>
+          <span id="veh-vin-estado" style="display: block; font-size: 0.78rem; color: var(--text-muted); margin-top: 5px;"></span>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label for="veh-marca">Marca *</label>
+            <input type="text" id="veh-marca" required maxlength="60">
+          </div>
+          <div>
+            <label for="veh-modelo">Modelo *</label>
+            <input type="text" id="veh-modelo" required maxlength="60">
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 10px;">
+          <div>
+            <label for="veh-anio">Año *</label>
+            <input type="number" id="veh-anio" required min="1900" max="2100">
+          </div>
+          <div>
+            <label for="veh-placas">Placas / Matrícula *</label>
+            <input type="text" id="veh-placas" required maxlength="25">
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px;">
+          <div>
+            <label for="veh-km">Kilometraje Actual</label>
+            <input type="number" id="veh-km" min="0">
+          </div>
+          <div>
+            <label for="veh-motor">Motor / Cilindraje (Opcional)</label>
+            <input type="text" id="veh-motor" maxlength="100" placeholder="Ej. 1.6L · 4 Cil. · Gasolina">
+          </div>
+        </div>
+
         <div class="modal-actions">
           <button type="submit" class="btn">Guardar Vehículo</button>
           <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
@@ -752,11 +1036,22 @@
 
   <!-- MODAL: Registrar / Editar Orden de Servicio o Cotización -->
   <div id="modal-servicio" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-srv-titulo">
-    <div class="modal-content" style="max-width: 680px; max-height: 92vh; overflow-y: auto;">
+    <div class="modal-content" style="max-width: 700px; max-height: 92vh; overflow-y: auto;">
       <h3 id="modal-srv-titulo">Orden de Servicio</h3>
       <form id="form-servicio" novalidate>
         <input type="hidden" id="srv-id">
         <input type="hidden" id="srv-vehiculo-id">
+
+        <!-- SELECTOR RÁPIDO DE PAQUETE DE SERVICIO -->
+        <div class="pkg-picker-box">
+          <div style="font-size: 0.8rem; font-weight: 700; color: #34d399; margin-bottom: 6px;">🧰 Aplicar Paquete de Servicio Reutilizable (Opcional)</div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <select id="srv-paquete-select" aria-label="Paquete de servicio" style="flex: 1; min-width: 220px;">
+              <option value="">-- Selecciona un paquete prearmado --</option>
+            </select>
+            <button type="button" id="btn-aplicar-paquete" class="btn btn-sm btn-approve">⚡ Aplicar Paquete</button>
+          </div>
+        </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
           <div>
@@ -775,7 +1070,6 @@
         <label for="srv-trabajo">Comentarios Generales y Observaciones del Trabajo</label>
         <textarea id="srv-trabajo" rows="2" maxlength="1000" placeholder="Observaciones adicionales, estado del vehículo, etc."></textarea>
 
-        <!-- SECCIÓN DINÁMICA: Añadir Refacciones (Desde Inventario o Manual) -->
         <label style="color: var(--accent); margin-top: 15px;">🛠️ Refacciones / Piezas Utilizadas</label>
 
         <div class="inv-picker-box">
@@ -813,7 +1107,7 @@
           </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr 0.7fr; gap: 10px;">
           <div>
             <label for="srv-estado">Estado del Servicio</label>
             <select id="srv-estado">
@@ -827,6 +1121,10 @@
             <label for="srv-mecanico">👨‍🔧 Mecánico Asignado</label>
             <input type="text" id="srv-mecanico" list="datalist-mecanicos" maxlength="120" placeholder="Nombre del mecánico (opcional)">
             <datalist id="datalist-mecanicos"></datalist>
+          </div>
+          <div>
+            <label for="srv-comision-pct">% Comisión (0=default)</label>
+            <input type="number" id="srv-comision-pct" min="0" max="100" step="0.5" value="0">
           </div>
         </div>
         <p id="srv-stock-aviso" class="srv-stock-note hidden"></p>
@@ -939,6 +1237,176 @@
     </div>
   </div>
 
+  <!-- MODAL: Crear / Editar Paquete de Servicio Reutilizable (Solo Admin) -->
+  <div id="modal-paquete" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-pkg-titulo">
+    <div class="modal-content" style="max-width: 650px; max-height: 92vh; overflow-y: auto;">
+      <h3 id="modal-pkg-titulo">🧰 Nuevo Paquete de Servicio</h3>
+      <form id="form-paquete">
+        <input type="hidden" id="pkg-id">
+
+        <label for="pkg-nombre">Nombre del Paquete *</label>
+        <input type="text" id="pkg-nombre" required maxlength="150" placeholder="Ej. Afinación Menor 4 Cilindros (Sintético)">
+
+        <label for="pkg-diagnostico">Motivo / Descripción Predeterminada</label>
+        <textarea id="pkg-diagnostico" rows="2" maxlength="1000" placeholder="Ej. Servicio de afinación menor preventiva"></textarea>
+
+        <label for="pkg-trabajo">Observaciones / Alcance del Trabajo</label>
+        <textarea id="pkg-trabajo" rows="2" maxlength="1000" placeholder="Ej. Cambio de aceite, filtro de aceite, filtro de aire, revisión de niveles"></textarea>
+
+        <label style="color: var(--accent); margin-top: 12px;">🛠️ Refacciones Incluidas en el Paquete</label>
+        <div class="inv-picker-box">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <select id="pkg-inv-producto" aria-label="Producto de inventario para paquete" style="flex: 2.5; min-width: 200px;">
+              <option value="">-- Agregar producto del inventario --</option>
+            </select>
+            <input type="number" id="pkg-inv-cantidad" min="1" value="1" aria-label="Cantidad" style="width: 80px; flex: 0 0 auto;">
+            <button type="button" id="btn-pkg-add-inv" class="btn btn-sm" style="background: #14b8a6; color: #042f2e;">📦 Agregar</button>
+          </div>
+        </div>
+        <div style="display: flex; gap: 8px; margin: 6px 0 8px 0; flex-wrap: wrap;">
+          <input type="text" id="pkg-ref-nombre" maxlength="120" placeholder="O refacción manual..." style="flex: 2; min-width: 170px;">
+          <input type="number" id="pkg-ref-precio" step="0.01" min="0" placeholder="Precio ($)" style="flex: 1; min-width: 90px;">
+          <button type="button" id="btn-pkg-add-manual" class="btn btn-sm" style="background: #3b82f6; color: #fff;">➕ Manual</button>
+        </div>
+        <div id="pkg-lista-refacciones" style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px;"></div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+          <div>
+            <label for="pkg-mano-obra">Mano de Obra ($)</label>
+            <input type="number" id="pkg-mano-obra" step="0.01" min="0" value="0">
+          </div>
+          <div>
+            <label for="pkg-proximo-meses">Próximo Serv. (+Meses)</label>
+            <input type="number" id="pkg-proximo-meses" min="0" step="1" value="6">
+          </div>
+          <div>
+            <label for="pkg-proximo-km">Próximo Serv. (+KM)</label>
+            <input type="number" id="pkg-proximo-km" min="0" step="500" value="10000">
+          </div>
+        </div>
+
+        <label for="pkg-proximo-motivo">Motivo Recordatorio Próximo Servicio</label>
+        <input type="text" id="pkg-proximo-motivo" maxlength="200" placeholder="Ej. Próximo cambio de aceite y filtros">
+
+        <div class="modal-actions">
+          <button type="submit" id="btn-guardar-paquete" class="btn">💾 Guardar Paquete</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Pagos Parciales, Anticipos y Métodos de Pago -->
+  <div id="modal-pagos" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-pagos-titulo">
+    <div class="modal-content" style="max-width: 620px; max-height: 92vh; overflow-y: auto;">
+      <h3 id="modal-pagos-titulo">💳 Pagos y Anticipos de la Orden</h3>
+      <div id="pagos-resumen-kpi" class="kpi-grid" style="margin-top: 8px; margin-bottom: 14px;"></div>
+
+      <form id="form-nuevo-pago" class="report-filters-panel" style="margin-bottom: 14px;">
+        <input type="hidden" id="pago-servicio-id">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+          <strong style="font-size: 0.9rem; color: var(--text-strong);">➕ Registrar Abono / Anticipo</strong>
+          <button type="button" id="btn-pago-liquidar" class="btn-chip">💯 Liquidar Saldo</button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+          <div>
+            <label for="pago-monto" style="margin-top: 0;">Monto ($) *</label>
+            <input type="number" id="pago-monto" required step="0.01" min="0.01" placeholder="0.00">
+          </div>
+          <div>
+            <label for="pago-metodo" style="margin-top: 0;">Método de Pago *</label>
+            <select id="pago-metodo">
+              <option value="Efectivo">💵 Efectivo</option>
+              <option value="Tarjeta">💳 Tarjeta</option>
+              <option value="Transferencia">🏦 Transferencia SPEI</option>
+              <option value="Otro">📝 Otro</option>
+            </select>
+          </div>
+          <div>
+            <label for="pago-fecha" style="margin-top: 0;">Fecha</label>
+            <input type="date" id="pago-fecha">
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px;">
+          <div>
+            <label for="pago-referencia">Referencia / Folio (Opcional)</label>
+            <input type="text" id="pago-referencia" maxlength="120" placeholder="Ej. SPEI-4891 / Ticket 12">
+          </div>
+          <div>
+            <label for="pago-notas">Notas (Opcional)</label>
+            <input type="text" id="pago-notas" maxlength="300" placeholder="Ej. Anticipo para refacciones">
+          </div>
+        </div>
+        <div style="margin-top: 10px; text-align: right;">
+          <button type="submit" id="btn-guardar-pago" class="btn btn-approve btn-sm">💾 Registrar Pago</button>
+        </div>
+      </form>
+
+      <h4 style="color: var(--text-strong); margin-bottom: 8px; font-size: 0.92rem;">Historial de Abonos Registrados</h4>
+      <div id="lista-pagos-orden" class="results-list"></div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Inspección Digital Multipunto (DVI tipo Semáforo) -->
+  <div id="modal-dvi" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-dvi-titulo">
+    <div class="modal-content" style="max-width: 780px; max-height: 92vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+        <h3 id="modal-dvi-titulo" style="margin: 0;">🩺 Inspección Digital Multipunto (DVI)</h3>
+        <div id="dvi-resumen-semaforo" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
+      </div>
+      <p id="dvi-subtitulo-auto" style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 10px;"></p>
+
+      <form id="form-dvi">
+        <input type="hidden" id="dvi-servicio-id">
+
+        <div class="report-filters-panel" style="margin-bottom: 12px;">
+          <div style="display: grid; grid-template-columns: 0.9fr 1.6fr; gap: 10px;">
+            <div>
+              <label for="dvi-combustible" style="margin-top: 0;">⛽ Nivel de Combustible</label>
+              <select id="dvi-combustible">
+                <option value="">-- Seleccionar --</option>
+                <option value="Reserva">Reserva</option>
+                <option value="1/4">1/4 Tanque</option>
+                <option value="1/2">1/2 Tanque</option>
+                <option value="3/4">3/4 Tanque</option>
+                <option value="Lleno">Tanque Lleno</option>
+              </select>
+            </div>
+            <div>
+              <label for="dvi-testigos" style="margin-top: 0;">⚠️ Testigos Encendidos en Tablero</label>
+              <input type="text" id="dvi-testigos" maxlength="250" placeholder="Ej. Check Engine, ABS, Bolsa de aire (o Ninguno)">
+            </div>
+          </div>
+
+          <div class="dvi-accesorios-grid">
+            <label class="checkbox-inline"><input type="checkbox" id="dvi-acc-refaccion"><span>Llanta refacción</span></label>
+            <label class="checkbox-inline"><input type="checkbox" id="dvi-acc-gato"><span>Gato y llave</span></label>
+            <label class="checkbox-inline"><input type="checkbox" id="dvi-acc-birlo"><span>Birlo de seguridad</span></label>
+            <label class="checkbox-inline"><input type="checkbox" id="dvi-acc-tapetes"><span>Tapetes</span></label>
+            <label class="checkbox-inline"><input type="checkbox" id="dvi-acc-estereo"><span>Estéreo / Pantalla</span></label>
+            <label class="checkbox-inline"><input type="checkbox" id="dvi-acc-tarjeta"><span>Tarjeta circulación</span></label>
+          </div>
+        </div>
+
+        <div id="dvi-checklist-contenedor" class="dvi-checklist-wrap"></div>
+
+        <label for="dvi-observaciones">Observaciones Generales / Trabajos Recomendados a Futuro</label>
+        <textarea id="dvi-observaciones" rows="2" maxlength="600" placeholder="Detalles adicionales de la inspección o trabajos diferidos..."></textarea>
+
+        <div class="modal-actions" style="flex-wrap: wrap;">
+          <button type="button" id="btn-dvi-pdf" class="btn btn-sm" style="background: #10b981; color: #fff;">📄 Descargar DVI PDF</button>
+          <a id="btn-dvi-whatsapp" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Enviar Resumen WA</a>
+          <button type="submit" id="btn-guardar-dvi" class="btn">💾 Guardar Inspección</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cerrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL: Confirmación Global Personalizada -->
   <div id="modal-confirmar" class="modal modal-confirm hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-titulo" aria-describedby="confirm-mensaje">
     <div class="modal-content" style="max-width: 440px;">
@@ -960,6 +1428,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=18"></script>
+  <script type="module" src="js/main.js?v=19"></script>
 </body>
 </html>

@@ -92,7 +92,18 @@ if (usePostgres) {
     // Solo sentencias seguras e idempotentes (IF NOT EXISTS) — sin cambios destructivos sobre la BD de producción
     const comandosInit = [
       `CREATE TABLE IF NOT EXISTS clientes (id SERIAL PRIMARY KEY, nombre VARCHAR(255) NOT NULL, telefono VARCHAR(50) NOT NULL UNIQUE, email VARCHAR(255), notas TEXT, fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
+      `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS rfc VARCHAR(20) DEFAULT ''`,
+      `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS razon_social VARCHAR(255) DEFAULT ''`,
+      `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS regimen_fiscal VARCHAR(120) DEFAULT ''`,
+      `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS codigo_postal_fiscal VARCHAR(10) DEFAULT ''`,
+      `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS uso_cfdi VARCHAR(80) DEFAULT ''`,
+      `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS es_flotilla INTEGER DEFAULT 0`,
+      `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS empresa_contacto VARCHAR(150) DEFAULT ''`,
+      `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS limite_credito NUMERIC(12,2) DEFAULT 0`,
+      `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS dias_credito INTEGER DEFAULT 0`,
       `CREATE TABLE IF NOT EXISTS vehiculos (id SERIAL PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, marca VARCHAR(100) NOT NULL, modelo VARCHAR(100) NOT NULL, anio INTEGER NOT NULL, placas VARCHAR(50) NOT NULL UNIQUE, kilometraje INTEGER DEFAULT 0)`,
+      `ALTER TABLE vehiculos ADD COLUMN IF NOT EXISTS vin VARCHAR(25) DEFAULT ''`,
+      `ALTER TABLE vehiculos ADD COLUMN IF NOT EXISTS motor VARCHAR(100) DEFAULT ''`,
       `CREATE TABLE IF NOT EXISTS servicios (id SERIAL PRIMARY KEY, vehiculo_id INTEGER NOT NULL REFERENCES vehiculos(id) ON DELETE CASCADE, fecha VARCHAR(50) NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas NUMERIC(10,2) DEFAULT 0, costo_mano_obra NUMERIC(10,2) DEFAULT 0, estado VARCHAR(50) DEFAULT 'En Proceso', refacciones TEXT, creado_por VARCHAR(100), editado_por VARCHAR(100), proximo_servicio_fecha VARCHAR(50), proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado VARCHAR(120) DEFAULT '', stock_descontado INTEGER DEFAULT 0)`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS refacciones TEXT`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS creado_por VARCHAR(100)`,
@@ -105,7 +116,15 @@ if (usePostgres) {
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS evidencias TEXT DEFAULT '[]'`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS mecanico_asignado VARCHAR(120) DEFAULT ''`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS stock_descontado INTEGER DEFAULT 0`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS inspeccion_dvi TEXT DEFAULT ''`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS tiempo_inicio VARCHAR(40) DEFAULT ''`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS tiempo_segundos INTEGER DEFAULT 0`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS porcentaje_comision NUMERIC(5,2) DEFAULT 0`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS fecha_entrega VARCHAR(50) DEFAULT ''`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS seguimiento_enviado INTEGER DEFAULT 0`,
       `CREATE TABLE IF NOT EXISTS inventario (id SERIAL PRIMARY KEY, codigo VARCHAR(60) DEFAULT '', nombre VARCHAR(180) NOT NULL, categoria VARCHAR(80) DEFAULT 'General', precio NUMERIC(10,2) NOT NULL DEFAULT 0, cantidad INTEGER NOT NULL DEFAULT 0, stock_minimo INTEGER DEFAULT 3, fecha_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
+      `CREATE TABLE IF NOT EXISTS paquetes_servicio (id SERIAL PRIMARY KEY, nombre VARCHAR(150) NOT NULL, descripcion_diagnostico TEXT DEFAULT '', trabajo_realizado TEXT DEFAULT '', costo_mano_obra NUMERIC(10,2) DEFAULT 0, refacciones TEXT DEFAULT '[]', proximo_meses INTEGER DEFAULT 0, proximo_km_delta INTEGER DEFAULT 0, proximo_motivo TEXT DEFAULT '', fecha_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
+      `CREATE TABLE IF NOT EXISTS pagos_servicio (id SERIAL PRIMARY KEY, servicio_id INTEGER NOT NULL REFERENCES servicios(id) ON DELETE CASCADE, fecha VARCHAR(50) NOT NULL, monto NUMERIC(10,2) NOT NULL DEFAULT 0, metodo_pago VARCHAR(40) DEFAULT 'Efectivo', referencia VARCHAR(120) DEFAULT '', notas TEXT DEFAULT '', registrado_por VARCHAR(100) DEFAULT '', fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `CREATE TABLE IF NOT EXISTS usuarios (id SERIAL PRIMARY KEY, username VARCHAR(50) NOT NULL UNIQUE, password VARCHAR(255) NOT NULL, rol VARCHAR(20) DEFAULT 'empleado')`,
       `CREATE TABLE IF NOT EXISTS configuracion (id INTEGER PRIMARY KEY, nombre_taller VARCHAR(150) DEFAULT 'Tu Taller Mecánico', subtitulo VARCHAR(200) DEFAULT 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ', telefono VARCHAR(60) DEFAULT '', direccion VARCHAR(255) DEFAULT '', logo_url TEXT DEFAULT '', logo_public_id VARCHAR(255) DEFAULT '', tema_default VARCHAR(30) DEFAULT 'default')`,
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS telefono VARCHAR(60) DEFAULT ''`,
@@ -113,15 +132,21 @@ if (usePostgres) {
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS logo_url TEXT DEFAULT ''`,
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS logo_public_id VARCHAR(255) DEFAULT ''`,
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS tema_default VARCHAR(30) DEFAULT 'default'`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS comision_mecanico_default NUMERIC(5,2) DEFAULT 0`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS google_maps_review_url TEXT DEFAULT ''`,
       `CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(nombre)`,
+      `CREATE INDEX IF NOT EXISTS idx_clientes_flotilla ON clientes(es_flotilla)`,
       `CREATE INDEX IF NOT EXISTS idx_vehiculos_cliente ON vehiculos(cliente_id)`,
       `CREATE INDEX IF NOT EXISTS idx_vehiculos_placas ON vehiculos(placas)`,
+      `CREATE INDEX IF NOT EXISTS idx_vehiculos_vin ON vehiculos(vin)`,
       `CREATE INDEX IF NOT EXISTS idx_servicios_vehiculo ON servicios(vehiculo_id)`,
       `CREATE INDEX IF NOT EXISTS idx_servicios_estado ON servicios(estado)`,
       `CREATE INDEX IF NOT EXISTS idx_servicios_fecha ON servicios(fecha)`,
       `CREATE INDEX IF NOT EXISTS idx_servicios_proximo ON servicios(proximo_servicio_fecha)`,
       `CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`,
-      `CREATE INDEX IF NOT EXISTS idx_inventario_nombre ON inventario(nombre)`
+      `CREATE INDEX IF NOT EXISTS idx_inventario_nombre ON inventario(nombre)`,
+      `CREATE INDEX IF NOT EXISTS idx_pagos_servicio ON pagos_servicio(servicio_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_pagos_fecha ON pagos_servicio(fecha)`
     ];
 
     for (const sql of comandosInit) {
@@ -228,7 +253,18 @@ if (usePostgres) {
       db.serialize(() => {
         db.run('PRAGMA foreign_keys = ON');
         db.run(`CREATE TABLE IF NOT EXISTS clientes (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, telefono TEXT NOT NULL UNIQUE, email TEXT, notas TEXT, fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+        db.run(`ALTER TABLE clientes ADD COLUMN rfc TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE clientes ADD COLUMN razon_social TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE clientes ADD COLUMN regimen_fiscal TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE clientes ADD COLUMN codigo_postal_fiscal TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE clientes ADD COLUMN uso_cfdi TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE clientes ADD COLUMN es_flotilla INTEGER DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE clientes ADD COLUMN empresa_contacto TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE clientes ADD COLUMN limite_credito REAL DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE clientes ADD COLUMN dias_credito INTEGER DEFAULT 0`, () => {});
         db.run(`CREATE TABLE IF NOT EXISTS vehiculos (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL, marca TEXT NOT NULL, modelo TEXT NOT NULL, anio INTEGER NOT NULL, placas TEXT NOT NULL UNIQUE, kilometraje INTEGER DEFAULT 0, FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE)`);
+        db.run(`ALTER TABLE vehiculos ADD COLUMN vin TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE vehiculos ADD COLUMN motor TEXT DEFAULT ''`, () => {});
         db.run(`CREATE TABLE IF NOT EXISTS servicios (id INTEGER PRIMARY KEY AUTOINCREMENT, vehiculo_id INTEGER NOT NULL, fecha TEXT NOT NULL, diagnostico TEXT NOT NULL, trabajo_realizado TEXT, costo_piezas REAL DEFAULT 0, costo_mano_obra REAL DEFAULT 0, estado TEXT DEFAULT 'En Proceso', refacciones TEXT, creado_por TEXT, editado_por TEXT, proximo_servicio_fecha TEXT, proximo_servicio_km INTEGER DEFAULT 0, proximo_motivo TEXT, aviso_enviado INTEGER DEFAULT 0, kilometraje_ingreso INTEGER DEFAULT 0, evidencias TEXT DEFAULT '[]', mecanico_asignado TEXT DEFAULT '', stock_descontado INTEGER DEFAULT 0, FOREIGN KEY (vehiculo_id) REFERENCES vehiculos(id) ON DELETE CASCADE)`);
         db.run(`ALTER TABLE servicios ADD COLUMN refacciones TEXT`, () => {});
         db.run(`ALTER TABLE servicios ADD COLUMN creado_por TEXT`, () => {});
@@ -241,22 +277,36 @@ if (usePostgres) {
         db.run(`ALTER TABLE servicios ADD COLUMN evidencias TEXT DEFAULT '[]'`, () => {});
         db.run(`ALTER TABLE servicios ADD COLUMN mecanico_asignado TEXT DEFAULT ''`, () => {});
         db.run(`ALTER TABLE servicios ADD COLUMN stock_descontado INTEGER DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN inspeccion_dvi TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN tiempo_inicio TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN tiempo_segundos INTEGER DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN porcentaje_comision REAL DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN fecha_entrega TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN seguimiento_enviado INTEGER DEFAULT 0`, () => {});
         db.run(`CREATE TABLE IF NOT EXISTS inventario (id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT DEFAULT '', nombre TEXT NOT NULL, categoria TEXT DEFAULT 'General', precio REAL NOT NULL DEFAULT 0, cantidad INTEGER NOT NULL DEFAULT 0, stock_minimo INTEGER DEFAULT 3, fecha_actualizacion DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+        db.run(`CREATE TABLE IF NOT EXISTS paquetes_servicio (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, descripcion_diagnostico TEXT DEFAULT '', trabajo_realizado TEXT DEFAULT '', costo_mano_obra REAL DEFAULT 0, refacciones TEXT DEFAULT '[]', proximo_meses INTEGER DEFAULT 0, proximo_km_delta INTEGER DEFAULT 0, proximo_motivo TEXT DEFAULT '', fecha_actualizacion DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+        db.run(`CREATE TABLE IF NOT EXISTS pagos_servicio (id INTEGER PRIMARY KEY AUTOINCREMENT, servicio_id INTEGER NOT NULL, fecha TEXT NOT NULL, monto REAL NOT NULL DEFAULT 0, metodo_pago TEXT DEFAULT 'Efectivo', referencia TEXT DEFAULT '', notas TEXT DEFAULT '', registrado_por TEXT DEFAULT '', fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (servicio_id) REFERENCES servicios(id) ON DELETE CASCADE)`);
         db.run(`CREATE TABLE IF NOT EXISTS configuracion (id INTEGER PRIMARY KEY, nombre_taller TEXT DEFAULT 'Tu Taller Mecánico', subtitulo TEXT DEFAULT 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ', telefono TEXT DEFAULT '', direccion TEXT DEFAULT '', logo_url TEXT DEFAULT '', logo_public_id TEXT DEFAULT '', tema_default TEXT DEFAULT 'default')`);
         db.run(`ALTER TABLE configuracion ADD COLUMN telefono TEXT DEFAULT ''`, () => {});
         db.run(`ALTER TABLE configuracion ADD COLUMN direccion TEXT DEFAULT ''`, () => {});
         db.run(`ALTER TABLE configuracion ADD COLUMN logo_url TEXT DEFAULT ''`, () => {});
         db.run(`ALTER TABLE configuracion ADD COLUMN logo_public_id TEXT DEFAULT ''`, () => {});
         db.run(`ALTER TABLE configuracion ADD COLUMN tema_default TEXT DEFAULT 'default'`, () => {});
+        db.run(`ALTER TABLE configuracion ADD COLUMN comision_mecanico_default REAL DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE configuracion ADD COLUMN google_maps_review_url TEXT DEFAULT ''`, () => {});
         db.run(`CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(nombre)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_clientes_flotilla ON clientes(es_flotilla)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_vehiculos_cliente ON vehiculos(cliente_id)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_vehiculos_placas ON vehiculos(placas)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_vehiculos_vin ON vehiculos(vin)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_vehiculo ON servicios(vehiculo_id)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_estado ON servicios(estado)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_fecha ON servicios(fecha)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_proximo ON servicios(proximo_servicio_fecha)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_inventario_nombre ON inventario(nombre)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_pagos_servicio ON pagos_servicio(servicio_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_pagos_fecha ON pagos_servicio(fecha)`);
         db.run(`CREATE TABLE IF NOT EXISTS usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, rol TEXT DEFAULT 'empleado')`, (err) => {
           if (err) return reject(err);
           Promise.all([crearAdminPorDefecto(), inicializarConfiguracion()])

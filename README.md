@@ -4,14 +4,14 @@ Aplicación web full-stack para gestionar un taller mecánico: clientes, vehícu
 
 ## Características principales
 
-- **Buscador omnicanal**: localiza clientes y vehículos por teléfono, nombre, correo, placas, marca o modelo.
-- **Expediente digital e historial clínico**: vehículos en filas seleccionables, actualización automática de kilometraje y orden cronológico más reciente arriba.
-- **Control visual de patio (Kanban + Vista Lista)**: tablero Drag & Drop (`Cotización`, `En Proceso`, `Completado`), contadores en vivo, semáforo de estancia y vista lista filtrada y paginada en servidor.
-- **Órdenes de servicio y cotizaciones**: desglose dinámico de refacciones (de inventario o manuales), recálculo de costos en servidor, asignación de mecánico con autocompletado y aprobación rápida (`Cotización -> En Proceso`).
-- **Administración de inventarios**: catálogo con SKU, categoría, precio, alertas de stock bajo/agotado, ajuste atómico de existencias y descuento/devolución transaccional de stock según el estado de cada orden.
-- **Evidencia fotográfica**: compresión en cliente, validación por magic bytes en servidor, subida a Cloudinary (o respaldo temporal), limpieza automática de recursos huérfanos al cancelar y visor lightbox.
-- **PDFs reales e impresión**: notas de servicio, cotizaciones, historial clínico del vehículo y reportes financieros con el logo y datos del taller.
-- **Radar de mantenimiento**: alertas de servicios próximos (15 días) o vencidos (excluyendo cotizaciones y recordatorios ya atendidos) con envío directo por WhatsApp.
+- **Buscador omnicanal**: localiza clientes y vehículos por teléfono, nombre, correo, RFC, razón social, placas, VIN, marca o modelo.
+- **Modo Flotillas y Datos Fiscales opcionales**: cuentas corporativas con contacto, límite/días de crédito, estado de cuenta PDF multi-vehículo y campos fiscales CFDI (RFC, Razón Social, Régimen Fiscal, CP y Uso CFDI).
+- **Decodificador automático de VIN**: consulta la API gratuita de NHTSA al capturar un VIN de 17 caracteres para autocompletar Marca, Modelo, Año y Motor.
+- **Paquetes de servicio reutilizables ("Canned Jobs")**: plantillas prearmadas de trabajos frecuentes con refacciones, mano de obra y recordatorios automáticos aplicables en 1 clic.
+- **Pagos parciales y corte de caja**: registro de anticipos y abonos por método de pago (Efectivo, Tarjeta, Transferencia SPEI, Otro), control de saldo pendiente y desglose financiero.
+- **Inspección Digital Multipunto (DVI)**: checklist tipo semáforo (🟢 Bien / 🟡 Vigilar / 🔴 Urgente), combustible, testigos y accesorios recibidos, con exportación a PDF y resumen directo por WhatsApp.
+- **Comisiones y control de tiempos por mecánico**: cronómetro integrado (▶ Iniciar / ⏸ Pausar con auto-pausa al terminar) y cálculo automático de horas trabajadas, tarifa efectiva/hora y comisiones en reportes.
+- **Radar de mantenimiento y seguimiento post-servicio + Google Maps**: recordatorios preventivos y seguimiento a vehículos entregados con enlace directo para solicitar reseñas en Google Maps por WhatsApp.
 - **Reportes financieros y operativos (Admin)**: KPIs, gráfica de tendencia, resumen por estado, productividad por mecánico, órdenes por usuario, top de refacciones y exportación a PDF y Excel (CSV protegido contra inyección de fórmulas).
 - **Personalización del taller (Admin)**: nombre, subtítulo, teléfono, dirección, logo y tema por defecto (**Industrial**, **Oscuro**, **Claro**, **Futurista** y **Clásico Windows 95**).
 - **Seguridad reforzada**: JWT con revocación inmediata al cambiar contraseña o eliminar usuario, `bcrypt`, `helmet` con **Content Security Policy (CSP)** activa, rate limiting en login solo sobre intentos fallidos, notificaciones Toast y modales accesibles (cierre con `Escape` y contraseña enmascarada al restablecer).

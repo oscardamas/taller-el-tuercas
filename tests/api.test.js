@@ -301,6 +301,162 @@ test('Flujo transaccional de órdenes, recálculo de costo_piezas, rollback de s
   assert.equal(invRestored.data.find((p) => p.id === prod.id).cantidad, 4);
 });
 
+test('Flotillas, datos fiscales, paquetes reutilizables, pagos parciales, DVI, cronómetro, comisiones y post-servicio', async () => {
+  // 1. Configurar comisión default (20%) y URL Google Maps
+  const cfgPut = await reqJson('/api/config/taller', {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      nombre_taller: 'Taller Prueba Pro',
+      comision_mecanico_default: 20,
+      google_maps_review_url: 'https://g.page/r/test/review'
+    }
+  });
+  assert.equal(cfgPut.status, 200);
+  assert.equal(cfgPut.data.config.comision_mecanico_default, 20);
+
+  // 2. Crear cliente corporativo / flotilla con datos fiscales opcionales
+  const cliFlot = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      nombre: 'Transportes Maya',
+      telefono: '9849998877',
+      es_flotilla: true,
+      empresa_contacto: 'Ing. Laura',
+      limite_credito: 25000,
+      dias_credito: 30,
+      rfc: 'TMA200101ABC',
+      razon_social: 'TRANSPORTES MAYA SA DE CV',
+      regimen_fiscal: '601 - General de Ley Personas Morales',
+      codigo_postal_fiscal: '77710',
+      uso_cfdi: 'G03 - Gastos en general'
+    }
+  });
+  assert.equal(cliFlot.status, 200);
+
+  const vehFlot = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      cliente_id: cliFlot.data.id,
+      marca: 'Toyota',
+      modelo: 'Hiace',
+      anio: 2023,
+      placas: 'FLT-900',
+      kilometraje: 60000,
+      vin: '3N1CN7AD0KL812345',
+      motor: '2.8L · 4 Cil.'
+    }
+  });
+  assert.equal(vehFlot.status, 200);
+
+  // 3. Crear Paquete de Servicio reutilizable
+  const pkg = await reqJson('/api/paquetes', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      nombre: 'Afinación Menor',
+      descripcion_diagnostico: 'Servicio preventivo 10,000 km',
+      costo_mano_obra: 1000,
+      refacciones: [{ descripcion: 'Kit filtros', precio: 500 }],
+      proximo_meses: 6,
+      proximo_km_delta: 10000
+    }
+  });
+  assert.equal(pkg.status, 200);
+
+  const listaPkgs = await reqJson('/api/paquetes', { token: adminToken });
+  assert.equal(listaPkgs.status, 200);
+  assert.equal(listaPkgs.data[0].total_estimado, 1500);
+
+  // 4. Crear orden En Proceso para la flotilla
+  const srv = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: vehFlot.data.id,
+      diagnostico: 'Servicio preventivo 10,000 km',
+      estado: 'En Proceso',
+      costo_mano_obra: 1000,
+      mecanico_asignado: 'Luis',
+      refacciones: JSON.stringify([{ descripcion: 'Kit filtros', precio: 500 }])
+    }
+  });
+  assert.equal(srv.status, 200);
+
+  // 5. Inspección Digital Multipunto (DVI)
+  const dviRes = await reqJson(`/api/servicios/${srv.data.id}/dvi`, {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      nivel_combustible: '3/4',
+      puntos: [
+        { id: 'balatas_del', categoria: 'Frenos', nombre: 'Balatas delanteras', estado: 'rojo', nota: 'Cambiar urgente' },
+        { id: 'aceite_motor', categoria: 'Motor', nombre: 'Aceite', estado: 'verde', nota: 'OK' }
+      ]
+    }
+  });
+  assert.equal(dviRes.status, 200);
+  assert.equal(dviRes.data.inspeccion_dvi.puntos.length, 2);
+
+  // 6. Control de tiempos del mecánico (ajustar a 120 min = 2 horas)
+  const timeRes = await reqJson(`/api/servicios/${srv.data.id}/tiempo`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { accion: 'ajustar', minutos_manuales: 120 }
+  });
+  assert.equal(timeRes.status, 200);
+  assert.equal(timeRes.data.tiempo_segundos, 7200);
+
+  // 7. Pagos parciales (anticipo $600 Transferencia + validación de no sobrecobro)
+  const pago1 = await reqJson(`/api/servicios/${srv.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 600, metodo_pago: 'Transferencia', referencia: 'SPEI-001' }
+  });
+  assert.equal(pago1.status, 200);
+  assert.equal(pago1.data.total_pagado, 600);
+  assert.equal(pago1.data.saldo_pendiente, 900);
+  assert.equal(pago1.data.estado_pago, 'Parcial');
+
+  const pagoExceso = await reqJson(`/api/servicios/${srv.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 1000, metodo_pago: 'Efectivo' }
+  });
+  assert.equal(pagoExceso.status, 400);
+
+  // 8. Verificar listado de Flotillas con saldo pendiente = 900
+  const flotillas = await reqJson('/api/clientes/flotillas', { token: adminToken });
+  assert.equal(flotillas.status, 200);
+  const fMaya = flotillas.data.find((f) => f.id === cliFlot.data.id);
+  assert.equal(fMaya.total_facturado, 1500);
+  assert.equal(fMaya.total_pagado, 600);
+  assert.equal(fMaya.saldo_pendiente, 900);
+
+  // 9. Entregar orden y verificar seguimiento post-servicio + reporte de comisiones y caja
+  const entregar = await reqJson(`/api/servicios/${srv.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Entregado' }
+  });
+  assert.equal(entregar.status, 200);
+
+  const postSrv = await reqJson('/api/alertas/post-servicio', { token: adminToken });
+  assert.equal(postSrv.status, 200);
+  assert.ok(postSrv.data.some((p) => p.servicio_id === srv.data.id));
+
+  const rep = await reqJson('/api/reportes/financiero', { token: adminToken });
+  assert.equal(rep.status, 200);
+  assert.equal(rep.data.resumen.total_cobrado, 600);
+  assert.equal(rep.data.resumen.total_comisiones, 200); // 20% de $1,000 mano de obra
+  const mecLuis = rep.data.por_mecanico.find((m) => m.mecanico === 'Luis');
+  assert.equal(mecLuis.horas_trabajadas, 2);
+  assert.equal(mecLuis.comision_total, 200);
+  assert.equal(mecLuis.tarifa_efectiva_hora, 500);
+});
+
 test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {
   for (let i = 0; i < 6; i++) {
     const ok = await reqJson('/api/login', {

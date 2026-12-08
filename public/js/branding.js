@@ -35,6 +35,8 @@ export function aplicarBrandingTaller(cfg = {}) {
     logo_url: esUrlImagenSegura(cfg.logo_url) ? String(cfg.logo_url).trim() : '',
     logo_public_id: String(cfg.logo_public_id || '').trim(),
     tema_default: TEMAS_VALIDOS.includes(cfg.tema_default) ? cfg.tema_default : 'default',
+    comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
+    google_maps_review_url: String(cfg.google_maps_review_url || '').trim(),
     codigo_pais_whatsapp:
       String(cfg.codigo_pais_whatsapp || state.configTallerGlobal.codigo_pais_whatsapp || '52').replace(/\D/g, '') || '52'
   };
@@ -126,6 +128,8 @@ export function abrirModalConfigTaller() {
   setValorElemento('cfg-logo-url', state.configTallerGlobal.logo_url || '');
   setValorElemento('cfg-logo-public-id', state.configTallerGlobal.logo_public_id || '');
   setValorElemento('cfg-tema-default', state.configTallerGlobal.tema_default || 'default');
+  setValorElemento('cfg-comision-default', Number(state.configTallerGlobal.comision_mecanico_default) || 0);
+  setValorElemento('cfg-google-maps-url', state.configTallerGlobal.google_maps_review_url || '');
   const fileInput = document.getElementById('cfg-logo-archivo');
   if (fileInput) fileInput.value = '';
   const estado = document.getElementById('cfg-logo-estado');
@@ -219,7 +223,9 @@ export async function guardarConfigTaller(e) {
     direccion: getValorElemento('cfg-direccion').trim(),
     logo_url: getValorElemento('cfg-logo-url').trim(),
     logo_public_id: getValorElemento('cfg-logo-public-id').trim(),
-    tema_default: getValorElemento('cfg-tema-default', 'default')
+    tema_default: getValorElemento('cfg-tema-default', 'default'),
+    comision_mecanico_default: Math.min(100, Math.max(0, parseFloat(getValorElemento('cfg-comision-default')) || 0)),
+    google_maps_review_url: getValorElemento('cfg-google-maps-url').trim()
   };
 
   if (!payload.nombre_taller) {

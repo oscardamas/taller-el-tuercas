@@ -37,10 +37,44 @@ import {
   eliminarUsuario
 } from './auth.js';
 import {
+  cambiarTabRadar,
   cargarAlertasMantenimiento,
   renderizarAlertasMantenimiento,
-  marcarAvisoEnviado
+  marcarAvisoEnviado,
+  cargarPostServicio,
+  renderizarPostServicio,
+  marcarSeguimientoEnviado
 } from './alertas.js';
+import {
+  cargarFlotillas,
+  iniciarAltaFlotilla
+} from './flotillas.js';
+import {
+  cargarPaquetes,
+  abrirModalPaquete,
+  editarPaquetePorId,
+  guardarPaquete,
+  eliminarPaquetePorId,
+  agregarRefInvPaquete,
+  agregarRefManualPaquete,
+  eliminarRefPaquete
+} from './paquetes.js';
+import {
+  abrirModalPagos,
+  liquidarSaldoPago,
+  registrarNuevoPago,
+  eliminarPagoPorId,
+  registrarOnPagosActualizados
+} from './pagos.js';
+import {
+  abrirModalDVI,
+  cambiarEstadoPuntoDVI,
+  actualizarNotaPuntoDVI,
+  refrescarEnlaceDVI,
+  guardarInspeccionDVI,
+  descargarDviActualPDF,
+  registrarOnDviGuardado
+} from './dvi.js';
 import {
   cargarInventario,
   renderizarTablaInventario,
@@ -56,9 +90,11 @@ import {
 import { cargarListaMecanicos } from './mecanicos.js';
 import {
   abrirModalServicio,
+  aplicarPaqueteEnModalOrden,
   guardarServicio,
   aprobarCotizacion,
   eliminarServicioPorId,
+  controlarTiempoServicio,
   agregarRefaccionDinamica,
   eliminarRefaccionDinamica,
   renderizarRefaccionesFormulario,
@@ -79,11 +115,13 @@ import {
   descargarNotaPDFPorId,
   imprimirNotaPorId,
   descargarHistorialActualPDF,
+  descargarEstadoCuentaActualPDF,
   crearCliente,
   abrirModalEditarCliente,
   guardarEdicionCliente,
   eliminarClienteActual,
   abrirModalVehiculo,
+  decodificarVinFormulario,
   editarVehiculoActual,
   guardarVehiculo,
   eliminarVehiculoActual
@@ -121,15 +159,35 @@ registrarCallbacksServicio({
   recargarClienteActual: recargarClienteYVistaActual,
   recargarPatio: cargarPatioCompleto
 });
+registrarOnPagosActualizados(async () => {
+  if (state.vistaActual === 'vista-estados') {
+    await cargarPatioCompleto();
+  } else if (state.clienteActualId) {
+    await recargarClienteYVistaActual();
+  }
+});
+registrarOnDviGuardado(async () => {
+  if (state.clienteActualId) {
+    await recargarClienteYVistaActual();
+  }
+});
 registrarHookCierreModales(() => {
   limpiarEvidenciasTemporalesSiCancelado();
   limpiarLogoTemporalSiNoGuardado();
 });
 
 registrarHandlersVista({
-  'vista-radar': () => cargarAlertasMantenimiento(),
+  'vista-radar': () => {
+    cargarAlertasMantenimiento();
+    cargarPostServicio();
+  },
   'vista-buscar': () => setTimeout(() => document.getElementById('input-buscar-telefono')?.focus(), 80),
   'vista-registrar': () => setTimeout(() => document.getElementById('cli-nombre')?.focus(), 80),
+  'vista-flotillas': () => cargarFlotillas(),
+  'vista-paquetes': () => {
+    cargarInventario(false);
+    cargarPaquetes(true);
+  },
   'vista-estados': () => {
     cargarListaMecanicos();
     cargarPatioCompleto();
@@ -168,6 +226,9 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('form-edit-cliente')?.addEventListener('submit', guardarEdicionCliente);
   document.getElementById('form-vehiculo')?.addEventListener('submit', guardarVehiculo);
   document.getElementById('form-servicio')?.addEventListener('submit', guardarServicio);
+  document.getElementById('form-paquete')?.addEventListener('submit', guardarPaquete);
+  document.getElementById('form-nuevo-pago')?.addEventListener('submit', registrarNuevoPago);
+  document.getElementById('form-dvi')?.addEventListener('submit', guardarInspeccionDVI);
 
   // --- BOTONES FIJOS DE BARRA Y MODALES ---
   document.getElementById('btn-logout')?.addEventListener('click', cerrarSesion);
@@ -177,22 +238,43 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-subir-logo')?.addEventListener('click', subirLogoTaller);
   document.getElementById('btn-quitar-logo')?.addEventListener('click', quitarLogoFormulario);
 
-  // --- BÚSQUEDA OMNICANAL ---
+  // --- BÚSQUEDA OMNICANAL Y FLOTILLAS ---
   document.getElementById('btn-buscar')?.addEventListener('click', buscarClienteOmnicanal);
   document.getElementById('input-buscar-telefono')?.addEventListener('keyup', (e) => {
     if (e.key === 'Enter') buscarClienteOmnicanal();
   });
+  document.getElementById('btn-nueva-flotilla')?.addEventListener('click', iniciarAltaFlotilla);
+  document.getElementById('btn-actualizar-flotillas')?.addEventListener('click', cargarFlotillas);
 
   // --- EXPEDIENTE Y VEHÍCULO ---
+  document.getElementById('btn-exp-estado-cuenta-pdf')?.addEventListener('click', descargarEstadoCuentaActualPDF);
   document.getElementById('btn-editar-cliente')?.addEventListener('click', abrirModalEditarCliente);
   document.getElementById('btn-eliminar-cliente')?.addEventListener('click', eliminarClienteActual);
   document.getElementById('btn-nuevo-vehiculo')?.addEventListener('click', () => abrirModalVehiculo());
+  document.getElementById('btn-decodificar-vin')?.addEventListener('click', decodificarVinFormulario);
   document.getElementById('btn-hist-editar-auto')?.addEventListener('click', editarVehiculoActual);
   document.getElementById('btn-hist-eliminar-auto')?.addEventListener('click', eliminarVehiculoActual);
   document.getElementById('btn-hist-pdf-historial')?.addEventListener('click', descargarHistorialActualPDF);
   document.getElementById('btn-hist-nueva-orden')?.addEventListener('click', () => {
     if (state.vehiculoSeleccionadoId) abrirModalServicio(state.vehiculoSeleccionadoId);
   });
+
+  // --- PAQUETES DE SERVICIO ---
+  document.getElementById('btn-nuevo-paquete')?.addEventListener('click', () => abrirModalPaquete());
+  document.getElementById('btn-actualizar-paquetes')?.addEventListener('click', () => cargarPaquetes(true));
+  document.getElementById('btn-pkg-add-inv')?.addEventListener('click', agregarRefInvPaquete);
+  document.getElementById('btn-pkg-add-manual')?.addEventListener('click', agregarRefManualPaquete);
+  document.getElementById('btn-aplicar-paquete')?.addEventListener('click', aplicarPaqueteEnModalOrden);
+
+  // --- PAGOS Y DVI ---
+  document.getElementById('btn-pago-liquidar')?.addEventListener('click', liquidarSaldoPago);
+  document.getElementById('btn-dvi-pdf')?.addEventListener('click', descargarDviActualPDF);
+  document.getElementById('dvi-checklist-contenedor')?.addEventListener('input', (e) => {
+    const inp = e.target.closest('.js-dvi-note');
+    if (inp) actualizarNotaPuntoDVI(inp.dataset.puntoId, inp.value);
+  });
+  document.getElementById('form-dvi')?.addEventListener('change', refrescarEnlaceDVI);
+  document.getElementById('dvi-observaciones')?.addEventListener('input', refrescarEnlaceDVI);
 
   // --- MODAL SERVICIO: REFACCIONES, COSTOS Y EVIDENCIAS ---
   document.getElementById('btn-agregar-refaccion')?.addEventListener('click', agregarRefaccionDinamica);
@@ -213,9 +295,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('srv-estado')?.addEventListener('change', actualizarAvisoStockModal);
   document.getElementById('btn-subir-evidencia')?.addEventListener('click', subirEvidenciasSeleccionadas);
 
-  // --- RADAR DE MANTENIMIENTO ---
+  // --- RADAR DE MANTENIMIENTO Y POST-SERVICIO ---
   document.getElementById('filtro-alertas-tipo')?.addEventListener('change', renderizarAlertasMantenimiento);
   document.getElementById('btn-actualizar-alertas')?.addEventListener('click', cargarAlertasMantenimiento);
+  document.getElementById('filtro-postservicio-tipo')?.addEventListener('change', renderizarPostServicio);
+  document.getElementById('btn-actualizar-postservicio')?.addEventListener('click', cargarPostServicio);
 
   // --- PATIO (KANBAN / LISTA) ---
   document.getElementById('btn-patio-modo-kanban')?.addEventListener('click', () => cambiarModoPatio('kanban'));
@@ -367,10 +451,51 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'fecha-proxima':
         establecerFechaProxima(Number(actionEl.dataset.meses));
         break;
+      case 'radar-tab':
+        cambiarTabRadar(actionEl.dataset.tab);
+        break;
       case 'marcar-aviso':
         marcarAvisoEnviado(
           Number(actionEl.dataset.servicioId),
           actionEl.dataset.enviado === 'true'
+        );
+        break;
+      case 'marcar-seguimiento':
+        marcarSeguimientoEnviado(
+          Number(actionEl.dataset.servicioId),
+          actionEl.dataset.enviado === 'true'
+        );
+        break;
+      case 'editar-paquete':
+        editarPaquetePorId(Number(actionEl.dataset.paqueteId));
+        break;
+      case 'eliminar-paquete':
+        eliminarPaquetePorId(Number(actionEl.dataset.paqueteId));
+        break;
+      case 'pkg-eliminar-ref':
+        eliminarRefPaquete(Number(actionEl.dataset.index));
+        break;
+      case 'abrir-pagos':
+        abrirModalPagos(Number(actionEl.dataset.servicioId));
+        break;
+      case 'eliminar-pago':
+        eliminarPagoPorId(Number(actionEl.dataset.pagoId));
+        break;
+      case 'abrir-dvi': {
+        const found = buscarServicioEnGlobal(Number(actionEl.dataset.servicioId));
+        if (found && state.clienteDataGlobal) {
+          abrirModalDVI(found.servicio, found.vehiculo, state.clienteDataGlobal);
+        }
+        break;
+      }
+      case 'dvi-estado':
+        cambiarEstadoPuntoDVI(actionEl.dataset.puntoId, actionEl.dataset.estado);
+        break;
+      case 'toggle-tiempo':
+        controlarTiempoServicio(
+          Number(actionEl.dataset.servicioId),
+          actionEl.dataset.tiempoAccion,
+          actionEl.dataset.origen || 'historial'
         );
         break;
       case 'patio-contador-estado':

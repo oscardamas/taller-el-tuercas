@@ -8,6 +8,8 @@ const authRoutes = require('./routes/auth.routes');
 const clientesRoutes = require('./routes/clientes.routes');
 const vehiculosRoutes = require('./routes/vehiculos.routes');
 const inventarioRoutes = require('./routes/inventario.routes');
+const paquetesRoutes = require('./routes/paquetes.routes');
+const pagosRoutes = require('./routes/pagos.routes');
 const serviciosRoutes = require('./routes/servicios.routes');
 const reportesRoutes = require('./routes/reportes.routes');
 
@@ -84,6 +86,8 @@ function crearApp() {
   app.use(clientesRoutes);
   app.use(vehiculosRoutes);
   app.use(inventarioRoutes);
+  app.use(paquetesRoutes);
+  app.use(pagosRoutes);
   app.use(serviciosRoutes);
   app.use(reportesRoutes);
 

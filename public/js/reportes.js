@@ -208,24 +208,29 @@ function renderizarReporteFinanciero(data) {
 
   document.getElementById('rep-kpis').innerHTML = `
     <div class="kpi-card" style="border-top-color: #10b981;">
-      <div class="kpi-label">Ingresos Totales</div>
+      <div class="kpi-label">Ingresos Facturados</div>
       <div class="kpi-value" style="color: var(--kpi-green);">${formatearMoneda(r.total_ingresos)}</div>
-      <div class="kpi-sub">${r.total_ordenes || 0} órdenes contabilizadas</div>
+      <div class="kpi-sub">${r.total_ordenes || 0} órdenes · Ticket ${formatearMoneda(r.ticket_promedio)}</div>
+    </div>
+    <div class="kpi-card" style="border-top-color: #14b8a6;">
+      <div class="kpi-label">Cobrado en Caja</div>
+      <div class="kpi-value" style="color: var(--kpi-green);">${formatearMoneda(r.total_cobrado)}</div>
+      <div class="kpi-sub">Saldo por cobrar: ${formatearMoneda(r.saldo_por_cobrar)}</div>
     </div>
     <div class="kpi-card" style="border-top-color: #3b82f6;">
       <div class="kpi-label">Mano de Obra</div>
       <div class="kpi-value">${formatearMoneda(r.total_mano_obra)}</div>
-      <div class="kpi-sub">${pctObra.toFixed(1)}% del total</div>
+      <div class="kpi-sub">${pctObra.toFixed(1)}% · ${Number(r.total_horas_trabajadas || 0).toFixed(1)}h registradas</div>
     </div>
     <div class="kpi-card" style="border-top-color: #f59e0b;">
       <div class="kpi-label">Refacciones</div>
       <div class="kpi-value">${formatearMoneda(r.total_piezas)}</div>
       <div class="kpi-sub">${pctPiezas.toFixed(1)}% del total</div>
     </div>
-    <div class="kpi-card" style="border-top-color: #06b6d4;">
-      <div class="kpi-label">Ticket Promedio</div>
-      <div class="kpi-value">${formatearMoneda(r.ticket_promedio)}</div>
-      <div class="kpi-sub">Por orden de servicio</div>
+    <div class="kpi-card" style="border-top-color: #6366f1;">
+      <div class="kpi-label">Comisiones Mecánicos</div>
+      <div class="kpi-value">${formatearMoneda(r.total_comisiones)}</div>
+      <div class="kpi-sub">Default taller: ${Number(r.comision_default_pct || 0)}% M. Obra</div>
     </div>
     <div class="kpi-card" style="border-top-color: #a855f7;">
       <div class="kpi-label">Cotizaciones Abiertas</div>
@@ -293,6 +298,42 @@ function renderizarReporteFinanciero(data) {
     </table>
   `;
 
+  // Cobros por Método de Pago (Corte de Caja)
+  const contMetodos = document.getElementById('rep-por-metodo-pago');
+  if (contMetodos) {
+    const metodos = Array.isArray(data.por_metodo_pago) ? data.por_metodo_pago : [];
+    const maxMet = Math.max(...metodos.map(m => Number(m.total) || 0), 1);
+    const iconosMet = { Efectivo: '💵', Tarjeta: '💳', Transferencia: '🏦', Otro: '📝' };
+    const metRows = metodos
+      .map(m => {
+        const pct = Math.round(((Number(m.total) || 0) / maxMet) * 100);
+        return `
+          <tr>
+            <td class="nowrap-cell">${iconosMet[m.metodo_pago] || '💵'} <strong>${escapeHtml(m.metodo_pago)}</strong></td>
+            <td class="num-col">${m.cantidad}</td>
+            <td>
+              <div class="mini-bar-wrap">
+                <div class="mini-bar-track"><div class="mini-bar-fill" style="width: ${pct}%; background: #10b981;"></div></div>
+              </div>
+            </td>
+            <td class="num-col"><strong>${formatearMoneda(m.total)}</strong></td>
+          </tr>
+        `;
+      })
+      .join('');
+    contMetodos.innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>Método</th><th class="num-col">Pagos</th><th>Proporción</th><th class="num-col">Cobrado</th></tr></thead>
+        <tbody>${metRows}</tbody>
+      </table>
+    `;
+  }
+
+  const comResumenEl = document.getElementById('rep-comisiones-resumen');
+  if (comResumenEl) {
+    comResumenEl.innerText = `⏱️ Total horas cronometradas: ${Number(r.total_horas_trabajadas || 0).toFixed(2)} h  ·  💰 Total comisiones acumuladas: ${formatearMoneda(r.total_comisiones)}  (tasa default del taller: ${Number(r.comision_default_pct || 0)}% sobre mano de obra; editable en ⚙️ Taller o por orden).`;
+  }
+
   const mecanicosRows = (data.por_mecanico || [])
     .map(m => {
       const pct = totalIngresos > 0 ? ((Number(m.total) || 0) / totalIngresos) * 100 : 0;
@@ -300,15 +341,11 @@ function renderizarReporteFinanciero(data) {
         <tr>
           <td class="nowrap-cell">👨‍🔧 <strong>${escapeHtml(m.mecanico)}</strong></td>
           <td class="num-col">${m.ordenes}</td>
-          <td class="num-col">${formatearMoneda(m.piezas)}</td>
+          <td class="num-col">${Number(m.horas_trabajadas || 0).toFixed(2)} h</td>
           <td class="num-col">${formatearMoneda(m.mano_obra)}</td>
-          <td class="num-col"><strong>${formatearMoneda(m.total)}</strong></td>
-          <td>
-            <div class="mini-bar-wrap">
-              <span style="font-size: 0.74rem; color: var(--text-muted);">${pct.toFixed(1)}%</span>
-              <div class="mini-bar-track"><div class="mini-bar-fill" style="width: ${Math.min(100, Math.round(pct))}%;"></div></div>
-            </div>
-          </td>
+          <td class="num-col">${m.horas_trabajadas > 0 ? formatearMoneda(m.tarifa_efectiva_hora) + '/h' : '—'}</td>
+          <td class="num-col"><strong style="color: #818cf8;">${formatearMoneda(m.comision_total)}</strong></td>
+          <td class="num-col"><strong>${formatearMoneda(m.total)}</strong> <small style="color: var(--text-muted);">(${pct.toFixed(0)}%)</small></td>
         </tr>
       `;
     })
@@ -316,7 +353,7 @@ function renderizarReporteFinanciero(data) {
   const contPorMecanico = document.getElementById('rep-por-mecanico');
   if (contPorMecanico) {
     contPorMecanico.innerHTML = mecanicosRows
-      ? `<table class="data-table"><thead><tr><th>Mecánico</th><th class="num-col">Órd.</th><th class="num-col">Piezas</th><th class="num-col">M. Obra</th><th class="num-col">Total</th><th>Participación</th></tr></thead><tbody>${mecanicosRows}</tbody></table>`
+      ? `<table class="data-table"><thead><tr><th>Mecánico</th><th class="num-col">Órd.</th><th class="num-col">Horas</th><th class="num-col">M. Obra</th><th class="num-col">Tarifa/h</th><th class="num-col">Comisión</th><th class="num-col">Total Gen.</th></tr></thead><tbody>${mecanicosRows}</tbody></table>`
       : '<p style="color: var(--text-muted); font-size: 0.85rem;">Sin órdenes asignadas en este periodo.</p>';
   }
 
@@ -437,12 +474,13 @@ export function renderizarTablaOrdenesReporte() {
         <td class="nowrap-cell">${escapeHtml(o.fecha)}</td>
         <td class="nowrap-cell"><strong>#${Number(o.servicio_id)}</strong></td>
         <td class="nowrap-cell"><span class="badge badge-${normalizarClaseEstado(o.estado)}">${escapeHtml(o.estado)}</span></td>
-        <td>${escapeHtml(o.cliente_nombre)}</td>
+        <td>${o.es_flotilla ? '🏢 ' : ''}${escapeHtml(o.cliente_nombre)}</td>
         <td>${escapeHtml(o.vehiculo)} <small class="plate-pill">${escapeHtml(o.placas)}</small></td>
         <td class="nowrap-cell">${escapeHtml(o.mecanico_asignado || 'Sin asignar')}</td>
         <td class="num-col">${formatearMoneda(o.costo_piezas)}</td>
         <td class="num-col">${formatearMoneda(o.costo_mano_obra)}</td>
         <td class="num-col"><strong>${formatearMoneda(o.total)}</strong></td>
+        <td class="num-col" style="color: var(--kpi-green);">${formatearMoneda(o.total_pagado || 0)}</td>
         <td class="nowrap-cell"><button type="button" class="btn btn-secondary btn-sm" data-action="ir-historial-vehiculo" data-cliente-id="${Number(o.cliente_id)}" data-vehiculo-id="${Number(o.vehiculo_id)}">Abrir</button></td>
       </tr>
     `
@@ -451,7 +489,7 @@ export function renderizarTablaOrdenesReporte() {
 
   tablaCont.innerHTML = `
     <table class="data-table">
-      <thead><tr><th>Fecha</th><th>Folio</th><th>Estado</th><th>Cliente</th><th>Vehículo</th><th>Mecánico</th><th class="num-col">Piezas</th><th class="num-col">M. Obra</th><th class="num-col">Total</th><th></th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Folio</th><th>Estado</th><th>Cliente</th><th>Vehículo</th><th>Mecánico</th><th class="num-col">Piezas</th><th class="num-col">M. Obra</th><th class="num-col">Total</th><th class="num-col">Pagado</th><th></th></tr></thead>
       <tbody>${ordenRows}</tbody>
     </table>
   `;
@@ -497,6 +535,8 @@ export function exportarReporteCSV() {
     'Piezas',
     'Mano de Obra',
     'Total',
+    'Pagado',
+    'Saldo Pendiente',
     'Registrado Por'
   ];
   const lineas = [encabezados.map(escaparCSV).join(',')];
@@ -516,6 +556,8 @@ export function exportarReporteCSV() {
         o.costo_piezas.toFixed(2),
         o.costo_mano_obra.toFixed(2),
         o.total.toFixed(2),
+        (Number(o.total_pagado) || 0).toFixed(2),
+        (Number(o.saldo_pendiente) || 0).toFixed(2),
         o.creado_por
       ]
         .map(escaparCSV)

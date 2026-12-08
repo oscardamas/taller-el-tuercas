@@ -4,36 +4,63 @@ const { verificarToken, verificarAdmin } = require('../middleware/auth');
 const {
   extraerMapaCantidadesInventario,
   combinarMapasInventario,
-  extraerPublicIdsEvidencias
+  extraerPublicIdsEvidencias,
+  normalizarRFC,
+  parseEnteroNoNegativo,
+  parseNumeroNoNegativo
 } = require('../utils/validators');
 const { ajustarStockInventarioTx } = require('../services/inventory.service');
 const { destruirEvidenciasEnLote } = require('../services/cloudinary.service');
 
 const router = express.Router();
 
-// Buscador omnicanal (teléfono, nombre, email, placas, marca/modelo)
+// Buscador omnicanal (teléfono, nombre, email, RFC, razón social, contacto flotilla, placas, VIN, auto)
 router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
   const termino = String(req.query.q || req.query.telefono || '').trim().replace(/[%_]/g, '');
-  if (!termino) {
-    return res.status(400).json({ error: 'Ingresa un teléfono, nombre, placas o modelo para buscar.' });
+  const soloFlotillas = req.query.flotilla === '1' || req.query.flotilla === 'true';
+
+  if (!termino && !soloFlotillas) {
+    return res.status(400).json({ error: 'Ingresa un teléfono, nombre, RFC, placas, VIN o modelo para buscar.' });
   }
 
-  const patron = `%${termino}%`;
-
   try {
-    const clientes = await queryDB(
-      `SELECT DISTINCT c.id, c.nombre, c.telefono, c.email, c.notas, c.fecha_registro
-       FROM clientes c
-       LEFT JOIN vehiculos v ON v.cliente_id = c.id
-       WHERE LOWER(COALESCE(c.telefono, '')) LIKE LOWER($1)
-          OR LOWER(COALESCE(c.nombre, '')) LIKE LOWER($1)
-          OR LOWER(COALESCE(c.email, '')) LIKE LOWER($1)
-          OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($1)
-          OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '')) LIKE LOWER($1)
-       ORDER BY c.id DESC
-       LIMIT 25`,
-      [patron]
-    );
+    let clientes = [];
+    if (termino) {
+      const patron = `%${termino}%`;
+      const extraWhere = soloFlotillas ? 'AND COALESCE(c.es_flotilla, 0) = 1' : '';
+      clientes = await queryDB(
+        `SELECT DISTINCT c.id, c.nombre, c.telefono, c.email, c.notas, c.fecha_registro,
+                c.rfc, c.razon_social, c.regimen_fiscal, c.codigo_postal_fiscal, c.uso_cfdi,
+                c.es_flotilla, c.empresa_contacto, c.limite_credito, c.dias_credito
+         FROM clientes c
+         LEFT JOIN vehiculos v ON v.cliente_id = c.id
+         WHERE (
+            LOWER(COALESCE(c.telefono, '')) LIKE LOWER($1)
+            OR LOWER(COALESCE(c.nombre, '')) LIKE LOWER($1)
+            OR LOWER(COALESCE(c.email, '')) LIKE LOWER($1)
+            OR LOWER(COALESCE(c.rfc, '')) LIKE LOWER($1)
+            OR LOWER(COALESCE(c.razon_social, '')) LIKE LOWER($1)
+            OR LOWER(COALESCE(c.empresa_contacto, '')) LIKE LOWER($1)
+            OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($1)
+            OR LOWER(COALESCE(v.vin, '')) LIKE LOWER($1)
+            OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '')) LIKE LOWER($1)
+         )
+         ${extraWhere}
+         ORDER BY c.id DESC
+         LIMIT 25`,
+        [patron]
+      );
+    } else {
+      clientes = await queryDB(
+        `SELECT c.id, c.nombre, c.telefono, c.email, c.notas, c.fecha_registro,
+                c.rfc, c.razon_social, c.regimen_fiscal, c.codigo_postal_fiscal, c.uso_cfdi,
+                c.es_flotilla, c.empresa_contacto, c.limite_credito, c.dias_credito
+         FROM clientes c
+         WHERE COALESCE(c.es_flotilla, 0) = 1
+         ORDER BY c.nombre ASC
+         LIMIT 50`
+      );
+    }
 
     if (clientes.length === 0) {
       return res.json([]);
@@ -43,19 +70,22 @@ router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
     let vehiculos = [];
     if (usePostgres) {
       vehiculos = await queryDB(
-        'SELECT id, cliente_id, marca, modelo, anio, placas, kilometraje FROM vehiculos WHERE cliente_id = ANY($1::int[]) ORDER BY id DESC',
+        'SELECT id, cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor FROM vehiculos WHERE cliente_id = ANY($1::int[]) ORDER BY id DESC',
         [clienteIds]
       );
     } else {
       const placeholders = clienteIds.map(() => '?').join(',');
       vehiculos = await queryDB(
-        `SELECT id, cliente_id, marca, modelo, anio, placas, kilometraje FROM vehiculos WHERE cliente_id IN (${placeholders}) ORDER BY id DESC`,
+        `SELECT id, cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor FROM vehiculos WHERE cliente_id IN (${placeholders}) ORDER BY id DESC`,
         clienteIds
       );
     }
 
     const resultados = clientes.map(c => ({
       ...c,
+      es_flotilla: Number(c.es_flotilla) === 1 ? 1 : 0,
+      limite_credito: Number(c.limite_credito) || 0,
+      dias_credito: Number(c.dias_credito) || 0,
       vehiculos: vehiculos.filter(v => Number(v.cliente_id) === Number(c.id))
     }));
 
@@ -66,6 +96,50 @@ router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
   }
 });
 
+// Listado dedicado de Clientes Corporativos / Flotillas con resumen financiero en vivo
+router.get('/api/clientes/flotillas', verificarToken, async (req, res) => {
+  try {
+    const flotillas = await queryDB(
+      `SELECT c.id, c.nombre, c.telefono, c.email, c.rfc, c.razon_social,
+              c.empresa_contacto, c.limite_credito, c.dias_credito,
+              (SELECT COUNT(*) FROM vehiculos v WHERE v.cliente_id = c.id) AS total_vehiculos,
+              (SELECT COUNT(*) FROM servicios s JOIN vehiculos v ON s.vehiculo_id = v.id WHERE v.cliente_id = c.id AND s.estado IN ('Cotización', 'En Proceso', 'Completado')) AS ordenes_activas,
+              (SELECT COALESCE(SUM(COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)), 0)
+               FROM servicios s JOIN vehiculos v ON s.vehiculo_id = v.id
+               WHERE v.cliente_id = c.id AND s.estado != 'Cotización') AS total_facturado,
+              (SELECT COALESCE(SUM(p.monto), 0)
+               FROM pagos_servicio p
+               JOIN servicios s ON p.servicio_id = s.id
+               JOIN vehiculos v ON s.vehiculo_id = v.id
+               WHERE v.cliente_id = c.id AND s.estado != 'Cotización') AS total_pagado
+       FROM clientes c
+       WHERE COALESCE(c.es_flotilla, 0) = 1
+       ORDER BY c.nombre ASC`
+    );
+
+    res.json(
+      flotillas.map(f => {
+        const facturado = Number((Number(f.total_facturado) || 0).toFixed(2));
+        const pagado = Number((Number(f.total_pagado) || 0).toFixed(2));
+        const saldo = Number(Math.max(0, facturado - pagado).toFixed(2));
+        return {
+          ...f,
+          total_vehiculos: Number(f.total_vehiculos) || 0,
+          ordenes_activas: Number(f.ordenes_activas) || 0,
+          limite_credito: Number(f.limite_credito) || 0,
+          dias_credito: Number(f.dias_credito) || 0,
+          total_facturado: facturado,
+          total_pagado: pagado,
+          saldo_pendiente: saldo
+        };
+      })
+    );
+  } catch (err) {
+    console.error('Error listando flotillas:', err.message);
+    res.status(500).json({ error: 'Error al consultar las cuentas de flotilla.' });
+  }
+});
+
 router.get('/api/clientes/:id/completo', verificarToken, async (req, res) => {
   const clienteId = parseInt(req.params.id, 10);
   if (Number.isNaN(clienteId)) return res.status(400).json({ error: 'ID de cliente inválido.' });
@@ -73,51 +147,127 @@ router.get('/api/clientes/:id/completo', verificarToken, async (req, res) => {
   try {
     const clientes = await queryDB('SELECT * FROM clientes WHERE id = $1', [clienteId]);
     if (clientes.length === 0) return res.status(404).json({ error: 'Cliente no encontrado.' });
-    const cliente = clientes[0];
+    const cliente = {
+      ...clientes[0],
+      es_flotilla: Number(clientes[0].es_flotilla) === 1 ? 1 : 0,
+      limite_credito: Number(clientes[0].limite_credito) || 0,
+      dias_credito: Number(clientes[0].dias_credito) || 0
+    };
 
     const vehiculos = await queryDB('SELECT * FROM vehiculos WHERE cliente_id = $1 ORDER BY id DESC', [clienteId]);
-    if (vehiculos.length === 0) return res.json({ ...cliente, vehiculos: [] });
+    if (vehiculos.length === 0) {
+      return res.json({
+        ...cliente,
+        resumen_cuenta: { total_facturado: 0, total_pagado: 0, saldo_pendiente: 0 },
+        vehiculos: []
+      });
+    }
 
     const vehiculoIds = vehiculos.map(v => Number(v.id));
     let servicios = [];
+    const selectServicios = `
+      SELECT s.*,
+             COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0) AS total_pagado
+      FROM servicios s`;
+
     if (usePostgres) {
       servicios = await queryDB(
-        'SELECT * FROM servicios WHERE vehiculo_id = ANY($1::int[]) ORDER BY fecha DESC, id DESC',
+        `${selectServicios} WHERE s.vehiculo_id = ANY($1::int[]) ORDER BY s.fecha DESC, s.id DESC`,
         [vehiculoIds]
       );
     } else {
       const placeholders = vehiculoIds.map(() => '?').join(',');
       servicios = await queryDB(
-        `SELECT * FROM servicios WHERE vehiculo_id IN (${placeholders}) ORDER BY fecha DESC, id DESC`,
+        `${selectServicios} WHERE s.vehiculo_id IN (${placeholders}) ORDER BY s.fecha DESC, s.id DESC`,
         vehiculoIds
       );
     }
 
+    let totalFacturado = 0;
+    let totalPagadoCuenta = 0;
+
+    const serviciosNormalizados = servicios.map(s => {
+      const totalOrden = Number(((Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0)).toFixed(2));
+      const pagado = Number((Number(s.total_pagado) || 0).toFixed(2));
+      const saldo = Number(Math.max(0, totalOrden - pagado).toFixed(2));
+      if (s.estado !== 'Cotización') {
+        totalFacturado += totalOrden;
+        totalPagadoCuenta += Math.min(totalOrden, pagado);
+      }
+      return {
+        ...s,
+        total_pagado: pagado,
+        saldo_pendiente: saldo
+      };
+    });
+
     const vehiculosConServicios = vehiculos.map(v => ({
       ...v,
-      servicios: servicios.filter(s => Number(s.vehiculo_id) === Number(v.id))
+      servicios: serviciosNormalizados.filter(s => Number(s.vehiculo_id) === Number(v.id))
     }));
-    res.json({ ...cliente, vehiculos: vehiculosConServicios });
+
+    res.json({
+      ...cliente,
+      resumen_cuenta: {
+        total_facturado: Number(totalFacturado.toFixed(2)),
+        total_pagado: Number(totalPagadoCuenta.toFixed(2)),
+        saldo_pendiente: Number(Math.max(0, totalFacturado - totalPagadoCuenta).toFixed(2))
+      },
+      vehiculos: vehiculosConServicios
+    });
   } catch (err) {
     console.error('Error en expediente:', err.message);
     res.status(500).json({ error: 'Error al cargar el expediente del cliente.' });
   }
 });
 
-router.post('/api/clientes', verificarToken, async (req, res) => {
-  const nombre = String(req.body.nombre || '').trim().slice(0, 255);
-  const telefono = String(req.body.telefono || '').trim().slice(0, 50);
-  const email = String(req.body.email || '').trim().slice(0, 255);
-  const notas = String(req.body.notas || '').trim().slice(0, 1000);
+function extraerCamposCliente(body = {}) {
+  return {
+    nombre: String(body.nombre || '').trim().slice(0, 255),
+    telefono: String(body.telefono || '').trim().slice(0, 50),
+    email: String(body.email || '').trim().slice(0, 255),
+    notas: String(body.notas || '').trim().slice(0, 1000),
+    rfc: normalizarRFC(body.rfc),
+    razon_social: String(body.razon_social || '').trim().slice(0, 255),
+    regimen_fiscal: String(body.regimen_fiscal || '').trim().slice(0, 120),
+    codigo_postal_fiscal: String(body.codigo_postal_fiscal || '').trim().replace(/\D/g, '').slice(0, 10),
+    uso_cfdi: String(body.uso_cfdi || '').trim().slice(0, 80),
+    es_flotilla: body.es_flotilla === true || body.es_flotilla === 1 || body.es_flotilla === '1' ? 1 : 0,
+    empresa_contacto: String(body.empresa_contacto || '').trim().slice(0, 150),
+    limite_credito: parseNumeroNoNegativo(body.limite_credito, 0),
+    dias_credito: parseEnteroNoNegativo(body.dias_credito, 0)
+  };
+}
 
-  if (!nombre || !telefono) {
+router.post('/api/clientes', verificarToken, async (req, res) => {
+  const c = extraerCamposCliente(req.body);
+
+  if (!c.nombre || !c.telefono) {
     return res.status(400).json({ error: 'El nombre y el teléfono son obligatorios.' });
+  }
+  if (c.rfc && (c.rfc.length < 12 || c.rfc.length > 13)) {
+    return res.status(400).json({ error: 'El RFC debe tener 12 caracteres (Persona Moral) o 13 (Persona Física).' });
   }
 
   try {
     const rows = await queryDB(
-      'INSERT INTO clientes (nombre, telefono, email, notas) VALUES ($1, $2, $3, $4)',
-      [nombre, telefono, email, notas]
+      `INSERT INTO clientes (nombre, telefono, email, notas, rfc, razon_social, regimen_fiscal, codigo_postal_fiscal, uso_cfdi, es_flotilla, empresa_contacto, limite_credito, dias_credito)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [
+        c.nombre,
+        c.telefono,
+        c.email,
+        c.notas,
+        c.rfc,
+        c.razon_social,
+        c.regimen_fiscal,
+        c.codigo_postal_fiscal,
+        c.uso_cfdi,
+        c.es_flotilla,
+        c.empresa_contacto,
+        c.limite_credito,
+        c.dias_credito
+      ]
     );
     res.json({ id: rows[0]?.id, message: 'Cliente registrado.' });
   } catch (err) {
@@ -131,19 +281,38 @@ router.post('/api/clientes', verificarToken, async (req, res) => {
 
 router.put('/api/clientes/:id', verificarToken, async (req, res) => {
   const clienteId = parseInt(req.params.id, 10);
-  const nombre = String(req.body.nombre || '').trim().slice(0, 255);
-  const telefono = String(req.body.telefono || '').trim().slice(0, 50);
-  const email = String(req.body.email || '').trim().slice(0, 255);
-  const notas = String(req.body.notas || '').trim().slice(0, 1000);
+  const c = extraerCamposCliente(req.body);
 
-  if (Number.isNaN(clienteId) || !nombre || !telefono) {
+  if (Number.isNaN(clienteId) || !c.nombre || !c.telefono) {
     return res.status(400).json({ error: 'Datos del cliente incompletos o inválidos.' });
+  }
+  if (c.rfc && (c.rfc.length < 12 || c.rfc.length > 13)) {
+    return res.status(400).json({ error: 'El RFC debe tener 12 caracteres (Persona Moral) o 13 (Persona Física).' });
   }
 
   try {
     const result = await execDB(
-      'UPDATE clientes SET nombre = $1, telefono = $2, email = $3, notas = $4 WHERE id = $5',
-      [nombre, telefono, email, notas, clienteId]
+      `UPDATE clientes
+       SET nombre = $1, telefono = $2, email = $3, notas = $4,
+           rfc = $5, razon_social = $6, regimen_fiscal = $7, codigo_postal_fiscal = $8, uso_cfdi = $9,
+           es_flotilla = $10, empresa_contacto = $11, limite_credito = $12, dias_credito = $13
+       WHERE id = $14`,
+      [
+        c.nombre,
+        c.telefono,
+        c.email,
+        c.notas,
+        c.rfc,
+        c.razon_social,
+        c.regimen_fiscal,
+        c.codigo_postal_fiscal,
+        c.uso_cfdi,
+        c.es_flotilla,
+        c.empresa_contacto,
+        c.limite_credito,
+        c.dias_credito,
+        clienteId
+      ]
     );
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Cliente no encontrado.' });

@@ -17,7 +17,10 @@ const {
   extraerMapaCantidadesInventario,
   sanitizarEvidencias,
   extraerPublicIdsEvidencias,
-  parseEnteroNoNegativo
+  sanitizarInspeccionDVI,
+  calcularSegundosTotalesServicio,
+  parseEnteroNoNegativo,
+  parseNumeroNoNegativo
 } = require('../utils/validators');
 const { ajustarStockInventarioTx } = require('../services/inventory.service');
 const {
@@ -31,6 +34,8 @@ const router = express.Router();
 
 // Expresión SQL segura (PostgreSQL y SQLite) para contar evidencias sin transferir blobs Base64
 const SQL_EVIDENCIAS_COUNT = `(LENGTH(COALESCE(s.evidencias, '')) - LENGTH(REPLACE(COALESCE(s.evidencias, ''), '"url":"', ''))) / 7`;
+const SQL_TOTAL_PAGADO = `COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0)`;
+const SQL_TIENE_DVI = `CASE WHEN s.inspeccion_dvi IS NOT NULL AND TRIM(s.inspeccion_dvi) != '' THEN 1 ELSE 0 END`;
 
 // Sugerencias de mecánicos (autocompletado en órdenes y filtros)
 router.get('/api/mecanicos/lista', verificarToken, async (req, res) => {
@@ -117,7 +122,7 @@ router.post('/api/evidencias/upload', verificarToken, (req, res) => {
   });
 });
 
-// Eliminación controlada de evidencia en Cloudinary (invocada al guardar borrados o cancelar subidas temporales)
+// Eliminación controlada de evidencia en Cloudinary
 router.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
   const publicId = String(req.body.public_id || '').trim();
   if (!publicId) {
@@ -137,7 +142,7 @@ router.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
   });
 });
 
-// Crear orden de servicio / cotización (transaccional + recálculo de costo_piezas en servidor)
+// Crear orden de servicio / cotización (transaccional + recálculo de costo_piezas + comisión + fecha_entrega)
 router.post('/api/servicios', verificarToken, async (req, res) => {
   const vehiculo_id = parseInt(req.body.vehiculo_id, 10);
   const fecha = String(req.body.fecha || obtenerFechaLocalISO()).trim().slice(0, 50);
@@ -146,11 +151,14 @@ router.post('/api/servicios', verificarToken, async (req, res) => {
   const refaccionesLista = sanitizarRefaccionesLista(req.body.refacciones, 100);
   const refacciones = JSON.stringify(refaccionesLista);
   const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
-  const costo_mano_obra = Number(Math.max(0, parseFloat(req.body.costo_mano_obra) || 0).toFixed(2));
+  const costo_mano_obra = parseNumeroNoNegativo(req.body.costo_mano_obra, 0);
   const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
   const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
   const kilometraje_ingreso = parseEnteroNoNegativo(req.body.kilometraje_ingreso, 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
+  const porcentaje_comision = parseNumeroNoNegativo(req.body.porcentaje_comision, 0, 100);
+  const inspeccion_dvi = req.body.inspeccion_dvi ? sanitizarInspeccionDVI(req.body.inspeccion_dvi) : '';
+  const fecha_entrega = estado === 'Entregado' ? obtenerFechaLocalISO() : '';
   const creado_por = req.usuario?.username || 'usuario';
 
   const proximo_servicio_fecha = String(req.body.proximo_servicio_fecha || '').trim().slice(0, 50);
@@ -182,8 +190,8 @@ router.post('/api/servicios', verificarToken, async (req, res) => {
 
       const stock_descontado = debeDescontar ? 1 : 0;
       const rows = await tx.query(
-        `INSERT INTO servicios (vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias, mecanico_asignado, stock_descontado)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $13, $14, $15, $16)`,
+        `INSERT INTO servicios (vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias, mecanico_asignado, stock_descontado, inspeccion_dvi, porcentaje_comision, fecha_entrega, seguimiento_enviado)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $13, $14, $15, $16, $17, $18, $19, 0)`,
         [
           vehiculo_id,
           fecha,
@@ -200,7 +208,10 @@ router.post('/api/servicios', verificarToken, async (req, res) => {
           kilometraje_ingreso,
           evidencias,
           mecanico_asignado,
-          stock_descontado
+          stock_descontado,
+          inspeccion_dvi,
+          porcentaje_comision,
+          fecha_entrega
         ]
       );
 
@@ -218,7 +229,7 @@ router.post('/api/servicios', verificarToken, async (req, res) => {
   }
 });
 
-// Editar orden de servicio / cotización (transaccional + bloqueo de fila + recálculo de costo_piezas)
+// Editar orden de servicio / cotización (transaccional + auto-pausa de cronómetro al completar/entregar)
 router.put('/api/servicios/:id', verificarToken, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   const fecha = String(req.body.fecha || obtenerFechaLocalISO()).trim().slice(0, 50);
@@ -227,11 +238,12 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
   const refaccionesLista = sanitizarRefaccionesLista(req.body.refacciones, 100);
   const refacciones = JSON.stringify(refaccionesLista);
   const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
-  const costo_mano_obra = Number(Math.max(0, parseFloat(req.body.costo_mano_obra) || 0).toFixed(2));
+  const costo_mano_obra = parseNumeroNoNegativo(req.body.costo_mano_obra, 0);
   const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
   const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
   const kilometraje_ingreso = parseEnteroNoNegativo(req.body.kilometraje_ingreso, 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
+  const porcentaje_comision = parseNumeroNoNegativo(req.body.porcentaje_comision, 0, 100);
   const editado_por = req.usuario?.username || 'usuario';
 
   const proximo_servicio_fecha = String(req.body.proximo_servicio_fecha || '').trim().slice(0, 50);
@@ -248,8 +260,8 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
   try {
     await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, vehiculo_id, estado, refacciones, stock_descontado FROM servicios WHERE id = $1 FOR UPDATE'
-        : 'SELECT id, vehiculo_id, estado, refacciones, stock_descontado FROM servicios WHERE id = $1';
+        ? 'SELECT id, vehiculo_id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 FOR UPDATE'
+        : 'SELECT id, vehiculo_id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1';
 
       const existentes = await tx.query(selectSql, [srvId]);
       if (existentes.length === 0) {
@@ -271,13 +283,27 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
 
       await ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo);
 
+      // Si pasa a Completado o Entregado con cronómetro activo, pausar automáticamente
+      let tiempoInicioNuevo = String(ordenActual.tiempo_inicio || '').trim();
+      let tiempoSegundosNuevo = Math.max(0, parseInt(ordenActual.tiempo_segundos, 10) || 0);
+      if ((estado === 'Completado' || estado === 'Entregado') && tiempoInicioNuevo) {
+        tiempoSegundosNuevo = calcularSegundosTotalesServicio(ordenActual);
+        tiempoInicioNuevo = '';
+      }
+
+      let fechaEntregaNueva = String(ordenActual.fecha_entrega || '').trim();
+      if (estado === 'Entregado' && !fechaEntregaNueva) {
+        fechaEntregaNueva = obtenerFechaLocalISO();
+      }
+
       await tx.exec(
         `UPDATE servicios
          SET fecha = $1, diagnostico = $2, trabajo_realizado = $3, costo_piezas = $4, costo_mano_obra = $5,
              estado = $6, refacciones = $7, editado_por = $8, proximo_servicio_fecha = $9,
              proximo_servicio_km = $10, proximo_motivo = $11, kilometraje_ingreso = $12,
-             evidencias = $13, mecanico_asignado = $14, stock_descontado = $15
-         WHERE id = $16`,
+             evidencias = $13, mecanico_asignado = $14, stock_descontado = $15,
+             porcentaje_comision = $16, tiempo_inicio = $17, tiempo_segundos = $18, fecha_entrega = $19
+         WHERE id = $20`,
         [
           fecha,
           diagnostico,
@@ -294,11 +320,14 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
           evidencias,
           mecanico_asignado,
           nuevoDescontado ? 1 : 0,
+          porcentaje_comision,
+          tiempoInicioNuevo,
+          tiempoSegundosNuevo,
+          fechaEntregaNueva,
           srvId
         ]
       );
 
-      // Usa siempre el vehiculo_id real de la orden en BD
       await actualizarKilometrajeVehiculoSiMayor(Number(ordenActual.vehiculo_id), kilometraje_ingreso, tx);
     });
 
@@ -312,7 +341,7 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
   }
 });
 
-// Cambio rápido de estado (transaccional + descuento/devolución automática de stock)
+// Cambio rápido de estado (transaccional + stock + auto-pausa cronómetro + fecha_entrega)
 router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   const estado = String(req.body.estado || '').trim();
@@ -327,8 +356,8 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
 
     await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, estado, refacciones, stock_descontado FROM servicios WHERE id = $1 FOR UPDATE'
-        : 'SELECT id, estado, refacciones, stock_descontado FROM servicios WHERE id = $1';
+        ? 'SELECT id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 FOR UPDATE'
+        : 'SELECT id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1';
 
       const existentes = await tx.query(selectSql, [srvId]);
       if (existentes.length === 0) {
@@ -350,9 +379,21 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
         await ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo);
       }
 
+      let tiempoInicioNuevo = String(ordenActual.tiempo_inicio || '').trim();
+      let tiempoSegundosNuevo = Math.max(0, parseInt(ordenActual.tiempo_segundos, 10) || 0);
+      if ((estado === 'Completado' || estado === 'Entregado') && tiempoInicioNuevo) {
+        tiempoSegundosNuevo = calcularSegundosTotalesServicio(ordenActual);
+        tiempoInicioNuevo = '';
+      }
+
+      let fechaEntregaNueva = String(ordenActual.fecha_entrega || '').trim();
+      if (estado === 'Entregado' && !fechaEntregaNueva) {
+        fechaEntregaNueva = obtenerFechaLocalISO();
+      }
+
       await tx.exec(
-        'UPDATE servicios SET estado = $1, editado_por = $2, stock_descontado = $3 WHERE id = $4',
-        [estado, editado_por, nuevoDescontado ? 1 : 0, srvId]
+        'UPDATE servicios SET estado = $1, editado_por = $2, stock_descontado = $3, tiempo_inicio = $4, tiempo_segundos = $5, fecha_entrega = $6 WHERE id = $7',
+        [estado, editado_por, nuevoDescontado ? 1 : 0, tiempoInicioNuevo, tiempoSegundosNuevo, fechaEntregaNueva, srvId]
       );
     });
 
@@ -366,6 +407,111 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
     }
     console.error('Error cambiando estado rápido:', err.message);
     res.status(500).json({ error: 'Error al cambiar el estado de la orden.' });
+  }
+});
+
+// Guardar Inspección Digital Multipunto (DVI) de una orden
+router.put('/api/servicios/:id/dvi', verificarToken, async (req, res) => {
+  const srvId = parseInt(req.params.id, 10);
+  if (Number.isNaN(srvId)) {
+    return res.status(400).json({ error: 'ID de orden inválido.' });
+  }
+
+  const payload = req.body.inspeccion_dvi !== undefined ? req.body.inspeccion_dvi : req.body;
+  const dviSanitizado = sanitizarInspeccionDVI({
+    ...(typeof payload === 'string' ? (() => { try { return JSON.parse(payload); } catch (e) { return {}; } })() : payload),
+    inspector: payload?.inspector || req.usuario?.username || 'taller'
+  });
+
+  if (!dviSanitizado) {
+    return res.status(400).json({ error: 'Datos de inspección digital inválidos.' });
+  }
+
+  try {
+    const result = await execDB(
+      'UPDATE servicios SET inspeccion_dvi = $1, editado_por = $2 WHERE id = $3',
+      [dviSanitizado, req.usuario?.username || 'usuario', srvId]
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Orden de servicio no encontrada.' });
+    }
+    res.json({
+      message: 'Inspección digital multipunto guardada.',
+      inspeccion_dvi: JSON.parse(dviSanitizado)
+    });
+  } catch (err) {
+    console.error('Error guardando DVI:', err.message);
+    res.status(500).json({ error: 'Error al guardar la inspección digital.' });
+  }
+});
+
+// Control de tiempos / cronómetro del mecánico en una orden
+router.put('/api/servicios/:id/tiempo', verificarToken, async (req, res) => {
+  const srvId = parseInt(req.params.id, 10);
+  const accion = String(req.body.accion || '').trim().toLowerCase();
+
+  if (Number.isNaN(srvId) || !['iniciar', 'pausar', 'reiniciar', 'ajustar'].includes(accion)) {
+    return res.status(400).json({ error: 'Acción de cronómetro inválida (usa iniciar, pausar, reiniciar o ajustar).' });
+  }
+
+  try {
+    const resultado = await withTransaction(async (tx) => {
+      const selectSql = tx.usePostgres
+        ? 'SELECT id, tiempo_inicio, tiempo_segundos FROM servicios WHERE id = $1 FOR UPDATE'
+        : 'SELECT id, tiempo_inicio, tiempo_segundos FROM servicios WHERE id = $1';
+
+      const rows = await tx.query(selectSql, [srvId]);
+      if (rows.length === 0) {
+        const err = new Error('Orden de servicio no encontrada.');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const srv = rows[0];
+      let tiempoInicio = String(srv.tiempo_inicio || '').trim();
+      let tiempoSegundos = Math.max(0, parseInt(srv.tiempo_segundos, 10) || 0);
+
+      if (accion === 'iniciar') {
+        if (!tiempoInicio) {
+          tiempoInicio = new Date().toISOString();
+        }
+      } else if (accion === 'pausar') {
+        if (tiempoInicio) {
+          tiempoSegundos = calcularSegundosTotalesServicio(srv);
+          tiempoInicio = '';
+        }
+      } else if (accion === 'reiniciar') {
+        tiempoInicio = '';
+        tiempoSegundos = 0;
+      } else if (accion === 'ajustar') {
+        const minutos = parseNumeroNoNegativo(req.body.minutos_manuales, 0, 100000);
+        tiempoInicio = '';
+        tiempoSegundos = Math.round(minutos * 60);
+      }
+
+      await tx.exec(
+        'UPDATE servicios SET tiempo_inicio = $1, tiempo_segundos = $2 WHERE id = $3',
+        [tiempoInicio, tiempoSegundos, srvId]
+      );
+
+      return {
+        servicio_id: srvId,
+        tiempo_inicio: tiempoInicio,
+        tiempo_segundos: tiempoSegundos,
+        corriendo: Boolean(tiempoInicio)
+      };
+    });
+
+    res.json({
+      message: resultado.corriendo ? 'Cronómetro iniciado.' : 'Tiempo actualizado.',
+      ...resultado
+    });
+  } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
+    console.error('Error actualizando cronómetro:', err.message);
+    res.status(500).json({ error: 'Error al actualizar el tiempo de trabajo.' });
   }
 });
 
@@ -413,7 +559,7 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
   }
 });
 
-// Alertas de mantenimiento (excluye Cotizaciones y recordatorios ya superados por visitas posteriores)
+// Alertas de mantenimiento preventivo (excluye Cotizaciones y recordatorios superados)
 router.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
   const DIAS_ANTICIPACION = 15;
   const fechaLimite = sumarDiasAFechaLocalISO(DIAS_ANTICIPACION);
@@ -474,6 +620,60 @@ router.put('/api/servicios/:id/aviso-enviado', verificarToken, async (req, res) 
   }
 });
 
+// Seguimiento post-servicio + solicitud de reseñas en Google Maps (órdenes entregadas en los últimos 30 días)
+router.get('/api/alertas/post-servicio', verificarToken, async (req, res) => {
+  const fechaDesde = sumarDiasAFechaLocalISO(-30);
+  const fechaHoy = obtenerFechaLocalISO();
+
+  try {
+    const rows = await queryDB(
+      `SELECT s.id AS servicio_id, s.fecha, s.fecha_entrega, s.diagnostico, s.trabajo_realizado,
+              s.mecanico_asignado, s.seguimiento_enviado, s.costo_piezas, s.costo_mano_obra,
+              v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas,
+              c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
+       FROM servicios s
+       JOIN vehiculos v ON s.vehiculo_id = v.id
+       JOIN clientes c ON v.cliente_id = c.id
+       WHERE s.estado = 'Entregado'
+         AND (CASE WHEN s.fecha_entrega IS NOT NULL AND TRIM(s.fecha_entrega) != '' THEN s.fecha_entrega ELSE s.fecha END) >= $1
+         AND (CASE WHEN s.fecha_entrega IS NOT NULL AND TRIM(s.fecha_entrega) != '' THEN s.fecha_entrega ELSE s.fecha END) <= $2
+       ORDER BY COALESCE(s.seguimiento_enviado, 0) ASC,
+                (CASE WHEN s.fecha_entrega IS NOT NULL AND TRIM(s.fecha_entrega) != '' THEN s.fecha_entrega ELSE s.fecha END) DESC,
+                s.id DESC
+       LIMIT 100`,
+      [fechaDesde, fechaHoy]
+    );
+
+    res.json(
+      rows.map(r => ({
+        ...r,
+        fecha_entrega_efectiva: (r.fecha_entrega && String(r.fecha_entrega).trim()) || r.fecha,
+        seguimiento_enviado: Number(r.seguimiento_enviado) === 1 ? 1 : 0
+      }))
+    );
+  } catch (err) {
+    console.error('Error obteniendo seguimientos post-servicio:', err.message);
+    res.status(500).json({ error: 'Error al consultar el seguimiento post-servicio.' });
+  }
+});
+
+router.put('/api/servicios/:id/seguimiento-enviado', verificarToken, async (req, res) => {
+  const srvId = parseInt(req.params.id, 10);
+  const enviado = req.body.enviado ? 1 : 0;
+  if (Number.isNaN(srvId)) return res.status(400).json({ error: 'ID de servicio inválido.' });
+
+  try {
+    const result = await execDB('UPDATE servicios SET seguimiento_enviado = $1 WHERE id = $2', [enviado, srvId]);
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Servicio no encontrado.' });
+    }
+    res.json({ message: 'Estado de seguimiento actualizado.' });
+  } catch (err) {
+    console.error('Error marcando seguimiento:', err.message);
+    res.status(500).json({ error: 'Error al actualizar el seguimiento post-servicio.' });
+  }
+});
+
 // Tablero visual de patio (conteos + órdenes activas SIN transferir columna evidencias/Base64)
 router.get('/api/servicios/patio/tablero', verificarToken, async (req, res) => {
   try {
@@ -490,9 +690,12 @@ router.get('/api/servicios/patio/tablero', verificarToken, async (req, res) => {
       queryDB(
         `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
                 s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
+                s.tiempo_inicio, s.tiempo_segundos, s.porcentaje_comision,
                 ${SQL_EVIDENCIAS_COUNT} AS evidencias_count,
+                ${SQL_TOTAL_PAGADO} AS total_pagado,
+                ${SQL_TIENE_DVI} AS tiene_dvi,
                 v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas, v.kilometraje,
-                c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
+                c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.es_flotilla
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
          JOIN clientes c ON v.cliente_id = c.id
@@ -518,7 +721,11 @@ router.get('/api/servicios/patio/tablero', verificarToken, async (req, res) => {
 
     const activos = activosRows.map(row => ({
       ...row,
-      evidencias_count: Math.max(0, Number(row.evidencias_count) || 0)
+      evidencias_count: Math.max(0, Number(row.evidencias_count) || 0),
+      total_pagado: Number((Number(row.total_pagado) || 0).toFixed(2)),
+      tiene_dvi: Number(row.tiene_dvi) === 1,
+      es_flotilla: Number(row.es_flotilla) === 1,
+      tiempo_segundos: Math.max(0, Number(row.tiempo_segundos) || 0)
     }));
 
     res.json({ conteos, montos, activos });
@@ -563,6 +770,7 @@ router.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => 
     condiciones.push(`(
       LOWER('#' || CAST(s.id AS TEXT)) LIKE LOWER($${idx})
       OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($${idx})
+      OR LOWER(COALESCE(v.vin, '')) LIKE LOWER($${idx})
       OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '') || ' ' || COALESCE(CAST(v.anio AS TEXT), '')) LIKE LOWER($${idx})
       OR LOWER(COALESCE(c.nombre, '')) LIKE LOWER($${idx})
       OR LOWER(COALESCE(c.telefono, '')) LIKE LOWER($${idx})
@@ -582,9 +790,12 @@ router.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => 
   const baseSelect = `
     SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
            s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
+           s.tiempo_inicio, s.tiempo_segundos, s.porcentaje_comision,
            ${SQL_EVIDENCIAS_COUNT} AS evidencias_count,
+           ${SQL_TOTAL_PAGADO} AS total_pagado,
+           ${SQL_TIENE_DVI} AS tiene_dvi,
            v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas, v.kilometraje,
-           c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
+           c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.es_flotilla
     FROM servicios s
     JOIN vehiculos v ON s.vehiculo_id = v.id
     JOIN clientes c ON v.cliente_id = c.id
@@ -594,7 +805,11 @@ router.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => 
   const mapearFilas = (rows) =>
     rows.map(row => ({
       ...row,
-      evidencias_count: Math.max(0, Number(row.evidencias_count) || 0)
+      evidencias_count: Math.max(0, Number(row.evidencias_count) || 0),
+      total_pagado: Number((Number(row.total_pagado) || 0).toFixed(2)),
+      tiene_dvi: Number(row.tiene_dvi) === 1,
+      es_flotilla: Number(row.es_flotilla) === 1,
+      tiempo_segundos: Math.max(0, Number(row.tiempo_segundos) || 0)
     }));
 
   try {

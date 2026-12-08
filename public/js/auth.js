@@ -8,10 +8,11 @@ import {
 } from './utils.js';
 import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
 import { navegarA } from './navigation.js';
-import { cargarAlertasMantenimiento } from './alertas.js';
+import { cargarAlertasMantenimiento, cargarPostServicio } from './alertas.js';
 import { cargarEstadoInfraestructura } from './branding.js';
 import { cargarListaMecanicos } from './mecanicos.js';
 import { cargarInventario } from './inventario.js';
+import { cargarPaquetes } from './paquetes.js';
 
 function aplicarVisibilidadRol(rol) {
   const esAdmin = rol === 'admin';
@@ -64,9 +65,11 @@ export async function verificarSesionActiva() {
 
   navegarA('vista-menu');
   cargarAlertasMantenimiento();
+  cargarPostServicio();
   cargarEstadoInfraestructura();
   cargarListaMecanicos();
   cargarInventario(false);
+  cargarPaquetes(false);
 }
 
 export async function iniciarSesion(e) {

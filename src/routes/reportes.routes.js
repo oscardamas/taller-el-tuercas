@@ -1,14 +1,17 @@
 const express = require('express');
-const { ESTADOS_VALIDOS } = require('../config/env');
+const { ESTADOS_VALIDOS, METODOS_PAGO_VALIDOS } = require('../config/env');
 const { queryDB } = require('../db');
 const { verificarToken, verificarAdmin } = require('../middleware/auth');
-const { esFechaISOSimple } = require('../utils/validators');
+const {
+  esFechaISOSimple,
+  calcularSegundosTotalesServicio
+} = require('../utils/validators');
 
 const router = express.Router();
 
 const MAX_ORDENES_REPORTE_DETALLE = 5000;
 
-// Reportes financieros y estadísticas (solo admin)
+// Reportes financieros, cobros por método de pago, tiempos y comisiones por mecánico (solo admin)
 router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (req, res) => {
   const desdeRaw = String(req.query.desde || '').trim();
   const hastaRaw = String(req.query.hasta || '').trim();
@@ -49,18 +52,35 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
   const whereSQL = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 
   try {
-    const ordenes = await queryDB(
-      `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
-              s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
-              v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas,
-              c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
-       FROM servicios s
-       JOIN vehiculos v ON s.vehiculo_id = v.id
-       JOIN clientes c ON v.cliente_id = c.id
-       ${whereSQL}
-       ORDER BY s.fecha DESC, s.id DESC`,
-      params
-    );
+    const [cfgRows, ordenes, pagosRows] = await Promise.all([
+      queryDB('SELECT comision_mecanico_default FROM configuracion WHERE id = $1', [1]),
+      queryDB(
+        `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
+                s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
+                s.tiempo_inicio, s.tiempo_segundos, s.porcentaje_comision,
+                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0) AS total_pagado,
+                v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas,
+                c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.es_flotilla
+         FROM servicios s
+         JOIN vehiculos v ON s.vehiculo_id = v.id
+         JOIN clientes c ON v.cliente_id = c.id
+         ${whereSQL}
+         ORDER BY s.fecha DESC, s.id DESC`,
+        params
+      ),
+      queryDB(
+        `SELECT p.metodo_pago, COUNT(*) AS cantidad, COALESCE(SUM(p.monto), 0) AS total
+         FROM pagos_servicio p
+         JOIN servicios s ON p.servicio_id = s.id
+         JOIN vehiculos v ON s.vehiculo_id = v.id
+         JOIN clientes c ON v.cliente_id = c.id
+         ${whereSQL}
+         GROUP BY p.metodo_pago`,
+        params
+      )
+    ]);
+
+    const comisionDefault = Number(cfgRows[0]?.comision_mecanico_default) || 0;
 
     let totalIngresos = 0;
     let totalPiezas = 0;
@@ -68,21 +88,41 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
     let totalOrdenesReales = 0;
     let cotizacionesCantidad = 0;
     let cotizacionesMonto = 0;
+    let totalCobrado = 0;
+    let totalSaldoPendiente = 0;
+    let totalComisiones = 0;
+    let totalSegundosTrabajados = 0;
 
     const porEstadoMap = {};
     ESTADOS_VALIDOS.forEach(est => {
       porEstadoMap[est] = { estado: est, cantidad: 0, piezas: 0, mano_obra: 0, total: 0 };
     });
 
+    const porMetodoPagoMap = {};
+    METODOS_PAGO_VALIDOS.forEach(m => {
+      porMetodoPagoMap[m] = { metodo_pago: m, cantidad: 0, total: 0 };
+    });
+    pagosRows.forEach(p => {
+      const m = p.metodo_pago || 'Efectivo';
+      if (!porMetodoPagoMap[m]) {
+        porMetodoPagoMap[m] = { metodo_pago: m, cantidad: 0, total: 0 };
+      }
+      porMetodoPagoMap[m].cantidad += Number(p.cantidad) || 0;
+      porMetodoPagoMap[m].total += Number(p.total) || 0;
+    });
+
     const porUsuarioMap = {};
     const porMecanicoMap = {};
     const topRefaccionesMap = {};
     const seriesCrudas = [];
+    const ahoraMs = Date.now();
 
     ordenes.forEach(o => {
       const piezas = Number(o.costo_piezas) || 0;
       const obra = Number(o.costo_mano_obra) || 0;
       const total = piezas + obra;
+      const pagado = Number(o.total_pagado) || 0;
+      const saldo = Math.max(0, total - pagado);
       const est = o.estado || 'En Proceso';
 
       if (!porEstadoMap[est]) {
@@ -104,6 +144,16 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         totalPiezas += piezas;
         totalManoObra += obra;
         totalIngresos += total;
+        totalCobrado += pagado;
+        totalSaldoPendiente += saldo;
+
+        const segs = calcularSegundosTotalesServicio(o, ahoraMs);
+        totalSegundosTrabajados += segs;
+
+        const pctOrden = Number(o.porcentaje_comision) || 0;
+        const pctEfectivo = pctOrden > 0 ? pctOrden : comisionDefault;
+        const comisionOrden = (obra * pctEfectivo) / 100;
+        totalComisiones += comisionOrden;
 
         const fechaStr = String(o.fecha || '').trim().slice(0, 10);
         if (esFechaISOSimple(fechaStr)) {
@@ -121,12 +171,22 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
 
         const mecanico = String(o.mecanico_asignado || '').trim() || 'Sin asignar';
         if (!porMecanicoMap[mecanico]) {
-          porMecanicoMap[mecanico] = { mecanico, ordenes: 0, piezas: 0, mano_obra: 0, total: 0 };
+          porMecanicoMap[mecanico] = {
+            mecanico,
+            ordenes: 0,
+            piezas: 0,
+            mano_obra: 0,
+            total: 0,
+            segundos_trabajados: 0,
+            comision_total: 0
+          };
         }
         porMecanicoMap[mecanico].ordenes += 1;
         porMecanicoMap[mecanico].piezas += piezas;
         porMecanicoMap[mecanico].mano_obra += obra;
         porMecanicoMap[mecanico].total += total;
+        porMecanicoMap[mecanico].segundos_trabajados += segs;
+        porMecanicoMap[mecanico].comision_total += comisionOrden;
 
         try {
           const refs =
@@ -196,9 +256,7 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
 
     const ticketPromedio = totalOrdenesReales > 0 ? totalIngresos / totalOrdenesReales : 0;
     const detalleTruncado = ordenes.length > MAX_ORDENES_REPORTE_DETALLE;
-    const ordenesDetalle = detalleTruncado
-      ? ordenes.slice(0, MAX_ORDENES_REPORTE_DETALLE)
-      : ordenes;
+    const ordenesDetalle = detalleTruncado ? ordenes.slice(0, MAX_ORDENES_REPORTE_DETALLE) : ordenes;
 
     res.json({
       filtros: { desde: desdeRaw, hasta: hastaRaw, estado, mecanico: mecanicoFiltro },
@@ -210,6 +268,11 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         ticket_promedio: Number(ticketPromedio.toFixed(2)),
         cotizaciones_cantidad: cotizacionesCantidad,
         cotizaciones_monto: Number(cotizacionesMonto.toFixed(2)),
+        total_cobrado: Number(totalCobrado.toFixed(2)),
+        saldo_por_cobrar: Number(totalSaldoPendiente.toFixed(2)),
+        total_comisiones: Number(totalComisiones.toFixed(2)),
+        comision_default_pct: comisionDefault,
+        total_horas_trabajadas: Number((totalSegundosTrabajados / 3600).toFixed(2)),
         total_registros_filtrados: ordenes.length,
         detalle_truncado: detalleTruncado
       },
@@ -223,6 +286,10 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         mano_obra: Number(e.mano_obra.toFixed(2)),
         total: Number(e.total.toFixed(2))
       })),
+      por_metodo_pago: Object.values(porMetodoPagoMap).map(m => ({
+        ...m,
+        total: Number(m.total.toFixed(2))
+      })),
       por_usuario: Object.values(porUsuarioMap)
         .sort((a, b) => b.total - a.total)
         .map(u => ({
@@ -233,12 +300,20 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         })),
       por_mecanico: Object.values(porMecanicoMap)
         .sort((a, b) => b.total - a.total)
-        .map(m => ({
-          ...m,
-          piezas: Number(m.piezas.toFixed(2)),
-          mano_obra: Number(m.mano_obra.toFixed(2)),
-          total: Number(m.total.toFixed(2))
-        })),
+        .map(m => {
+          const horas = m.segundos_trabajados / 3600;
+          const tarifaHora = horas > 0.01 ? m.mano_obra / horas : 0;
+          return {
+            mecanico: m.mecanico,
+            ordenes: m.ordenes,
+            piezas: Number(m.piezas.toFixed(2)),
+            mano_obra: Number(m.mano_obra.toFixed(2)),
+            total: Number(m.total.toFixed(2)),
+            horas_trabajadas: Number(horas.toFixed(2)),
+            tarifa_efectiva_hora: Number(tarifaHora.toFixed(2)),
+            comision_total: Number(m.comision_total.toFixed(2))
+          };
+        }),
       top_refacciones: Object.values(topRefaccionesMap)
         .sort((a, b) => b.total - a.total)
         .slice(0, 15)
@@ -246,23 +321,30 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
           ...rf,
           total: Number(rf.total.toFixed(2))
         })),
-      ordenes: ordenesDetalle.map(o => ({
-        servicio_id: o.servicio_id,
-        fecha: o.fecha,
-        estado: o.estado,
-        cliente_id: o.cliente_id,
-        cliente_nombre: o.cliente_nombre,
-        cliente_telefono: o.cliente_telefono,
-        vehiculo_id: o.vehiculo_id,
-        vehiculo: `${o.marca} ${o.modelo} (${o.anio})`,
-        placas: o.placas,
-        diagnostico: o.diagnostico,
-        mecanico_asignado: o.mecanico_asignado || 'Sin asignar',
-        costo_piezas: Number(o.costo_piezas) || 0,
-        costo_mano_obra: Number(o.costo_mano_obra) || 0,
-        total: Number(((Number(o.costo_piezas) || 0) + (Number(o.costo_mano_obra) || 0)).toFixed(2)),
-        creado_por: o.creado_por || 'Sistema'
-      }))
+      ordenes: ordenesDetalle.map(o => {
+        const total = Number(((Number(o.costo_piezas) || 0) + (Number(o.costo_mano_obra) || 0)).toFixed(2));
+        const pagado = Number((Number(o.total_pagado) || 0).toFixed(2));
+        return {
+          servicio_id: o.servicio_id,
+          fecha: o.fecha,
+          estado: o.estado,
+          cliente_id: o.cliente_id,
+          cliente_nombre: o.cliente_nombre,
+          cliente_telefono: o.cliente_telefono,
+          es_flotilla: Number(o.es_flotilla) === 1,
+          vehiculo_id: o.vehiculo_id,
+          vehiculo: `${o.marca} ${o.modelo} (${o.anio})`,
+          placas: o.placas,
+          diagnostico: o.diagnostico,
+          mecanico_asignado: o.mecanico_asignado || 'Sin asignar',
+          costo_piezas: Number(o.costo_piezas) || 0,
+          costo_mano_obra: Number(o.costo_mano_obra) || 0,
+          total,
+          total_pagado: pagado,
+          saldo_pendiente: Number(Math.max(0, total - pagado).toFixed(2)),
+          creado_por: o.creado_por || 'Sistema'
+        };
+      })
     });
   } catch (err) {
     console.error('Error generando reporte financiero:', err.message);

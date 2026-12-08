@@ -22,6 +22,16 @@ export const state = {
   logoSubidoEnSesionPublicId: '',
 
   alertasMantenimientoGlobal: [],
+  postServicioGlobal: [],
+  radarTabActiva: 'mantenimiento',
+
+  flotillasGlobal: [],
+  paquetesGlobal: [],
+  paqueteRefaccionesTemp: [],
+
+  pagosOrdenActual: null,
+  dviActual: null,
+
   reporteActualGlobal: null,
   listaMecanicosGlobal: [],
 
@@ -55,6 +65,8 @@ export const state = {
     logo_url: '',
     logo_public_id: '',
     tema_default: 'default',
+    comision_mecanico_default: 0,
+    google_maps_review_url: '',
     codigo_pais_whatsapp: '52'
   },
 
@@ -75,6 +87,13 @@ export function resetearEstadoSesion() {
   state.evidenciasEliminadasPendientes = [];
   state.logoSubidoEnSesionPublicId = '';
   state.alertasMantenimientoGlobal = [];
+  state.postServicioGlobal = [];
+  state.radarTabActiva = 'mantenimiento';
+  state.flotillasGlobal = [];
+  state.paquetesGlobal = [];
+  state.paqueteRefaccionesTemp = [];
+  state.pagosOrdenActual = null;
+  state.dviActual = null;
   state.reporteActualGlobal = null;
   state.reporteRangoActivo = null;
   state.reporteTabActiva = 'resumen';

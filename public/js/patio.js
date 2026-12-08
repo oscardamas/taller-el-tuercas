@@ -10,6 +10,8 @@ import {
   ordenarPorFechaReciente,
   normalizarClaseEstado,
   formatearMoneda,
+  calcularSegundosServicio,
+  formatearDuracionSegundos,
   getValorElemento,
   setValorElemento,
   parseEvidencias,
@@ -302,6 +304,8 @@ export function renderizarTableroKanban() {
     bodyEl.innerHTML = itemsCol
       .map(item => {
         const total = (Number(item.costo_piezas) || 0) + (Number(item.costo_mano_obra) || 0);
+        const pagado = Number(item.total_pagado) || 0;
+        const saldo = Math.max(0, total - pagado);
         const mecanicoTexto = String(item.mecanico_asignado || '').trim();
         const evidenciasCount =
           typeof item.evidencias_count === 'number'
@@ -309,6 +313,19 @@ export function renderizarTableroKanban() {
             : parseEvidencias(item.evidencias).length;
         const badgeEstancia = renderBadgeEstanciaPatio(item.fecha, item.estado);
         const accionSig = obtenerAccionSiguienteEstado(item.estado);
+        const corriendo = Boolean(String(item.tiempo_inicio || '').trim());
+        const segs = calcularSegundosServicio(item);
+        const durTxt = formatearDuracionSegundos(segs);
+
+        let pagoMini = '';
+        if (item.estado !== 'Cotización' && total > 0) {
+          pagoMini =
+            saldo <= 0.009
+              ? '<span style="color: var(--kpi-green); font-size: 0.72rem; font-weight: 700;">💵 Pagado</span>'
+              : pagado > 0
+                ? `<span style="color: #fbbf24; font-size: 0.72rem; font-weight: 700;">Resta ${formatearMoneda(saldo)}</span>`
+                : '';
+        }
 
         let btnWhatsApp = '';
         if (item.estado === 'Cotización') {
@@ -335,19 +352,26 @@ export function renderizarTableroKanban() {
             </div>
             <div class="kanban-car-title">${escapeHtml(item.marca)} ${escapeHtml(item.modelo)} <small style="color: var(--text-muted); font-weight: 500;">(${Number(item.anio)})</small></div>
             <div class="kanban-car-client">
-              <span>👤 ${escapeHtml(item.cliente_nombre)}</span>
+              <span>${item.es_flotilla ? '🏢' : '👤'} ${escapeHtml(item.cliente_nombre)}</span>
               <span>#${Number(item.servicio_id)}</span>
             </div>
             <div class="kanban-car-diag" title="${escapeHtml(item.diagnostico)}">${escapeHtml(item.diagnostico)}</div>
             <div class="kanban-car-meta">
-              <div>
+              <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                 ${mecanicoTexto ? `<span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : '<span style="color: var(--text-muted); font-size: 0.74rem;">Sin mecánico</span>'}
-                ${evidenciasCount > 0 ? `<span style="margin-left: 5px; font-size: 0.74rem; color: var(--text-muted);">📸 ${evidenciasCount}</span>` : ''}
+                ${evidenciasCount > 0 ? `<span style="font-size: 0.74rem; color: var(--text-muted);">📸 ${evidenciasCount}</span>` : ''}
+                ${item.tiene_dvi ? '<span style="font-size: 0.72rem; color: #34d399; font-weight: 700;">🩺 DVI</span>' : ''}
+                ${(segs > 0 || corriendo) ? `<span class="timer-pill ${corriendo ? 'timer-running' : ''}">⏱️ ${durTxt}</span>` : ''}
               </div>
-              <span class="kanban-car-total">${formatearMoneda(total)}</span>
+              <div style="text-align: right;">
+                <span class="kanban-car-total">${formatearMoneda(total)}</span>
+                ${pagoMini ? `<div>${pagoMini}</div>` : ''}
+              </div>
             </div>
             <div class="kanban-card-actions">
               ${btnSiguiente}
+              <button type="button" class="btn btn-secondary btn-sm" style="flex: 0 0 auto;" title="${corriendo ? 'Pausar cronómetro' : 'Iniciar cronómetro'}" data-action="toggle-tiempo" data-servicio-id="${Number(item.servicio_id)}" data-tiempo-accion="${corriendo ? 'pausar' : 'iniciar'}" data-origen="patio" data-stop-propagation="true">${corriendo ? '⏸' : '▶'}</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="flex: 0 0 auto;" title="Pagos y anticipos" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}" data-stop-propagation="true">💳</button>
               ${btnWhatsApp}
               <button type="button" class="btn btn-secondary btn-sm" style="flex: 0 0 auto;" title="Abrir expediente del cliente" data-action="ver-expediente" data-cliente-id="${Number(item.cliente_id)}" data-stop-propagation="true">📂</button>
             </div>
@@ -432,7 +456,10 @@ function renderizarListaEstadoPatio(lista, estado) {
 
   contenedor.innerHTML = lista
     .map(item => {
-      const total = (Number(item.costo_piezas) + Number(item.costo_mano_obra)).toFixed(2);
+      const totalNum = (Number(item.costo_piezas) || 0) + (Number(item.costo_mano_obra) || 0);
+      const total = totalNum.toFixed(2);
+      const pagado = Number(item.total_pagado) || 0;
+      const saldo = Math.max(0, totalNum - pagado);
       const estadoClass = normalizarClaseEstado(item.estado);
       const textoCreador = escapeHtml(item.creado_por || 'Sistema / Anterior');
       const textoEditor = item.editado_por ? ` | ✏️ <strong>Editado por:</strong> ${escapeHtml(item.editado_por)}` : '';
@@ -465,18 +492,19 @@ function renderizarListaEstadoPatio(lista, estado) {
             </div>
             <span class="badge badge-${estadoClass}">${escapeHtml(item.estado)}</span>
           </div>
-          <p style="margin: 6px 0 4px 0;"><strong>👤 Cliente:</strong> ${escapeHtml(item.cliente_nombre)} | 📞 <strong>Tel:</strong> ${escapeHtml(item.cliente_telefono)} | <strong>Folio:</strong> #${Number(item.servicio_id)}</p>
-          <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${mecanicoTexto ? `| <span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''} ${evidenciasCount > 0 ? `| 📸 <strong>${evidenciasCount} foto(s)</strong>` : ''}</p>
+          <p style="margin: 6px 0 4px 0;"><strong>${item.es_flotilla ? '🏢 Flotilla:' : '👤 Cliente:'}</strong> ${escapeHtml(item.cliente_nombre)} | 📞 <strong>Tel:</strong> ${escapeHtml(item.cliente_telefono)} | <strong>Folio:</strong> #${Number(item.servicio_id)}</p>
+          <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${mecanicoTexto ? `| <span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''} ${evidenciasCount > 0 ? `| 📸 <strong>${evidenciasCount} foto(s)</strong>` : ''} ${item.tiene_dvi ? '| 🩺 <strong>DVI</strong>' : ''}</p>
           <div class="service-card" style="margin-top: 8px;">
             <p><strong>Diagnóstico / Falla:</strong> ${escapeHtml(item.diagnostico)}</p>
             <p><strong>Observaciones:</strong> ${escapeHtml(item.trabajo_realizado || 'Sin observaciones')}</p>
-            <p><strong>Costo Estimado/Total:</strong> $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN</p>
+            <p><strong>Costo Estimado/Total:</strong> $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN ${!esCotizacion && totalNum > 0 ? `| <strong>Pagado:</strong> ${formatearMoneda(pagado)} | <strong>Saldo:</strong> ${formatearMoneda(saldo)}` : ''}</p>
             <p style="font-size: 0.78rem; color: var(--text-muted); border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 8px; margin-bottom: 0;">
               📝 <strong>Registrado por:</strong> ${textoCreador}${textoEditor}
             </p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
             ${accionSig ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}">${accionSig.etiqueta} ➔ ${accionSig.siguiente}</button>` : ''}
+            <button type="button" class="btn btn-secondary btn-sm" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}">💳 Pagos</button>
             ${esCotizacion ? `<a href="${urlWaCot}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Enviar Cotización WA</a>` : ''}
             ${esCompletado ? `<a href="${urlWaListo}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Avisar Auto Listo WA</a>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" data-action="ver-expediente" data-cliente-id="${Number(item.cliente_id)}">📂 Ver expediente</button>

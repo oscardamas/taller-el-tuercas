@@ -9,7 +9,9 @@ const { verificarToken, verificarAdmin } = require('../middleware/auth');
 const { uploadMiddleware, validarImagenReal } = require('../middleware/upload');
 const {
   esUrlImagenSegura,
-  esPublicIdLogoValido
+  esUrlHttpSegura,
+  esPublicIdLogoValido,
+  parseNumeroNoNegativo
 } = require('../utils/validators');
 const {
   cloudinaryConfigurado,
@@ -38,6 +40,8 @@ router.get('/api/config/publica', async (req, res) => {
       logo_url: cfg.logo_url || '',
       logo_public_id: cfg.logo_public_id || '',
       tema_default: TEMAS_VALIDOS.includes(cfg.tema_default) ? cfg.tema_default : 'default',
+      comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
+      google_maps_review_url: cfg.google_maps_review_url || '',
       codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
     });
   } catch (err) {
@@ -58,12 +62,17 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   const logo_url = String(req.body.logo_url || '').trim();
   const logo_public_id = String(req.body.logo_public_id || '').trim().slice(0, 255);
   const tema_default = TEMAS_VALIDOS.includes(req.body.tema_default) ? req.body.tema_default : 'default';
+  const comision_mecanico_default = parseNumeroNoNegativo(req.body.comision_mecanico_default, 0, 100);
+  const google_maps_review_url = String(req.body.google_maps_review_url || '').trim().slice(0, 500);
 
   if (!nombre_taller) {
     return res.status(400).json({ error: 'El nombre del taller no puede quedar vacío.' });
   }
   if (logo_url && !esUrlImagenSegura(logo_url)) {
     return res.status(400).json({ error: 'La URL del logo no es válida.' });
+  }
+  if (google_maps_review_url && !esUrlHttpSegura(google_maps_review_url)) {
+    return res.status(400).json({ error: 'La URL de reseñas de Google Maps debe iniciar con http:// o https://.' });
   }
 
   try {
@@ -73,17 +82,18 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
 
     if (rows.length === 0) {
       await queryDB(
-        `INSERT INTO configuracion (id, nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [1, nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default]
+        `INSERT INTO configuracion (id, nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default, comision_mecanico_default, google_maps_review_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [1, nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default, comision_mecanico_default, google_maps_review_url]
       );
     } else {
       await queryDB(
         `UPDATE configuracion
          SET nombre_taller = $1, subtitulo = $2, telefono = $3, direccion = $4,
-             logo_url = $5, logo_public_id = $6, tema_default = $7
-         WHERE id = $8`,
-        [nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default, 1]
+             logo_url = $5, logo_public_id = $6, tema_default = $7,
+             comision_mecanico_default = $8, google_maps_review_url = $9
+         WHERE id = $10`,
+        [nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default, comision_mecanico_default, google_maps_review_url, 1]
       );
     }
 
@@ -101,6 +111,8 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
         logo_url,
         logo_public_id: logoPublicIdSeguro,
         tema_default,
+        comision_mecanico_default,
+        google_maps_review_url,
         codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
       }
     });

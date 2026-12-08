@@ -3,7 +3,12 @@ import { fetchSeguro } from './api.js';
 import {
   ordenarPorFechaReciente,
   normalizarClaseEstado,
+  formatearMoneda,
   parseEvidencias,
+  parseInspeccionDVI,
+  contarResumenDVI,
+  calcularSegundosServicio,
+  formatearDuracionSegundos,
   esUrlImagenSegura,
   getValorElemento,
   setValorElemento,
@@ -18,6 +23,7 @@ import { cargarInventario } from './inventario.js';
 import {
   descargarNotaPDF,
   descargarHistorialVehiculoPDF,
+  descargarEstadoCuentaClientePDF,
   imprimirNotaClasica
 } from './pdf.js';
 
@@ -50,6 +56,12 @@ export function descargarHistorialActualPDF() {
   if (veh) descargarHistorialVehiculoPDF(veh);
 }
 
+export function descargarEstadoCuentaActualPDF() {
+  if (state.clienteDataGlobal) {
+    descargarEstadoCuentaClientePDF(state.clienteDataGlobal);
+  }
+}
+
 export async function buscarClienteOmnicanal() {
   const termino = getValorElemento('input-buscar-telefono').trim();
   const contenedor = document.getElementById('resultados-busqueda');
@@ -76,6 +88,8 @@ export async function buscarClienteOmnicanal() {
 
     contenedor.innerHTML = clientes
       .map(c => {
+        const badgeFlotilla = Number(c.es_flotilla) === 1 ? '<span class="badge badge-flotilla" style="margin-left: 6px;">🏢 FLOTILLA</span>' : '';
+        const badgeRfc = c.rfc ? `<small style="color: var(--text-muted); margin-left: 6px;">RFC: ${escapeHtml(c.rfc)}</small>` : '';
         const vehsHtml =
           (c.vehiculos || []).length > 0
             ? `<div class="result-veh-chips">${c.vehiculos
@@ -91,7 +105,7 @@ export async function buscarClienteOmnicanal() {
 
         return `
           <div class="result-item" data-action="ver-expediente" data-cliente-id="${Number(c.id)}">
-            <div><strong>👤 ${escapeHtml(c.nombre)}</strong> — 📞 ${escapeHtml(c.telefono)} ${c.email ? `<small style="color: var(--text-muted);">(${escapeHtml(c.email)})</small>` : ''}</div>
+            <div><strong>👤 ${escapeHtml(c.nombre)}</strong> — 📞 ${escapeHtml(c.telefono)} ${badgeFlotilla}${badgeRfc} ${c.email ? `<small style="color: var(--text-muted);">(${escapeHtml(c.email)})</small>` : ''}</div>
             ${vehsHtml}
           </div>
         `;
@@ -114,13 +128,68 @@ export async function cargarExpedienteCompleto(clienteId, navegarAlExpediente = 
     }
     state.clienteDataGlobal = data;
 
-    document.getElementById('exp-nombre').innerText = `👤 ${data.nombre}`;
+    const esFlotilla = Number(data.es_flotilla) === 1;
+    document.getElementById('exp-nombre').innerText = `${esFlotilla ? '🏢' : '👤'} ${data.nombre}`;
+    document.getElementById('exp-badge-flotilla')?.classList.toggle('hidden', !esFlotilla);
     document.getElementById('btn-eliminar-cliente')?.classList.toggle('hidden', state.rolUsuario !== 'admin');
-    document.getElementById('exp-datos').innerHTML = `
-      <p><strong>Teléfono:</strong> ${escapeHtml(data.telefono)}</p>
-      <p><strong>Email:</strong> ${escapeHtml(data.email || 'No registrado')}</p>
-      <p><strong>Notas:</strong> ${escapeHtml(data.notas || 'Sin observaciones')}</p>
-    `;
+
+    const partesDetalles = [
+      `<p><strong>Teléfono:</strong> ${escapeHtml(data.telefono)}</p>`,
+      `<p><strong>Email:</strong> ${escapeHtml(data.email || 'No registrado')}</p>`,
+      `<p><strong>Notas:</strong> ${escapeHtml(data.notas || 'Sin observaciones')}</p>`
+    ];
+    if (esFlotilla) {
+      partesDetalles.push(
+        `<p><strong>Contacto Flotilla:</strong> ${escapeHtml(data.empresa_contacto || 'No especificado')}</p>`
+      );
+      if (Number(data.limite_credito) > 0) {
+        partesDetalles.push(
+          `<p><strong>Crédito Autorizado:</strong> ${formatearMoneda(data.limite_credito)} (${Number(data.dias_credito) || 0} días)</p>`
+        );
+      }
+    }
+    if (data.rfc || data.razon_social) {
+      partesDetalles.push(
+        `<p><strong>🧾 RFC / Razón Social:</strong> ${escapeHtml(data.rfc || '—')}${data.razon_social ? ` · ${escapeHtml(data.razon_social)}` : ''}</p>`
+      );
+    }
+    if (data.regimen_fiscal || data.uso_cfdi || data.codigo_postal_fiscal) {
+      partesDetalles.push(
+        `<p><strong>Datos CFDI:</strong> ${escapeHtml(data.regimen_fiscal || '—')}${data.uso_cfdi ? ` | Uso: ${escapeHtml(data.uso_cfdi)}` : ''}${data.codigo_postal_fiscal ? ` | CP: ${escapeHtml(data.codigo_postal_fiscal)}` : ''}</p>`
+      );
+    }
+    document.getElementById('exp-datos').innerHTML = partesDetalles.join('');
+
+    // Resumen financiero de cuenta (especialmente útil para flotillas y clientes con pagos parciales)
+    const resumen = data.resumen_cuenta || { total_facturado: 0, total_pagado: 0, saldo_pendiente: 0 };
+    const resumenEl = document.getElementById('exp-resumen-cuenta');
+    if (resumenEl) {
+      if (esFlotilla || resumen.total_facturado > 0) {
+        resumenEl.classList.remove('hidden');
+        const limite = Number(data.limite_credito) || 0;
+        const excedido = limite > 0 && resumen.saldo_pendiente > limite;
+        resumenEl.innerHTML = `
+          <div class="kpi-card" style="border-top-color: #3b82f6;">
+            <div class="kpi-label">Total Facturado</div>
+            <div class="kpi-value">${formatearMoneda(resumen.total_facturado)}</div>
+            <div class="kpi-sub">${(data.vehiculos || []).length} vehículo(s)</div>
+          </div>
+          <div class="kpi-card" style="border-top-color: #10b981;">
+            <div class="kpi-label">Total Pagado</div>
+            <div class="kpi-value" style="color: var(--kpi-green);">${formatearMoneda(resumen.total_pagado)}</div>
+            <div class="kpi-sub">Abonos aplicados</div>
+          </div>
+          <div class="kpi-card" style="border-top-color: ${excedido ? '#ef4444' : resumen.saldo_pendiente > 0 ? '#f59e0b' : '#10b981'};">
+            <div class="kpi-label">Saldo Pendiente</div>
+            <div class="kpi-value" style="color: ${excedido ? '#f87171' : resumen.saldo_pendiente > 0 ? '#fbbf24' : 'var(--kpi-green)'};">${formatearMoneda(resumen.saldo_pendiente)}</div>
+            <div class="kpi-sub">${excedido ? '⚠️ Supera límite de crédito' : limite > 0 ? `Límite: ${formatearMoneda(limite)}` : 'Cuenta del cliente'}</div>
+          </div>
+        `;
+      } else {
+        resumenEl.classList.add('hidden');
+        resumenEl.innerHTML = '';
+      }
+    }
 
     const contVehiculos = document.getElementById('exp-vehiculos');
     contVehiculos.innerHTML = '';
@@ -145,6 +214,8 @@ export async function cargarExpedienteCompleto(clienteId, navegarAlExpediente = 
                 <div class="vehicle-row-meta">
                   <span>🛣️ Kilometraje: <strong>${v.kilometraje ? Number(v.kilometraje).toLocaleString() : 0} km</strong></span>
                   <span>📅 Última orden: <strong>${escapeHtml(ultimaFecha)}</strong></span>
+                  ${v.motor ? `<span>⚙️ ${escapeHtml(v.motor)}</span>` : ''}
+                  ${v.vin ? `<span>🔢 VIN: <code>${escapeHtml(v.vin)}</code></span>` : ''}
                 </div>
               </div>
               <div class="vehicle-row-actions">
@@ -185,8 +256,10 @@ export function abrirHistorialVehiculo(vehiculoId) {
   document.getElementById('btn-hist-eliminar-auto')?.classList.toggle('hidden', state.rolUsuario !== 'admin');
   document.getElementById('veh-hist-detalles').innerHTML = `
     <strong>Placas:</strong> <span class="plate-pill">${escapeHtml(vehiculo.placas)}</span> &nbsp;|&nbsp;
-    <strong>Kilometraje Actual:</strong> ${vehiculo.kilometraje ? Number(vehiculo.kilometraje).toLocaleString() : 0} km &nbsp;|&nbsp;
-    <strong>Propietario:</strong> ${escapeHtml(state.clienteDataGlobal.nombre)} (📞 ${escapeHtml(state.clienteDataGlobal.telefono)})
+    <strong>Kilometraje Actual:</strong> ${vehiculo.kilometraje ? Number(vehiculo.kilometraje).toLocaleString() : 0} km
+    ${vehiculo.motor ? ` &nbsp;|&nbsp; <strong>Motor:</strong> ${escapeHtml(vehiculo.motor)}` : ''}
+    ${vehiculo.vin ? ` &nbsp;|&nbsp; <strong>VIN:</strong> <code>${escapeHtml(vehiculo.vin)}</code>` : ''}
+    &nbsp;|&nbsp; <strong>Propietario:</strong> ${escapeHtml(state.clienteDataGlobal.nombre)} (📞 ${escapeHtml(state.clienteDataGlobal.telefono)})
   `;
 
   const serviciosOrdenados = ordenarPorFechaReciente(vehiculo.servicios || []);
@@ -210,12 +283,50 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
 
   return listaOrdenada
     .map(s => {
-      const total = (Number(s.costo_piezas) + Number(s.costo_mano_obra)).toFixed(2);
+      const totalNum = (Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0);
+      const total = totalNum.toFixed(2);
+      const pagadoNum = Number(s.total_pagado) || 0;
+      const saldoNum = Math.max(0, totalNum - pagadoNum);
       const estadoClass = normalizarClaseEstado(s.estado);
       const srvId = Number(s.id);
       const esCotizacion = s.estado === 'Cotización';
       const kmIngreso = Number(s.kilometraje_ingreso) || 0;
       const evidencias = parseEvidencias(s.evidencias);
+
+      // Estado de pagos
+      let badgePago = '';
+      if (!esCotizacion && totalNum > 0) {
+        if (saldoNum <= 0.009) {
+          badgePago = '<span class="badge badge-Completado">💵 Pagado</span>';
+        } else if (pagadoNum > 0) {
+          badgePago = `<span class="badge badge-warning">💳 Abono ${formatearMoneda(pagadoNum)} · Resta ${formatearMoneda(saldoNum)}</span>`;
+        } else {
+          badgePago = `<span class="badge badge-danger">💳 Por cobrar: ${formatearMoneda(saldoNum)}</span>`;
+        }
+      }
+
+      // Resumen DVI
+      const dviObj = parseInspeccionDVI(s.inspeccion_dvi);
+      const dviRes = contarResumenDVI(dviObj);
+      const badgeDvi =
+        dviRes.total > 0
+          ? `<span class="badge" style="background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-main);">🩺 DVI: 🔴${dviRes.rojo} 🟡${dviRes.amarillo} 🟢${dviRes.verde}</span>`
+          : '';
+
+      // Cronómetro de mecánico
+      const corriendo = Boolean(String(s.tiempo_inicio || '').trim());
+      const segs = calcularSegundosServicio(s);
+      const duracionTxt = formatearDuracionSegundos(segs);
+      const timerWidget = `
+        <span class="timer-pill ${corriendo ? 'timer-running' : ''}" title="Tiempo trabajado por el mecánico">
+          ⏱️ ${duracionTxt}${corriendo ? ' · Activo' : ''}
+        </span>
+        ${
+          s.estado !== 'Entregado'
+            ? `<button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 0.74rem;" data-action="toggle-tiempo" data-servicio-id="${srvId}" data-tiempo-accion="${corriendo ? 'pausar' : 'iniciar'}" data-origen="historial">${corriendo ? '⏸ Pausar' : '▶ Iniciar'}</button>`
+            : ''
+        }
+      `;
 
       const textoCreador = escapeHtml(s.creado_por || 'Sistema / Anterior');
       const textoEditor = s.editado_por ? ` | ✏️ <strong>Editado por:</strong> ${escapeHtml(s.editado_por)}` : '';
@@ -251,16 +362,21 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
       return `
         <div class="service-card">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
               <strong>📅 Fecha: ${escapeHtml(s.fecha)}</strong>
               <span style="font-size: 0.8rem; color: var(--text-muted);">#${srvId}</span>
               ${kmIngreso > 0 ? `<span style="font-size: 0.83rem; color: var(--text-muted);">🛣️ ${kmIngreso.toLocaleString()} km</span>` : ''}
               ${mecanicoTexto ? `<span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''}
+              ${timerWidget}
             </div>
             <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
               <span class="badge badge-${estadoClass}">${escapeHtml(s.estado)}</span>
+              ${badgePago}
+              ${badgeDvi}
               ${esCotizacion ? `<button type="button" class="btn btn-sm btn-approve" data-action="aprobar-cotizacion" data-servicio-id="${srvId}">✅ Aprobar ➔ En Proceso</button>` : ''}
               ${esCotizacion && urlWaCot ? `<a href="${urlWaCot}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 WhatsApp</a>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" data-action="abrir-dvi" data-servicio-id="${srvId}" title="Inspección Digital Multipunto">🩺 DVI</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="abrir-pagos" data-servicio-id="${srvId}" title="Registrar anticipos o abonos">💳 Pagos</button>
               <button type="button" class="btn btn-secondary btn-sm" data-action="editar-servicio" data-servicio-id="${srvId}">✏️ Editar</button>
               <button type="button" class="btn btn-sm" style="background-color: #10b981; color: #fff;" data-action="descargar-nota-pdf" data-servicio-id="${srvId}">📄 PDF</button>
               <button type="button" class="btn btn-secondary btn-sm" title="Imprimir directo" data-action="imprimir-nota" data-servicio-id="${srvId}">🖨️</button>
@@ -271,7 +387,7 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
           <p><strong>Observaciones:</strong> ${escapeHtml(s.trabajo_realizado || 'Sin comentarios registrados')}</p>
           ${infoProximo}
           ${bloqueEvidencias}
-          <p><strong>Desglose:</strong> Piezas: $${Number(s.costo_piezas).toFixed(2)} | Mano de Obra: $${Number(s.costo_mano_obra).toFixed(2)} ➔ <strong>Total: $${total}</strong></p>
+          <p><strong>Desglose:</strong> Piezas: $${Number(s.costo_piezas).toFixed(2)} | Mano de Obra: $${Number(s.costo_mano_obra).toFixed(2)} ➔ <strong>Total: $${total}</strong>${pagadoNum > 0 ? ` · <span style="color: var(--kpi-green);">Abonado: ${formatearMoneda(pagadoNum)}</span>` : ''}</p>
           <p style="font-size: 0.78rem; color: var(--text-muted); border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 8px; margin-bottom: 0;">
             📝 <strong>Registrado por:</strong> ${textoCreador}${textoEditor}
           </p>
@@ -281,14 +397,23 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
     .join('');
 }
 
-// --- CRUD CLIENTES ---
+// --- CRUD CLIENTES (CON DATOS FISCALES Y FLOTILLA) ---
 export async function crearCliente(e) {
   e.preventDefault();
   const data = {
     nombre: getValorElemento('cli-nombre').trim(),
     telefono: getValorElemento('cli-telefono').trim(),
     email: getValorElemento('cli-email').trim(),
-    notas: getValorElemento('cli-notas').trim()
+    notas: getValorElemento('cli-notas').trim(),
+    es_flotilla: Boolean(document.getElementById('cli-es-flotilla')?.checked),
+    empresa_contacto: getValorElemento('cli-empresa-contacto').trim(),
+    limite_credito: Math.max(0, parseFloat(getValorElemento('cli-limite-credito')) || 0),
+    dias_credito: Math.max(0, parseInt(getValorElemento('cli-dias-credito'), 10) || 0),
+    rfc: getValorElemento('cli-rfc').trim().toUpperCase(),
+    razon_social: getValorElemento('cli-razon-social').trim(),
+    codigo_postal_fiscal: getValorElemento('cli-cp-fiscal').trim(),
+    regimen_fiscal: getValorElemento('cli-regimen-fiscal').trim(),
+    uso_cfdi: getValorElemento('cli-uso-cfdi').trim()
   };
   try {
     const res = await fetchSeguro('/api/clientes', { method: 'POST', body: JSON.stringify(data) });
@@ -311,11 +436,30 @@ export async function crearCliente(e) {
 
 export function abrirModalEditarCliente() {
   if (!state.clienteDataGlobal) return;
-  setValorElemento('edit-cli-id', state.clienteDataGlobal.id);
-  setValorElemento('edit-cli-nombre', state.clienteDataGlobal.nombre);
-  setValorElemento('edit-cli-telefono', state.clienteDataGlobal.telefono);
-  setValorElemento('edit-cli-email', state.clienteDataGlobal.email || '');
-  setValorElemento('edit-cli-notas', state.clienteDataGlobal.notas || '');
+  const c = state.clienteDataGlobal;
+  setValorElemento('edit-cli-id', c.id);
+  setValorElemento('edit-cli-nombre', c.nombre);
+  setValorElemento('edit-cli-telefono', c.telefono);
+  setValorElemento('edit-cli-email', c.email || '');
+  setValorElemento('edit-cli-notas', c.notas || '');
+
+  const chkFlot = document.getElementById('edit-cli-es-flotilla');
+  if (chkFlot) chkFlot.checked = Number(c.es_flotilla) === 1;
+  setValorElemento('edit-cli-empresa-contacto', c.empresa_contacto || '');
+  setValorElemento('edit-cli-limite-credito', Number(c.limite_credito) || '');
+  setValorElemento('edit-cli-dias-credito', Number(c.dias_credito) || '');
+
+  setValorElemento('edit-cli-rfc', c.rfc || '');
+  setValorElemento('edit-cli-razon-social', c.razon_social || '');
+  setValorElemento('edit-cli-cp-fiscal', c.codigo_postal_fiscal || '');
+  setValorElemento('edit-cli-regimen-fiscal', c.regimen_fiscal || '');
+  setValorElemento('edit-cli-uso-cfdi', c.uso_cfdi || '');
+
+  const detFlot = document.getElementById('edit-cli-flotilla-details');
+  if (detFlot) detFlot.open = Number(c.es_flotilla) === 1;
+  const detFisc = document.getElementById('edit-cli-fiscal-details');
+  if (detFisc) detFisc.open = Boolean(c.rfc || c.razon_social);
+
   document.getElementById('modal-cliente')?.classList.remove('hidden');
 }
 
@@ -326,7 +470,16 @@ export async function guardarEdicionCliente(e) {
     nombre: getValorElemento('edit-cli-nombre').trim(),
     telefono: getValorElemento('edit-cli-telefono').trim(),
     email: getValorElemento('edit-cli-email').trim(),
-    notas: getValorElemento('edit-cli-notas').trim()
+    notas: getValorElemento('edit-cli-notas').trim(),
+    es_flotilla: Boolean(document.getElementById('edit-cli-es-flotilla')?.checked),
+    empresa_contacto: getValorElemento('edit-cli-empresa-contacto').trim(),
+    limite_credito: Math.max(0, parseFloat(getValorElemento('edit-cli-limite-credito')) || 0),
+    dias_credito: Math.max(0, parseInt(getValorElemento('edit-cli-dias-credito'), 10) || 0),
+    rfc: getValorElemento('edit-cli-rfc').trim().toUpperCase(),
+    razon_social: getValorElemento('edit-cli-razon-social').trim(),
+    codigo_postal_fiscal: getValorElemento('edit-cli-cp-fiscal').trim(),
+    regimen_fiscal: getValorElemento('edit-cli-regimen-fiscal').trim(),
+    uso_cfdi: getValorElemento('edit-cli-uso-cfdi').trim()
   };
   try {
     const res = await fetchSeguro(`/api/clientes/${Number(id)}`, {
@@ -383,12 +536,17 @@ export async function eliminarClienteActual() {
   }
 }
 
-// --- CRUD VEHÍCULOS ---
+// --- CRUD VEHÍCULOS + DECODIFICADOR DE VIN ---
 export function abrirModalVehiculo(vehiculo = null) {
   document.getElementById('form-vehiculo')?.reset();
+  const vinEstado = document.getElementById('veh-vin-estado');
+  if (vinEstado) vinEstado.innerText = '';
+
   if (vehiculo) {
     document.getElementById('modal-veh-titulo').innerText = 'Editar Vehículo';
     setValorElemento('veh-id', vehiculo.id);
+    setValorElemento('veh-vin', vehiculo.vin || '');
+    setValorElemento('veh-motor', vehiculo.motor || '');
     setValorElemento('veh-marca', vehiculo.marca);
     setValorElemento('veh-modelo', vehiculo.modelo);
     setValorElemento('veh-anio', vehiculo.anio);
@@ -401,6 +559,48 @@ export function abrirModalVehiculo(vehiculo = null) {
   document.getElementById('modal-vehiculo')?.classList.remove('hidden');
 }
 
+export async function decodificarVinFormulario() {
+  const vin = getValorElemento('veh-vin').trim().toUpperCase();
+  const btn = document.getElementById('btn-decodificar-vin');
+  const estadoEl = document.getElementById('veh-vin-estado');
+
+  setValorElemento('veh-vin', vin);
+  if (vin.length !== 17) {
+    mostrarToast('Ingresa los 17 caracteres completos del VIN para decodificar.', 'warning');
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  if (estadoEl) estadoEl.innerText = 'Consultando decodificador NHTSA...';
+
+  try {
+    const res = await fetchSeguro(`/api/vehiculos/decodificar-vin/${encodeURIComponent(vin)}`);
+    const data = await leerJsonSeguro(res);
+    if (!res.ok) {
+      if (estadoEl) estadoEl.innerText = `❌ ${data.error || 'VIN no reconocido'}`;
+      mostrarToast(data.error || 'No se pudo decodificar el VIN.', 'error');
+      return;
+    }
+
+    if (data.marca) setValorElemento('veh-marca', data.marca);
+    if (data.modelo) setValorElemento('veh-modelo', data.modelo);
+    if (data.anio) setValorElemento('veh-anio', data.anio);
+    if (data.motor) setValorElemento('veh-motor', data.motor);
+
+    if (estadoEl) {
+      estadoEl.innerText = `✔ Detectado: ${data.marca || ''} ${data.modelo || ''} ${data.anio || ''}${data.motor ? ' (' + data.motor + ')' : ''}`;
+    }
+    mostrarToast('VIN decodificado y datos autocompletados.', 'success', 3000);
+  } catch (err) {
+    if (estadoEl) estadoEl.innerText = '❌ Error de conexión al decodificar VIN';
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      mostrarToast('Error de conexión con el decodificador VIN.', 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 export function editarVehiculoActual() {
   const veh = buscarVehiculoEnGlobal(state.vehiculoSeleccionadoId);
   if (veh) abrirModalVehiculo(veh);
@@ -411,6 +611,8 @@ export async function guardarVehiculo(e) {
   const vehId = getValorElemento('veh-id');
   const data = {
     cliente_id: state.clienteActualId,
+    vin: getValorElemento('veh-vin').trim().toUpperCase(),
+    motor: getValorElemento('veh-motor').trim(),
     marca: getValorElemento('veh-marca').trim(),
     modelo: getValorElemento('veh-modelo').trim(),
     anio: parseInt(getValorElemento('veh-anio'), 10),
