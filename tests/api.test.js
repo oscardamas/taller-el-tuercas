@@ -512,6 +512,72 @@ test('Regresión QA: búsqueda con guion bajo (_) y comodines (%) + favicons 200
   assert.equal(cfgLight.data.config.tema_default, 'light');
 });
 
+test('Radar mantenimiento: default 45 días y filtros por 30 días, 3 meses, 6 meses y todos', async () => {
+  const { sumarDiasAFechaLocalISO } = require('../src/utils/validators');
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Radar Rangos', telefono: '9841010101' }
+  });
+  assert.equal(cli.status, 200);
+
+  const crearVehYOrden = async (placas, diasFuturo) => {
+    const v = await reqJson('/api/vehiculos', {
+      method: 'POST',
+      token: adminToken,
+      body: { cliente_id: cli.data.id, marca: 'Nissan', modelo: 'Versa', anio: 2022, placas, kilometraje: 20000 }
+    });
+    assert.equal(v.status, 200);
+    const s = await reqJson('/api/servicios', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        vehiculo_id: v.data.id,
+        diagnostico: `Servicio +${diasFuturo}d`,
+        estado: 'Entregado',
+        costo_mano_obra: 400,
+        proximo_servicio_fecha: sumarDiasAFechaLocalISO(diasFuturo)
+      }
+    });
+    assert.equal(s.status, 200);
+    return s.data.id;
+  };
+
+  const id20 = await crearVehYOrden('RAD-020', 20);
+  const id40 = await crearVehYOrden('RAD-040', 40);
+  const id80 = await crearVehYOrden('RAD-080', 80);
+  const id150 = await crearVehYOrden('RAD-150', 150);
+  const id240 = await crearVehYOrden('RAD-240', 240);
+
+  const tiene = (res, id) => res.data.some((a) => a.servicio_id === id);
+
+  // Default (45 días): incluye 20d y 40d, excluye 80d+
+  const rDefault = await reqJson('/api/alertas/mantenimiento', { token: adminToken });
+  assert.equal(rDefault.status, 200);
+  assert.equal(tiene(rDefault, id20), true);
+  assert.equal(tiene(rDefault, id40), true);
+  assert.equal(tiene(rDefault, id80), false);
+
+  // 30 días: incluye 20d, excluye 40d
+  const r30 = await reqJson('/api/alertas/mantenimiento?dias=30', { token: adminToken });
+  assert.equal(tiene(r30, id20), true);
+  assert.equal(tiene(r30, id40), false);
+
+  // 3 meses (90 días): incluye hasta 80d, excluye 150d
+  const r90 = await reqJson('/api/alertas/mantenimiento?dias=90', { token: adminToken });
+  assert.equal(tiene(r90, id80), true);
+  assert.equal(tiene(r90, id150), false);
+
+  // 6 meses (180 días): incluye hasta 150d, excluye 240d
+  const r180 = await reqJson('/api/alertas/mantenimiento?dias=180', { token: adminToken });
+  assert.equal(tiene(r180, id150), true);
+  assert.equal(tiene(r180, id240), false);
+
+  // Todos: incluye 240d
+  const rTodos = await reqJson('/api/alertas/mantenimiento?dias=todos', { token: adminToken });
+  assert.equal(tiene(rTodos, id240), true);
+});
+
 test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {
   for (let i = 0; i < 6; i++) {
     const ok = await reqJson('/api/login', {

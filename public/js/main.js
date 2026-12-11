@@ -309,6 +309,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-subir-evidencia')?.addEventListener('click', subirEvidenciasSeleccionadas);
 
   // --- RADAR DE MANTENIMIENTO Y POST-SERVICIO ---
+  document.getElementById('filtro-alertas-rango')?.addEventListener('change', cargarAlertasMantenimiento);
   document.getElementById('filtro-alertas-tipo')?.addEventListener('change', renderizarAlertasMantenimiento);
   document.getElementById('btn-actualizar-alertas')?.addEventListener('click', cargarAlertasMantenimiento);
   document.getElementById('filtro-postservicio-tipo')?.addEventListener('change', renderizarPostServicio);

@@ -561,9 +561,24 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
 });
 
 // Alertas de mantenimiento preventivo (excluye Cotizaciones y recordatorios superados)
+// Por defecto muestra vencidos + próximos 45 días; soporta ?dias=30|45|90|180|todos
 router.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
-  const DIAS_ANTICIPACION = 15;
-  const fechaLimite = sumarDiasAFechaLocalISO(DIAS_ANTICIPACION);
+  const DIAS_ANTICIPACION_DEFAULT = 45;
+  const rawDias = String(req.query.dias || '').trim().toLowerCase();
+  const mostrarTodos = rawDias === 'todos' || rawDias === 'all';
+
+  let filtroFechaSQL = '';
+  const params = [];
+  if (!mostrarTodos) {
+    const parsed = parseInt(rawDias, 10);
+    const dias =
+      !Number.isNaN(parsed) && parsed >= 0 && parsed <= 3650
+        ? parsed
+        : DIAS_ANTICIPACION_DEFAULT;
+    const fechaLimite = sumarDiasAFechaLocalISO(dias);
+    params.push(fechaLimite);
+    filtroFechaSQL = 'AND s.proximo_servicio_fecha <= $1';
+  }
 
   try {
     const rows = await queryDB(
@@ -576,7 +591,7 @@ router.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
        JOIN clientes c ON v.cliente_id = c.id
        WHERE s.proximo_servicio_fecha IS NOT NULL
          AND TRIM(s.proximo_servicio_fecha) != ''
-         AND s.proximo_servicio_fecha <= $1
+         ${filtroFechaSQL}
          AND s.estado != 'Cotización'
          AND NOT EXISTS (
            SELECT 1
@@ -595,7 +610,7 @@ router.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
              )
          )
        ORDER BY s.aviso_enviado ASC, s.proximo_servicio_fecha ASC`,
-      [fechaLimite]
+      params
     );
     res.json(rows);
   } catch (err) {

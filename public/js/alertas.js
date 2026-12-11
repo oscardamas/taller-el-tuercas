@@ -52,10 +52,19 @@ export function cambiarTabRadar(tab) {
   }
 }
 
+const ETIQUETAS_RANGO_ALERTAS = {
+  '30': 'los próximos 30 días',
+  '45': 'los próximos 45 días',
+  '90': 'los próximos 3 meses',
+  '180': 'los próximos 6 meses',
+  todos: 'todos los servicios programados'
+};
+
 export async function cargarAlertasMantenimiento() {
   const contenedor = document.getElementById('contenedor-alertas');
+  const rango = getValorElemento('filtro-alertas-rango', '45') || '45';
   try {
-    const res = await fetchSeguro('/api/alertas/mantenimiento');
+    const res = await fetchSeguro(`/api/alertas/mantenimiento?dias=${encodeURIComponent(rango)}`);
     if (!res.ok) return;
     const data = await leerJsonSeguro(res);
     state.alertasMantenimientoGlobal = Array.isArray(data) ? data : [];
@@ -72,6 +81,7 @@ export async function cargarAlertasMantenimiento() {
 export function renderizarAlertasMantenimiento() {
   const contenedor = document.getElementById('contenedor-alertas');
   const filtro = getValorElemento('filtro-alertas-tipo', 'pendientes');
+  const rango = getValorElemento('filtro-alertas-rango', '45') || '45';
   actualizarBadgeRadarMenu();
 
   if (!contenedor) return;
@@ -82,8 +92,12 @@ export function renderizarAlertasMantenimiento() {
       : state.alertasMantenimientoGlobal;
 
   if (listaFiltrada.length === 0) {
-    contenedor.innerHTML =
-      '<p style="color: var(--text-muted); font-size: 0.9rem;">✅ No hay recordatorios de mantenimiento pendientes por enviar en este momento.</p>';
+    const textoRango = ETIQUETAS_RANGO_ALERTAS[rango] || `los próximos ${rango} días`;
+    const sugerencia =
+      rango === 'todos'
+        ? ''
+        : ' Puedes ampliar el filtro a 3 meses, 6 meses o "Todos los programados" para ver servicios más lejanos.';
+    contenedor.innerHTML = `<p style="color: var(--text-muted); font-size: 0.9rem;">No hay recordatorios de mantenimiento pendientes dentro de ${textoRango}.${sugerencia}</p>`;
     return;
   }
 
@@ -102,9 +116,11 @@ export function renderizarAlertasMantenimiento() {
       } else if (dias === 0) {
         etiquetaTiempo = '🔴 ¡Toca HOY!';
         claseTarjeta += ' alert-vencida';
-      } else {
+      } else if (dias <= 15) {
         etiquetaTiempo = `🟡 Próximo en ${dias} día(s)`;
         claseTarjeta += ' alert-proxima';
+      } else {
+        etiquetaTiempo = `📅 Programado en ${dias} día(s)`;
       }
 
       return `
