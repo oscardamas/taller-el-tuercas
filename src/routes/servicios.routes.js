@@ -766,9 +766,20 @@ router.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => 
   const termino = String(req.query.q || '').trim();
   const mecanicoFiltro = String(req.query.mecanico || 'todos').trim();
   const orden = String(req.query.orden || 'recientes').trim();
+  const filtroPago = String(req.query.pago || 'todos').trim().toLowerCase();
 
   const condiciones = ['s.estado = $1'];
   const params = [estado];
+
+  if (filtroPago === 'por_pagar' || filtroPago === 'pendiente') {
+    condiciones.push(
+      `((COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) > 0 AND (${SQL_TOTAL_PAGADO}) < (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - 0.009))`
+    );
+  } else if (filtroPago === 'pagado' || filtroPago === 'pagados') {
+    condiciones.push(
+      `((COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) <= 0 OR (${SQL_TOTAL_PAGADO}) >= (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - 0.009))`
+    );
+  }
 
   if (mecanicoFiltro && mecanicoFiltro !== 'todos') {
     if (mecanicoFiltro === '__SIN_ASIGNAR__') {

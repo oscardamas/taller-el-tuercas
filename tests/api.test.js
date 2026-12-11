@@ -578,6 +578,72 @@ test('Radar mantenimiento: default 45 días y filtros por 30 días, 3 meses, 6 m
   assert.equal(tiene(rTodos, id240), true);
 });
 
+test('Patio Entregado: filtrar por_pagar (sin pago o abono parcial) vs pagado (liquidado)', async () => {
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Cobro Patio', telefono: '9842020202' }
+  });
+  assert.equal(cli.status, 200);
+
+  const veh = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Ford', modelo: 'Ranger', anio: 2023, placas: 'PAGO-001', kilometraje: 12000 }
+  });
+  assert.equal(veh.status, 200);
+
+  // Orden 1: Entregado sin pagar ($1000)
+  const sPend = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: veh.data.id, diagnostico: 'Frenos sin pagar', estado: 'Entregado', costo_mano_obra: 1000 }
+  });
+  assert.equal(sPend.status, 200);
+
+  // Orden 2: Entregado con abono parcial ($300 de $1000 -> sigue por pagar)
+  const sParcial = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: veh.data.id, diagnostico: 'Suspensión abono parcial', estado: 'Entregado', costo_mano_obra: 1000 }
+  });
+  assert.equal(sParcial.status, 200);
+  const abono = await reqJson(`/api/servicios/${sParcial.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 300, metodo_pago: 'Efectivo' }
+  });
+  assert.equal(abono.status, 200);
+
+  // Orden 3: Entregado pagado al 100% ($800)
+  const sPagado = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: veh.data.id, diagnostico: 'Afinación liquidada', estado: 'Entregado', costo_mano_obra: 800 }
+  });
+  assert.equal(sPagado.status, 200);
+  const liq = await reqJson(`/api/servicios/${sPagado.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 800, metodo_pago: 'Tarjeta' }
+  });
+  assert.equal(liq.status, 200);
+
+  const tieneSrv = (res, id) => (res.data.items || []).some((it) => it.servicio_id === id);
+
+  const resPorPagar = await reqJson('/api/servicios/estado/Entregado?page=1&limit=50&pago=por_pagar', { token: adminToken });
+  assert.equal(resPorPagar.status, 200);
+  assert.equal(tieneSrv(resPorPagar, sPend.data.id), true);
+  assert.equal(tieneSrv(resPorPagar, sParcial.data.id), true);
+  assert.equal(tieneSrv(resPorPagar, sPagado.data.id), false);
+
+  const resPagados = await reqJson('/api/servicios/estado/Entregado?page=1&limit=50&pago=pagado', { token: adminToken });
+  assert.equal(resPagados.status, 200);
+  assert.equal(tieneSrv(resPagados, sPagado.data.id), true);
+  assert.equal(tieneSrv(resPagados, sPend.data.id), false);
+  assert.equal(tieneSrv(resPagados, sParcial.data.id), false);
+});
+
 test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {
   for (let i = 0; i < 6; i++) {
     const ok = await reqJson('/api/login', {

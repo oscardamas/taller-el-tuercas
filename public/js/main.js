@@ -130,6 +130,7 @@ import {
   inicializarDragDropPatio,
   cargarPatioCompleto,
   cambiarModoPatio,
+  cambiarFiltroPagoPatio,
   seleccionarEstadoDesdeContador,
   aplicarFiltrosPatio,
   avanzarEstadoPatio,
@@ -514,6 +515,9 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'patio-contador-estado':
         seleccionarEstadoDesdeContador(actionEl.dataset.estado);
+        break;
+      case 'patio-filtro-pago':
+        cambiarFiltroPagoPatio(actionEl.dataset.pago);
         break;
       case 'avanzar-estado-patio':
         avanzarEstadoPatio(

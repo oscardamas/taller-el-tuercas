@@ -46,6 +46,7 @@ export const state = {
   reporteBusquedaTexto: '',
 
   patioModoActual: 'kanban',
+  patioFiltroPago: 'todos',
   patioActivosGlobal: [],
   patioConteosGlobal: {},
   patioMontosGlobal: {},
@@ -102,6 +103,7 @@ export function resetearEstadoSesion() {
   state.reporteTabActiva = 'resumen';
   state.reporteBusquedaTexto = '';
   state.patioModoActual = 'kanban';
+  state.patioFiltroPago = 'todos';
   state.patioActivosGlobal = [];
   state.patioConteosGlobal = {};
   state.patioMontosGlobal = {};

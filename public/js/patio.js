@@ -394,13 +394,38 @@ export function renderizarTableroKanban() {
   });
 }
 
-// Consulta paginada con búsqueda, filtro de mecánico y ordenamiento directo en la BD
+function actualizarVisibilidadFiltroPagoPatio(estado) {
+  const esEntregado = estado === 'Entregado';
+  const wrap = document.getElementById('patio-filtro-pago-wrap');
+  if (!esEntregado) {
+    state.patioFiltroPago = 'todos';
+  }
+  if (wrap) {
+    wrap.classList.toggle('hidden', !esEntregado);
+    wrap.querySelectorAll('[data-action="patio-filtro-pago"]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.pago === state.patioFiltroPago);
+    });
+  }
+}
+
+export function cambiarFiltroPagoPatio(filtroPago) {
+  const permitidos = ['todos', 'por_pagar', 'pagado'];
+  state.patioFiltroPago = permitidos.includes(filtroPago) ? filtroPago : 'todos';
+  setValorElemento('select-filtro-estado', 'Entregado');
+  state.patioModoActual = 'lista';
+  actualizarVisibilidadModoPatio();
+  filtrarPorEstado('Entregado', 1);
+}
+
+// Consulta paginada con búsqueda, filtro de mecánico, estado de pago y ordenamiento directo en la BD
 export async function filtrarPorEstado(estado, pagina = 1) {
   const contenedor = document.getElementById('contenedor-estado-servicios');
   const pagCont = document.getElementById('paginacion-estado-servicios');
   if (!contenedor) return;
   contenedor.innerHTML = '';
   if (pagCont) pagCont.innerHTML = '';
+
+  actualizarVisibilidadFiltroPagoPatio(estado);
 
   if (!estado) {
     state.estadoFiltroPagina = 1;
@@ -422,6 +447,9 @@ export async function filtrarPorEstado(estado, pagina = 1) {
   if (termino) params.set('q', termino);
   if (mecanico && mecanico !== 'todos') params.set('mecanico', mecanico);
   if (orden) params.set('orden', orden);
+  if (estado === 'Entregado' && state.patioFiltroPago && state.patioFiltroPago !== 'todos') {
+    params.set('pago', state.patioFiltroPago);
+  }
 
   try {
     const res = await fetchSeguro(`/api/servicios/estado/${encodeURIComponent(estado)}?${params.toString()}`);
@@ -477,6 +505,18 @@ function renderizarListaEstadoPatio(lista, estado) {
       const textoEditor = item.editado_por ? ` | ✏️ <strong>Editado por:</strong> ${escapeHtml(item.editado_por)}` : '';
       const esCotizacion = item.estado === 'Cotización';
       const esCompletado = item.estado === 'Completado';
+      const esEntregado = item.estado === 'Entregado';
+      const estaPagado = totalNum <= 0 || saldo <= 0.009;
+      const claseTarjetaPago = esEntregado
+        ? estaPagado
+          ? 'card-entregado-pagado'
+          : 'card-entregado-pendiente'
+        : '';
+      const badgePagoEntregado = esEntregado
+        ? estaPagado
+          ? '<span class="badge badge-Completado">✔ Pagado</span>'
+          : `<span class="badge badge-danger">● Por pagar (${formatearMoneda(saldo)})</span>`
+        : '';
       const evidenciasCount =
         typeof item.evidencias_count === 'number'
           ? item.evidencias_count
@@ -498,21 +538,24 @@ function renderizarListaEstadoPatio(lista, estado) {
       const urlWaListo = esCompletado ? generarEnlaceWhatsAppListo(item) : '';
 
       return `
-        <div class="vehicle-card" style="margin-bottom: 12px;">
+        <div class="vehicle-card ${claseTarjetaPago}" style="margin-bottom: 12px;">
           <div class="vehicle-header">
             <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
               <span class="plate-badge-real">${escapeHtml(item.placas)}</span>
               <h4 style="margin: 0;">🚘 ${escapeHtml(item.marca)} ${escapeHtml(item.modelo)} (${Number(item.anio)})</h4>
               ${badgeEstancia}
             </div>
-            <span class="badge badge-${estadoClass}">${escapeHtml(item.estado)}</span>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              ${badgePagoEntregado}
+              <span class="badge badge-${estadoClass}">${escapeHtml(item.estado)}</span>
+            </div>
           </div>
           <p style="margin: 6px 0 4px 0;"><strong>${item.es_flotilla ? '🏢 Flotilla:' : '👤 Cliente:'}</strong> ${escapeHtml(item.cliente_nombre)} | 📞 <strong>Tel:</strong> ${escapeHtml(item.cliente_telefono)} | <strong>Folio:</strong> #${Number(item.servicio_id)}</p>
           <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${mecanicoTexto ? `| <span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''} ${evidenciasCount > 0 ? `| 📸 <strong>${evidenciasCount} foto(s)</strong>` : ''} ${item.tiene_dvi ? '| 🩺 <strong>DVI</strong>' : ''} ${(segs > 0 || corriendo) ? `| <span class="timer-pill ${corriendo ? 'timer-running' : ''}">⏱️ ${durTxt}</span>` : ''}</p>
           <div class="service-card" style="margin-top: 8px;">
             <p><strong>Diagnóstico / Falla:</strong> ${escapeHtml(item.diagnostico)}</p>
             <p><strong>Observaciones:</strong> ${escapeHtml(item.trabajo_realizado || 'Sin observaciones')}</p>
-            <p><strong>Costo Estimado/Total:</strong> $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN ${!esCotizacion && totalNum > 0 ? `| <strong>Pagado:</strong> ${formatearMoneda(pagado)} | <strong>Saldo:</strong> ${formatearMoneda(saldo)}` : ''}</p>
+            <p><strong>Costo Estimado/Total:</strong> $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN ${!esCotizacion && totalNum > 0 ? `| <strong>Pagado:</strong> <span class="${estaPagado ? 'text-paid' : ''}">${formatearMoneda(pagado)}</span> | <strong>Saldo:</strong> <span class="${!estaPagado ? 'text-unpaid' : 'text-paid'}">${formatearMoneda(saldo)}</span>` : ''}</p>
             <p style="font-size: 0.78rem; color: var(--text-muted); border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 8px; margin-bottom: 0;">
               📝 <strong>Registrado por:</strong> ${textoCreador}${textoEditor}
             </p>
