@@ -20,14 +20,22 @@ function calcularDiasDiferencia(fechaObjetivoStr) {
 function actualizarBadgeRadarMenu() {
   const pendMant = state.alertasMantenimientoGlobal.filter(a => Number(a.aviso_enviado) === 0).length;
   const pendPost = state.postServicioGlobal.filter(p => Number(p.seguimiento_enviado) === 0).length;
+  const totalPend = pendMant + pendPost;
 
   const contadorEl = document.getElementById('contador-alertas');
   const contadorPostEl = document.getElementById('contador-postservicio');
   const tileContadorEl = document.getElementById('tile-contador-alertas');
+  const navContadorEl = document.getElementById('nav-contador-alertas');
+  const dashRadarEl = document.getElementById('dash-kpi-radar');
 
   if (contadorEl) contadorEl.innerText = pendMant;
   if (contadorPostEl) contadorPostEl.innerText = pendPost;
-  if (tileContadorEl) tileContadorEl.innerText = pendMant + pendPost;
+  if (tileContadorEl) tileContadorEl.innerText = totalPend;
+  if (navContadorEl) {
+    navContadorEl.innerText = totalPend;
+    navContadorEl.classList.toggle('hidden', totalPend === 0);
+  }
+  if (dashRadarEl) dashRadarEl.innerText = totalPend;
 }
 
 export function cambiarTabRadar(tab) {

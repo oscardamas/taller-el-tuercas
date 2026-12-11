@@ -1,4 +1,4 @@
-import { state, TEMAS_VALIDOS } from './state.js';
+import { state, normalizarTema } from './state.js';
 import {
   obtenerNombreTaller,
   obtenerSubtituloTaller,
@@ -34,7 +34,7 @@ export function aplicarBrandingTaller(cfg = {}) {
     direccion: String(cfg.direccion || '').trim(),
     logo_url: esUrlImagenSegura(cfg.logo_url) ? String(cfg.logo_url).trim() : '',
     logo_public_id: String(cfg.logo_public_id || '').trim(),
-    tema_default: TEMAS_VALIDOS.includes(cfg.tema_default) ? cfg.tema_default : 'default',
+    tema_default: normalizarTema(cfg.tema_default),
     comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
     google_maps_review_url: String(cfg.google_maps_review_url || '').trim(),
     codigo_pais_whatsapp:
@@ -74,7 +74,10 @@ export function aplicarBrandingTaller(cfg = {}) {
   }
 
   const headerNombre = document.getElementById('header-taller-nombre');
-  if (headerNombre) headerNombre.innerText = tieneLogo ? nombre.toUpperCase() : `⚙️ ${nombre.toUpperCase()} ⚙️`;
+  if (headerNombre) headerNombre.innerText = nombre;
+
+  const loginBrandNombre = document.getElementById('login-brand-nombre');
+  if (loginBrandNombre) loginBrandNombre.innerText = nombre;
 
   const headerSub = document.getElementById('header-taller-subtitulo');
   if (headerSub) headerSub.innerText = subtitulo;
@@ -127,7 +130,7 @@ export function abrirModalConfigTaller() {
   setValorElemento('cfg-direccion', state.configTallerGlobal.direccion || '');
   setValorElemento('cfg-logo-url', state.configTallerGlobal.logo_url || '');
   setValorElemento('cfg-logo-public-id', state.configTallerGlobal.logo_public_id || '');
-  setValorElemento('cfg-tema-default', state.configTallerGlobal.tema_default || 'default');
+  setValorElemento('cfg-tema-default', normalizarTema(state.configTallerGlobal.tema_default));
   setValorElemento('cfg-comision-default', Number(state.configTallerGlobal.comision_mecanico_default) || 0);
   setValorElemento('cfg-google-maps-url', state.configTallerGlobal.google_maps_review_url || '');
   const fileInput = document.getElementById('cfg-logo-archivo');
@@ -223,7 +226,7 @@ export async function guardarConfigTaller(e) {
     direccion: getValorElemento('cfg-direccion').trim(),
     logo_url: getValorElemento('cfg-logo-url').trim(),
     logo_public_id: getValorElemento('cfg-logo-public-id').trim(),
-    tema_default: getValorElemento('cfg-tema-default', 'default'),
+    tema_default: normalizarTema(getValorElemento('cfg-tema-default', 'slate')),
     comision_mecanico_default: Math.min(100, Math.max(0, parseFloat(getValorElemento('cfg-comision-default')) || 0)),
     google_maps_review_url: getValorElemento('cfg-google-maps-url').trim()
   };

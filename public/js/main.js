@@ -239,6 +239,19 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-quitar-logo')?.addEventListener('click', quitarLogoFormulario);
 
   // --- BÚSQUEDA OMNICANAL Y FLOTILLAS ---
+  document.getElementById('form-topbar-search')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const topInput = document.getElementById('topbar-quick-search');
+    const q = (topInput?.value || '').trim();
+    if (!q) {
+      navegarA('vista-buscar');
+      return;
+    }
+    const mainInput = document.getElementById('input-buscar-telefono');
+    if (mainInput) mainInput.value = q;
+    navegarA('vista-buscar');
+    buscarClienteOmnicanal();
+  });
   document.getElementById('btn-buscar')?.addEventListener('click', buscarClienteOmnicanal);
   document.getElementById('input-buscar-telefono')?.addEventListener('keyup', (e) => {
     if (e.key === 'Enter') buscarClienteOmnicanal();

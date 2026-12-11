@@ -84,7 +84,11 @@ if (SECRET_KEY_ENV) {
 
 const ESTADOS_VALIDOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
 const ESTADOS_DESCUENTAN_STOCK = new Set(['En Proceso', 'Completado', 'Entregado']);
-const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic', 'classic'];
+const TEMAS_VALIDOS = ['light', 'dark', 'slate'];
+
+function normalizarTema(tema) {
+  return TEMAS_VALIDOS.includes(tema) ? tema : 'slate';
+}
 
 const CONFIG_DEFAULT = {
   id: 1,
@@ -94,7 +98,7 @@ const CONFIG_DEFAULT = {
   direccion: '',
   logo_url: '',
   logo_public_id: '',
-  tema_default: 'default',
+  tema_default: 'slate',
   comision_mecanico_default: 0,
   google_maps_review_url: ''
 };
@@ -113,6 +117,7 @@ module.exports = {
   ESTADOS_VALIDOS,
   ESTADOS_DESCUENTAN_STOCK,
   TEMAS_VALIDOS,
+  normalizarTema,
   METODOS_PAGO_VALIDOS,
   CONFIG_DEFAULT
 };

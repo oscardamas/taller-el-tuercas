@@ -20,6 +20,7 @@ const {
   escaparLike
 } = require('../src/utils/validators');
 const { convertirSqlASqlite } = require('../src/db');
+const { TEMAS_VALIDOS, normalizarTema } = require('../src/config/env');
 
 test('parseEnteroNoNegativo preserva 0 y usa default solo en vacíos/NaN', () => {
   assert.equal(parseEnteroNoNegativo(0, 3), 0);
@@ -108,4 +109,15 @@ test('escaparLike escapa _, % y ! sin eliminarlos', () => {
   assert.equal(escaparLike('QA_TEMP_FLOTILLA'), 'QA!_TEMP!_FLOTILLA');
   assert.equal(escaparLike('juan_perez@empresa.com'), 'juan!_perez@empresa.com');
   assert.equal(escaparLike('100% ok!'), '100!% ok!!');
+});
+
+test('TEMAS_VALIDOS solo permite light, dark y slate; temas legados caen a slate', () => {
+  assert.deepEqual(TEMAS_VALIDOS, ['light', 'dark', 'slate']);
+  assert.equal(normalizarTema('light'), 'light');
+  assert.equal(normalizarTema('dark'), 'dark');
+  assert.equal(normalizarTema('slate'), 'slate');
+  assert.equal(normalizarTema('default'), 'slate');
+  assert.equal(normalizarTema('futuristic'), 'slate');
+  assert.equal(normalizarTema('classic'), 'slate');
+  assert.equal(normalizarTema(''), 'slate');
 });

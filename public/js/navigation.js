@@ -2,8 +2,72 @@ import { state } from './state.js';
 
 let vistaHandlers = {};
 
+const META_VISTAS = {
+  'vista-menu': {
+    titulo: 'Panel Principal',
+    subtitulo: 'Resumen operativo y acceso rápido a todos los módulos del taller'
+  },
+  'vista-estados': {
+    titulo: 'Control de Patio y Cotizaciones',
+    subtitulo: 'Tablero Kanban, cronómetro de mecánicos, saldos y avance de órdenes'
+  },
+  'vista-buscar': {
+    titulo: 'Clientes y Vehículos',
+    subtitulo: 'Búsqueda omnicanal por teléfono, nombre, RFC, placas, VIN o modelo'
+  },
+  'vista-registrar': {
+    titulo: 'Registrar Nuevo Cliente',
+    subtitulo: 'Alta de cliente particular o cuenta corporativa con datos fiscales CFDI'
+  },
+  'vista-flotillas': {
+    titulo: 'Flotillas y Empresas',
+    subtitulo: 'Cuentas corporativas, líneas de crédito, saldos y estados de cuenta PDF'
+  },
+  'vista-radar': {
+    titulo: 'Radar Preventivo y Post-Servicio',
+    subtitulo: 'Seguimiento de mantenimientos próximos y solicitud de reseñas en Google Maps'
+  },
+  'vista-inventario': {
+    titulo: 'Administración de Inventarios',
+    subtitulo: 'Control de catálogo, precios unitarios y alertas automáticas de stock'
+  },
+  'vista-paquetes': {
+    titulo: 'Paquetes de Servicio',
+    subtitulo: 'Plantillas reutilizables de refacciones y mano de obra aplicables en 1 clic'
+  },
+  'vista-reportes': {
+    titulo: 'Reportes Financieros y Comisiones',
+    subtitulo: 'Facturación, flujo de caja por método de pago, horas y productividad'
+  },
+  'vista-expediente': {
+    titulo: 'Expediente del Cliente',
+    subtitulo: 'Datos fiscales, estado de cuenta y parque vehicular asociado'
+  },
+  'vista-vehiculo-historial': {
+    titulo: 'Historial del Vehículo',
+    subtitulo: 'Órdenes de servicio, inspecciones DVI, pagos parciales y comprobantes'
+  }
+};
+
 export function registrarHandlersVista(handlers) {
   vistaHandlers = { ...vistaHandlers, ...handlers };
+}
+
+function actualizarNavegacionActiva(vistaDestino) {
+  const vistaSidebar =
+    vistaDestino === 'vista-expediente' || vistaDestino === 'vista-vehiculo-historial'
+      ? 'vista-buscar'
+      : vistaDestino;
+
+  document.querySelectorAll('.sidebar-nav .nav-item[data-vista]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.vista === vistaSidebar);
+  });
+
+  const meta = META_VISTAS[vistaDestino] || META_VISTAS['vista-menu'];
+  const tituloEl = document.getElementById('topbar-vista-titulo');
+  const subEl = document.getElementById('topbar-vista-subtitulo');
+  if (tituloEl) tituloEl.textContent = meta.titulo;
+  if (subEl) subEl.textContent = meta.subtitulo;
 }
 
 export function navegarA(vistaDestino) {
@@ -14,6 +78,7 @@ export function navegarA(vistaDestino) {
   if (!destinoEl) {
     document.getElementById('vista-menu')?.classList.remove('hidden');
     state.vistaActual = 'vista-menu';
+    actualizarNavegacionActiva('vista-menu');
     return;
   }
 
@@ -27,17 +92,7 @@ export function navegarA(vistaDestino) {
   }
 
   destinoEl.classList.remove('hidden');
-
-  const mainCont = document.getElementById('main-container');
-  if (mainCont) {
-    const esAncha =
-      vistaDestino === 'vista-reportes' ||
-      vistaDestino === 'vista-estados' ||
-      vistaDestino === 'vista-inventario' ||
-      vistaDestino === 'vista-flotillas' ||
-      vistaDestino === 'vista-paquetes';
-    mainCont.classList.toggle('container-wide', esAncha);
-  }
+  actualizarNavegacionActiva(vistaDestino);
 
   const btnHomeTop = document.getElementById('btn-home-top');
   if (btnHomeTop) {

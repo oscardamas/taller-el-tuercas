@@ -487,6 +487,29 @@ test('Regresión QA: búsqueda con guion bajo (_) y comodines (%) + favicons 200
   assert.equal(icoRes.status, 200);
   const svgRes = await fetch(`${baseUrl}/favicon.svg`);
   assert.equal(svgRes.status, 200);
+
+  // Temas oficiales (light, dark, slate) y fallback seguro para temas retirados
+  const cfgLegacyTheme = await reqJson('/api/config/taller', {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      nombre_taller: 'Taller Prueba Pro',
+      tema_default: 'classic'
+    }
+  });
+  assert.equal(cfgLegacyTheme.status, 200);
+  assert.equal(cfgLegacyTheme.data.config.tema_default, 'slate');
+
+  const cfgLight = await reqJson('/api/config/taller', {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      nombre_taller: 'Taller Prueba Pro',
+      tema_default: 'light'
+    }
+  });
+  assert.equal(cfgLight.status, 200);
+  assert.equal(cfgLight.data.config.tema_default, 'light');
 });
 
 test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {

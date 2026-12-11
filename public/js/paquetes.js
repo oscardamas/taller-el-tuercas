@@ -19,6 +19,8 @@ export async function cargarPaquetes(renderizar = false) {
     if (!res.ok) return;
     const data = await leerJsonSeguro(res);
     state.paquetesGlobal = Array.isArray(data) ? data : [];
+    const dashPkgEl = document.getElementById('dash-kpi-paquetes');
+    if (dashPkgEl) dashPkgEl.innerText = state.paquetesGlobal.length;
     poblarSelectorPaquetesOrden();
     if (renderizar || state.vistaActual === 'vista-paquetes') {
       renderizarVistaPaquetes();

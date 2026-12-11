@@ -13,6 +13,7 @@ import { cargarEstadoInfraestructura } from './branding.js';
 import { cargarListaMecanicos } from './mecanicos.js';
 import { cargarInventario } from './inventario.js';
 import { cargarPaquetes } from './paquetes.js';
+import { cargarPatioCompleto } from './patio.js';
 
 function aplicarVisibilidadRol(rol) {
   const esAdmin = rol === 'admin';
@@ -21,11 +22,21 @@ function aplicarVisibilidadRol(rol) {
     'btn-admin-config',
     'tile-admin-usuarios',
     'tile-admin-config',
-    'tile-reportes'
+    'tile-reportes',
+    'nav-reportes',
+    'sidebar-admin-group'
   ];
   idsAdmin.forEach((id) => {
     document.getElementById(id)?.classList.toggle('hidden', !esAdmin);
   });
+
+  const userNameEl = document.getElementById('sidebar-user-name');
+  const userRoleEl = document.getElementById('sidebar-user-role');
+  const userAvatarEl = document.getElementById('sidebar-user-avatar');
+  const nombreMostrar = state.usuarioActual || (esAdmin ? 'admin' : 'usuario');
+  if (userNameEl) userNameEl.textContent = nombreMostrar;
+  if (userRoleEl) userRoleEl.textContent = esAdmin ? 'Administrador' : 'Operador';
+  if (userAvatarEl) userAvatarEl.textContent = nombreMostrar.slice(0, 1).toUpperCase();
 }
 
 export async function verificarSesionActiva() {
@@ -70,6 +81,7 @@ export async function verificarSesionActiva() {
   cargarListaMecanicos();
   cargarInventario(false);
   cargarPaquetes(false);
+  cargarPatioCompleto();
 }
 
 export async function iniciarSesion(e) {

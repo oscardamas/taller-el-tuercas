@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="default">
+<html lang="es" data-theme="slate">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=20">
-  <!-- Librerías para generación de PDFs reales (PC y Móvil) -->
+  <link rel="stylesheet" href="style.css?v=21">
+  <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" crossorigin="anonymous" defer></script>
 </head>
@@ -35,737 +35,917 @@
     <option value="CP01 - Pagos"></option>
   </datalist>
 
-  <!-- PANTALLA DE LOGIN CON DIFUMINADO -->
+  <!-- PANTALLA DE LOGIN CORPORATIVA SPLIT -->
   <div id="login-overlay">
-    <div class="login-theme-float">
-      <select id="select-tema-login" class="theme-select" aria-label="Seleccionar tema">
-        <option value="default">⚙️ Industrial (Default)</option>
-        <option value="dark">🌙 Modo Oscuro</option>
-        <option value="light">☀️ Modo Claro</option>
-        <option value="futuristic">⚡ Futurista Automotriz</option>
-        <option value="classic">🖥️ Clásico (Windows 95)</option>
-      </select>
-    </div>
+    <div class="login-split">
+      <aside class="login-brand-panel" aria-hidden="true">
+        <div class="login-brand-top">
+          <div class="login-brand-mark">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </div>
+          <span class="login-brand-eyebrow">PLATAFORMA EMPRESARIAL AUTOMOTRIZ</span>
+        </div>
 
-    <div class="login-box">
-      <img id="login-logo-img" class="login-logo hidden" src="" alt="Logo del taller">
-      <h2 id="login-taller-titulo">⚙️ Acceso al Sistema</h2>
-      <p id="login-taller-subtitulo" style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 18px;">Tu Taller Mecánico — Panel Administrativo</p>
-      <form id="form-login">
-        <label for="login-user" style="text-align: left;">Usuario</label>
-        <input type="text" id="login-user" name="username" required maxlength="50" placeholder="Ingresa tu usuario" autocomplete="username">
-        <label for="login-pass" style="text-align: left;">Contraseña</label>
-        <input type="password" id="login-pass" name="password" required maxlength="100" placeholder="••••••••" autocomplete="current-password" style="margin-bottom: 20px;">
-        <button type="submit" class="btn" style="width: 100%;">Iniciar Sesión</button>
-      </form>
+        <div class="login-brand-body">
+          <img id="login-logo-img" class="login-logo hidden" src="" alt="Logo del taller">
+          <h1 id="login-brand-nombre" class="login-brand-title">Tu Taller Mecánico</h1>
+          <p class="login-brand-copy">Gestión integral de taller automotriz: control visual de patio, expedientes digitales, flotillas, facturación CFDI, inspecciones DVI y reportes financieros en tiempo real.</p>
+
+          <ul class="login-feature-list">
+            <li><span class="login-feature-dot"></span>Control de Patio Kanban con cronómetro por mecánico</li>
+            <li><span class="login-feature-dot"></span>Inspección Digital Multipunto (DVI) y decodificador VIN</li>
+            <li><span class="login-feature-dot"></span>Cuentas de Flotilla, abonos parciales y estados de cuenta PDF</li>
+            <li><span class="login-feature-dot"></span>Reportes financieros, flujo de caja y comisiones automatizadas</li>
+          </ul>
+        </div>
+
+        <div class="login-brand-foot">
+          <span>TUTALLERMECANICOMX.COM</span>
+          <span>v2.3 Enterprise</span>
+        </div>
+      </aside>
+
+      <section class="login-form-panel">
+        <div class="login-theme-float">
+          <label for="select-tema-login" class="sr-only">Tema visual</label>
+          <select id="select-tema-login" class="theme-select" aria-label="Seleccionar tema">
+            <option value="light">Tema: Claro</option>
+            <option value="dark">Tema: Oscuro</option>
+            <option value="slate">Tema: Gris Oscuro</option>
+          </select>
+        </div>
+
+        <div class="login-box">
+          <div class="login-box-head">
+            <span class="login-pill">Acceso Seguro</span>
+            <h2 id="login-taller-titulo">Iniciar Sesión</h2>
+            <p id="login-taller-subtitulo" class="login-sub">Tu Taller Mecánico — Panel Administrativo</p>
+          </div>
+          <form id="form-login">
+            <label for="login-user">Usuario</label>
+            <input type="text" id="login-user" name="username" required maxlength="50" placeholder="Ingresa tu usuario" autocomplete="username">
+            <label for="login-pass">Contraseña</label>
+            <input type="password" id="login-pass" name="password" required maxlength="100" placeholder="••••••••" autocomplete="current-password">
+            <button type="submit" class="btn btn-lg" style="width: 100%; margin-top: 20px;">Acceder al Sistema</button>
+          </form>
+        </div>
+      </section>
     </div>
   </div>
 
-  <!-- CONTENEDOR PRINCIPAL -->
-  <div class="container" id="main-container" style="display: none;">
+  <!-- CONTENEDOR PRINCIPAL: APP SHELL EMPRESARIAL DE ANCHO COMPLETO -->
+  <div id="main-container" style="display: none;">
+    <div class="app-shell">
 
-    <!-- BARRA SUPERIOR DE ACCESOS RÁPIDOS, TEMA Y SESIÓN -->
-    <nav class="quick-links-bar" aria-label="Barra de accesos y sesión">
-      <span class="quick-links-title">⚡ ACCESOS:</span>
-      <a href="https://www.google.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">🌐 Google</a>
-      <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">💬 WhatsApp</a>
-      <a href="https://www.facebook.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">📘 Facebook</a>
-      <a href="https://mail.google.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">✉️ Gmail</a>
-      <a href="https://outlook.live.com" target="_blank" rel="noopener noreferrer" class="quick-link-btn">📧 Hotmail</a>
-
-      <div id="user-menu" style="margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-        <select id="select-tema-app" class="theme-select" aria-label="Seleccionar tema visual">
-          <option value="default">⚙️ Industrial (Default)</option>
-          <option value="dark">🌙 Modo Oscuro</option>
-          <option value="light">☀️ Modo Claro</option>
-          <option value="futuristic">⚡ Futurista Automotriz</option>
-          <option value="classic">🖥️ Clásico (Windows 95)</option>
-        </select>
-        <button type="button" id="btn-home-top" class="btn btn-secondary btn-sm hidden" data-action="navegar" data-vista="vista-menu">🏠 Menú</button>
-        <button type="button" id="btn-admin-config" class="btn btn-secondary btn-sm hidden">⚙️ Taller</button>
-        <button type="button" id="btn-admin-usuarios" class="btn btn-secondary btn-sm hidden">👥 Usuarios</button>
-        <button type="button" id="btn-cambiar-password" class="btn btn-secondary btn-sm">🔑 Contraseña</button>
-        <button type="button" id="btn-logout" class="btn btn-sm btn-danger">🚪 Salir</button>
-      </div>
-    </nav>
-
-    <header class="header-brand">
-      <img id="header-logo-img" class="header-logo hidden" src="" alt="Logo del taller">
-      <h1 id="header-taller-nombre">⚙️ TU TALLER MECÁNICO ⚙️</h1>
-      <p id="header-taller-subtitulo" class="subtitle">SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM</p>
-      <p id="header-taller-contacto" class="header-contact hidden"></p>
-    </header>
-
-    <!-- =========================================================
-         PANTALLA 0: MENÚ PRINCIPAL TIPO MOSAICO
-         ========================================================= -->
-    <main id="vista-menu" class="app-view">
-      <div style="text-align: center; margin-bottom: 22px;">
-        <h2 style="margin: 0; font-size: 1.25rem; color: var(--text-strong);">Panel Principal de Operaciones</h2>
-        <p style="margin: 4px 0 0 0; color: var(--text-muted); font-size: 0.9rem;">Selecciona el módulo con el que deseas trabajar</p>
-      </div>
-
-      <div class="mosaic-grid">
-        <button type="button" class="mosaic-tile tile-blue" data-action="navegar" data-vista="vista-buscar">
-          <div class="tile-icon">🔍</div>
-          <div class="tile-title">Buscar Cliente o Vehículo</div>
-          <div class="tile-desc">Localiza expedientes por teléfono, nombre, RFC, placas, VIN, marca o modelo en una sola búsqueda.</div>
-        </button>
-
-        <button type="button" class="mosaic-tile tile-green" data-action="navegar" data-vista="vista-registrar">
-          <div class="tile-icon">➕</div>
-          <div class="tile-title">Registrar Cliente</div>
-          <div class="tile-desc">Da de alta un cliente particular o flotilla corporativa con datos fiscales opcionales.</div>
-        </button>
-
-        <button type="button" class="mosaic-tile tile-indigo" data-action="navegar" data-vista="vista-flotillas">
-          <div class="tile-icon">🏢</div>
-          <div class="tile-title">Flotillas y Empresas</div>
-          <div class="tile-desc">Administra cuentas corporativas con múltiples vehículos, crédito, saldos y estados de cuenta PDF.</div>
-        </button>
-
-        <button type="button" class="mosaic-tile tile-amber" data-action="navegar" data-vista="vista-radar">
-          <span id="tile-contador-alertas" class="tile-badge">0</span>
-          <div class="tile-icon">🔔</div>
-          <div class="tile-title">Radar, Post-Servicio y Reseñas</div>
-          <div class="tile-desc">Servicios próximos/vencidos, seguimiento post-entrega y solicitud de reseñas en Google Maps por WhatsApp.</div>
-        </button>
-
-        <button type="button" class="mosaic-tile tile-orange" data-action="navegar" data-vista="vista-estados">
-          <div class="tile-icon">📊</div>
-          <div class="tile-title">Control de Patio y Cotizaciones</div>
-          <div class="tile-desc">Tablero Kanban con cronómetro de mecánicos, saldos, DVI y avance rápido Drag &amp; Drop.</div>
-        </button>
-
-        <button type="button" class="mosaic-tile tile-teal" data-action="navegar" data-vista="vista-inventario">
-          <span id="tile-contador-stock-bajo" class="tile-badge hidden">0</span>
-          <div class="tile-icon">📦</div>
-          <div class="tile-title">Administración de Inventarios</div>
-          <div class="tile-desc">Controla productos con precio y stock; se descuentan automáticamente al pasar a En Proceso.</div>
-        </button>
-
-        <button type="button" class="mosaic-tile tile-emerald" data-action="navegar" data-vista="vista-paquetes">
-          <div class="tile-icon">🧰</div>
-          <div class="tile-title">Paquetes de Servicio</div>
-          <div class="tile-desc">Plantillas reutilizables (afinaciones, frenos, etc.) para cargar piezas y mano de obra en 1 clic.</div>
-        </button>
-
-        <button type="button" id="tile-reportes" class="mosaic-tile tile-cyan hidden" data-action="navegar" data-vista="vista-reportes">
-          <div class="tile-icon">📈</div>
-          <div class="tile-title">Reportes, Caja y Comisiones</div>
-          <div class="tile-desc">Ingresos, cobros por método de pago, horas y comisiones por mecánico, PDF y Excel.</div>
-        </button>
-
-        <button type="button" id="tile-admin-usuarios" class="mosaic-tile tile-purple hidden" data-action="abrir-modal-usuarios">
-          <div class="tile-icon">👥</div>
-          <div class="tile-title">Administrar Usuarios</div>
-          <div class="tile-desc">Crea, restablece claves o elimina cuentas de acceso para mecánicos y administradores.</div>
-        </button>
-
-        <button type="button" id="tile-admin-config" class="mosaic-tile tile-rose hidden" data-action="abrir-modal-config">
-          <div class="tile-icon">⚙️</div>
-          <div class="tile-title">Personalizar Taller y Logo</div>
-          <div class="tile-desc">Nombre, logo, tema, % de comisión por defecto y enlace de reseñas en Google Maps.</div>
-        </button>
-      </div>
-    </main>
-
-    <!-- =========================================================
-         PANTALLA 1: BUSCADOR OMNICANAL
-         ========================================================= -->
-    <section id="vista-buscar" class="app-view hidden">
-      <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Buscador Omnicanal</span>
-      </div>
-
-      <div class="card">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 6px;">
-          <h2 style="margin: 0;">🔍 Buscar Cliente, RFC, Placas, VIN o Vehículo</h2>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-flotillas">🏢 Ver Flotillas</button>
+      <!-- BARRA LATERAL FIJA DE NAVEGACIÓN (PC / LAPTOP) -->
+      <aside class="app-sidebar" aria-label="Menú principal del sistema">
+        <div class="sidebar-brand">
+          <img id="header-logo-img" class="header-logo hidden" src="" alt="Logo del taller">
+          <div class="sidebar-brand-text">
+            <h1 id="header-taller-nombre">Tu Taller Mecánico</h1>
+            <p id="header-taller-subtitulo" class="sidebar-subtitle">Gestión Automotriz</p>
+            <p id="header-taller-contacto" class="sidebar-contact hidden"></p>
+          </div>
         </div>
-        <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 14px;">Escribe teléfono, nombre, RFC, razón social, placas, VIN (17 dígitos), marca o modelo.</p>
-        <div class="search-group">
-          <input type="text" id="input-buscar-telefono" name="buscar_cliente" aria-label="Buscar cliente, RFC, placas, VIN o vehículo" maxlength="60" placeholder="Teléfono, Nombre, RFC, Placas, VIN o Modelo...">
-          <button type="button" id="btn-buscar" class="btn">Buscar</button>
-        </div>
-        <div id="resultados-busqueda" class="results-list" style="margin-top: 15px;"></div>
-      </div>
-    </section>
 
-    <!-- =========================================================
-         PANTALLA 2: REGISTRAR NUEVO CLIENTE (CON FISCAL + FLOTILLA OPCIONAL)
-         ========================================================= -->
-    <section id="vista-registrar" class="app-view hidden">
-      <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Alta de Clientes y Flotillas</span>
-      </div>
-
-      <div class="card" style="max-width: 720px; margin: 0 auto;">
-        <h2>➕ Registrar Nuevo Cliente</h2>
-        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -6px; margin-bottom: 14px;">Al guardar, abrirás automáticamente su expediente para registrar sus vehículos.</p>
-        <form id="form-cliente">
-          <label for="cli-nombre">Nombre Completo o Nombre Comercial *</label>
-          <input type="text" id="cli-nombre" required maxlength="150" placeholder="Juan Pérez o Transportes del Sureste">
-
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-            <div>
-              <label for="cli-telefono">Teléfono / WhatsApp *</label>
-              <input type="text" id="cli-telefono" required maxlength="30" placeholder="9841234567">
-            </div>
-            <div>
-              <label for="cli-email">Correo Electrónico</label>
-              <input type="email" id="cli-email" maxlength="150" placeholder="cliente@correo.com">
-            </div>
+        <nav class="sidebar-nav" aria-label="Módulos del taller">
+          <div class="nav-section">
+            <div class="nav-section-label">Operaciones</div>
+            <button type="button" class="nav-item active" data-action="navegar" data-vista="vista-menu">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+              <span class="nav-label">Panel Principal</span>
+            </button>
+            <button type="button" class="nav-item" data-action="navegar" data-vista="vista-estados">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="9.5" y="4" width="5" height="11" rx="1"/><rect x="16" y="4" width="5" height="14" rx="1"/></svg>
+              <span class="nav-label">Control de Patio</span>
+              <span id="nav-contador-patio" class="nav-badge hidden">0</span>
+            </button>
+            <button type="button" class="nav-item" data-action="navegar" data-vista="vista-buscar">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span class="nav-label">Clientes y Vehículos</span>
+            </button>
+            <button type="button" class="nav-item" data-action="navegar" data-vista="vista-registrar">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+              <span class="nav-label">Nuevo Cliente</span>
+            </button>
+            <button type="button" class="nav-item" data-action="navegar" data-vista="vista-flotillas">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/></svg>
+              <span class="nav-label">Flotillas y Empresas</span>
+            </button>
           </div>
 
-          <label for="cli-notas">Notas Generales</label>
-          <textarea id="cli-notas" rows="2" maxlength="500" placeholder="Preferencias o historial del cliente..."></textarea>
+          <div class="nav-section">
+            <div class="nav-section-label">Servicio y Catálogo</div>
+            <button type="button" class="nav-item" data-action="navegar" data-vista="vista-radar">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="nav-label">Radar y Post-Servicio</span>
+              <span id="nav-contador-alertas" class="nav-badge nav-badge-warn hidden">0</span>
+            </button>
+            <button type="button" class="nav-item" data-action="navegar" data-vista="vista-inventario">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+              <span class="nav-label">Inventario</span>
+              <span id="nav-contador-stock-bajo" class="nav-badge nav-badge-danger hidden">0</span>
+            </button>
+            <button type="button" class="nav-item" data-action="navegar" data-vista="vista-paquetes">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+              <span class="nav-label">Paquetes de Servicio</span>
+            </button>
+          </div>
 
-          <!-- SECCIÓN OPCIONAL: MODO FLOTILLA / CLIENTE CORPORATIVO -->
-          <details class="optional-fieldset" id="cli-flotilla-details">
-            <summary>🏢 Modo Flotilla / Cliente Corporativo (Opcional)</summary>
-            <div class="optional-fieldset-body">
-              <label class="checkbox-inline">
-                <input type="checkbox" id="cli-es-flotilla">
-                <span>Activar como Cuenta de Flotilla / Empresa (múltiples vehículos y estado de cuenta)</span>
-              </label>
-              <div style="display: grid; grid-template-columns: 1.4fr 1fr 0.8fr; gap: 10px;">
-                <div>
-                  <label for="cli-empresa-contacto">Responsable / Contacto Flotilla</label>
-                  <input type="text" id="cli-empresa-contacto" maxlength="150" placeholder="Ej. Ing. Roberto Gómez">
+          <div class="nav-section hidden" id="sidebar-admin-group">
+            <div class="nav-section-label">Administración</div>
+            <button type="button" id="nav-reportes" class="nav-item hidden" data-action="navegar" data-vista="vista-reportes">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              <span class="nav-label">Reportes y Finanzas</span>
+            </button>
+            <button type="button" id="btn-admin-usuarios" class="nav-item hidden">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span class="nav-label">Usuarios y Accesos</span>
+            </button>
+            <button type="button" id="btn-admin-config" class="nav-item hidden">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span class="nav-label">Configuración Taller</span>
+            </button>
+          </div>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="sidebar-user-card">
+            <div id="sidebar-user-avatar" class="sidebar-user-avatar">A</div>
+            <div class="sidebar-user-meta">
+              <div id="sidebar-user-name" class="sidebar-user-name">admin</div>
+              <div id="sidebar-user-role" class="sidebar-user-role">Administrador</div>
+            </div>
+          </div>
+          <div class="sidebar-footer-actions">
+            <button type="button" id="btn-cambiar-password" class="btn btn-secondary btn-sm" style="flex: 1;">Clave</button>
+            <button type="button" id="btn-logout" class="btn btn-danger btn-sm" style="flex: 1;">Salir</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- COLUMNA DERECHA: TOPBAR FIJA + ÁREA DE TRABAJO DE ANCHO COMPLETO -->
+      <div class="app-main">
+        <header class="app-topbar" aria-label="Barra superior de herramientas">
+          <div class="topbar-title-group">
+            <h2 id="topbar-vista-titulo" class="topbar-title">Panel Principal</h2>
+            <p id="topbar-vista-subtitulo" class="topbar-sub">Resumen operativo y acceso rápido a todos los módulos del taller</p>
+          </div>
+
+          <form id="form-topbar-search" class="topbar-search" role="search">
+            <svg class="topbar-search-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" id="topbar-quick-search" name="topbar_quick_search" aria-label="Búsqueda rápida global" maxlength="60" placeholder="Búsqueda rápida: placas, VIN, cliente, RFC...">
+          </form>
+
+          <div id="user-menu" class="topbar-actions">
+            <div class="topbar-ext-links" aria-label="Accesos externos">
+              <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" class="topbar-ext-btn" title="Abrir WhatsApp Web">WhatsApp</a>
+              <a href="https://mail.google.com" target="_blank" rel="noopener noreferrer" class="topbar-ext-btn" title="Abrir Gmail">Gmail</a>
+              <a href="https://www.google.com" target="_blank" rel="noopener noreferrer" class="topbar-ext-btn" title="Abrir Google">Google</a>
+            </div>
+            <select id="select-tema-app" class="theme-select" aria-label="Seleccionar tema visual">
+              <option value="light">Claro</option>
+              <option value="dark">Oscuro</option>
+              <option value="slate">Gris Oscuro</option>
+            </select>
+            <button type="button" id="btn-home-top" class="btn btn-secondary btn-sm hidden" data-action="navegar" data-vista="vista-menu">Inicio</button>
+            <button type="button" class="btn btn-sm" data-action="navegar" data-vista="vista-registrar">+ Nuevo Cliente</button>
+          </div>
+        </header>
+
+        <div class="app-content">
+
+          <!-- =========================================================
+               PANTALLA 0: PANEL PRINCIPAL EJECUTIVO (ANCHO COMPLETO)
+               ========================================================= -->
+          <main id="vista-menu" class="app-view">
+            <div class="dash-summary-grid" aria-label="Indicadores operativos en vivo">
+              <button type="button" class="dash-stat-card" data-action="navegar" data-vista="vista-estados">
+                <div class="dash-stat-top">
+                  <span class="dash-stat-label">Vehículos en Patio</span>
+                  <span class="dash-stat-dot dot-blue"></span>
                 </div>
-                <div>
-                  <label for="cli-limite-credito">Límite de Crédito ($)</label>
-                  <input type="number" id="cli-limite-credito" min="0" step="0.01" placeholder="0.00">
+                <div id="dash-kpi-patio" class="dash-stat-value">0</div>
+                <div id="dash-kpi-patio-sub" class="dash-stat-sub">En curso y cotización</div>
+              </button>
+
+              <button type="button" class="dash-stat-card" data-action="navegar" data-vista="vista-radar">
+                <div class="dash-stat-top">
+                  <span class="dash-stat-label">Seguimientos Pendientes</span>
+                  <span class="dash-stat-dot dot-amber"></span>
                 </div>
-                <div>
-                  <label for="cli-dias-credito">Días Crédito</label>
-                  <input type="number" id="cli-dias-credito" min="0" step="1" placeholder="0">
+                <div id="dash-kpi-radar" class="dash-stat-value">0</div>
+                <div class="dash-stat-sub">Mantenimiento y post-servicio</div>
+              </button>
+
+              <button type="button" class="dash-stat-card" data-action="navegar" data-vista="vista-inventario">
+                <div class="dash-stat-top">
+                  <span class="dash-stat-label">Alertas de Inventario</span>
+                  <span class="dash-stat-dot dot-red"></span>
                 </div>
+                <div id="dash-kpi-stock" class="dash-stat-value">0</div>
+                <div class="dash-stat-sub">Productos en stock bajo o agotado</div>
+              </button>
+
+              <button type="button" class="dash-stat-card" data-action="navegar" data-vista="vista-paquetes">
+                <div class="dash-stat-top">
+                  <span class="dash-stat-label">Paquetes de Servicio</span>
+                  <span class="dash-stat-dot dot-green"></span>
+                </div>
+                <div id="dash-kpi-paquetes" class="dash-stat-value">0</div>
+                <div class="dash-stat-sub">Plantillas listas en 1 clic</div>
+              </button>
+            </div>
+
+            <div class="section-heading-row">
+              <div>
+                <h3>Módulos Operativos</h3>
+                <p>Selecciona un área de trabajo o utiliza el menú lateral permanente</p>
               </div>
             </div>
-          </details>
 
-          <!-- SECCIÓN OPCIONAL: DATOS FISCALES (CFDI MÉXICO) -->
-          <details class="optional-fieldset" id="cli-fiscal-details">
-            <summary>🧾 Datos Fiscales / Facturación (Opcional)</summary>
-            <div class="optional-fieldset-body">
-              <div style="display: grid; grid-template-columns: 1fr 1.6fr 0.7fr; gap: 10px;">
-                <div>
-                  <label for="cli-rfc">RFC</label>
-                  <input type="text" id="cli-rfc" maxlength="13" placeholder="XAXX010101000">
+            <div class="mosaic-grid">
+              <button type="button" class="mosaic-tile tile-blue" data-action="navegar" data-vista="vista-estados">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="9.5" y="4" width="5" height="11" rx="1"/><rect x="16" y="4" width="5" height="14" rx="1"/></svg>
+                  </div>
                 </div>
-                <div>
-                  <label for="cli-razon-social">Razón Social</label>
-                  <input type="text" id="cli-razon-social" maxlength="255" placeholder="Nombre fiscal exacto">
+                <div class="tile-title">Control de Patio y Cotizaciones</div>
+                <div class="tile-desc">Tablero Kanban interactivo con cronómetro por mecánico, saldos, DVI y avance rápido Drag &amp; Drop.</div>
+              </button>
+
+              <button type="button" class="mosaic-tile tile-slate" data-action="navegar" data-vista="vista-buscar">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  </div>
                 </div>
+                <div class="tile-title">Buscar Cliente o Vehículo</div>
+                <div class="tile-desc">Localiza expedientes por teléfono, nombre, RFC, placas, VIN, marca o modelo en una sola búsqueda.</div>
+              </button>
+
+              <button type="button" class="mosaic-tile tile-green" data-action="navegar" data-vista="vista-registrar">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+                  </div>
+                </div>
+                <div class="tile-title">Registrar Cliente</div>
+                <div class="tile-desc">Da de alta un cliente particular o flotilla corporativa con datos fiscales CFDI opcionales.</div>
+              </button>
+
+              <button type="button" class="mosaic-tile tile-indigo" data-action="navegar" data-vista="vista-flotillas">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+                  </div>
+                </div>
+                <div class="tile-title">Flotillas y Empresas</div>
+                <div class="tile-desc">Administra cuentas corporativas con múltiples vehículos, crédito, saldos y estados de cuenta PDF.</div>
+              </button>
+
+              <button type="button" class="mosaic-tile tile-amber" data-action="navegar" data-vista="vista-radar">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                  </div>
+                  <span id="tile-contador-alertas" class="tile-badge">0</span>
+                </div>
+                <div class="tile-title">Radar, Post-Servicio y Reseñas</div>
+                <div class="tile-desc">Servicios próximos/vencidos, seguimiento post-entrega y solicitud de reseñas en Google Maps.</div>
+              </button>
+
+              <button type="button" class="mosaic-tile tile-teal" data-action="navegar" data-vista="vista-inventario">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                  </div>
+                  <span id="tile-contador-stock-bajo" class="tile-badge hidden">0</span>
+                </div>
+                <div class="tile-title">Administración de Inventarios</div>
+                <div class="tile-desc">Controla productos con precio y stock; se descuentan automáticamente al pasar a En Proceso.</div>
+              </button>
+
+              <button type="button" class="mosaic-tile tile-emerald" data-action="navegar" data-vista="vista-paquetes">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                  </div>
+                </div>
+                <div class="tile-title">Paquetes de Servicio</div>
+                <div class="tile-desc">Plantillas reutilizables (afinaciones, frenos, etc.) para cargar piezas y mano de obra en 1 clic.</div>
+              </button>
+
+              <button type="button" id="tile-reportes" class="mosaic-tile tile-cyan hidden" data-action="navegar" data-vista="vista-reportes">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                  </div>
+                </div>
+                <div class="tile-title">Reportes, Caja y Comisiones</div>
+                <div class="tile-desc">Ingresos, cobros por método de pago, horas y comisiones por mecánico, PDF y Excel.</div>
+              </button>
+
+              <button type="button" id="tile-admin-usuarios" class="mosaic-tile tile-purple hidden" data-action="abrir-modal-usuarios">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                  </div>
+                </div>
+                <div class="tile-title">Administrar Usuarios</div>
+                <div class="tile-desc">Crea, restablece claves o elimina cuentas de acceso para mecánicos y administradores.</div>
+              </button>
+
+              <button type="button" id="tile-admin-config" class="mosaic-tile tile-rose hidden" data-action="abrir-modal-config">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4"/></svg>
+                  </div>
+                </div>
+                <div class="tile-title">Personalizar Taller y Logo</div>
+                <div class="tile-desc">Nombre, logo, tema predeterminado, % de comisión por defecto y reseñas en Google Maps.</div>
+              </button>
+            </div>
+          </main>
+
+          <!-- =========================================================
+               PANTALLA 1: BUSCADOR OMNICANAL (ANCHO COMPLETO)
+               ========================================================= -->
+          <section id="vista-buscar" class="app-view hidden">
+            <div class="card">
+              <div class="patio-topbar">
                 <div>
-                  <label for="cli-cp-fiscal">C.P. Fiscal</label>
-                  <input type="text" id="cli-cp-fiscal" maxlength="10" placeholder="77710">
+                  <h2 style="margin: 0;">Buscador Omnicanal de Clientes y Vehículos</h2>
+                  <p class="patio-subtitle">Localiza expedientes por teléfono, nombre, RFC, razón social, placas, VIN (17 dígitos), marca o modelo.</p>
+                </div>
+                <div class="patio-topbar-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-flotillas">Ver Flotillas</button>
+                  <button type="button" class="btn btn-sm" data-action="navegar" data-vista="vista-registrar">+ Nuevo Cliente</button>
                 </div>
               </div>
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                <div>
-                  <label for="cli-regimen-fiscal">Régimen Fiscal</label>
-                  <input type="text" id="cli-regimen-fiscal" list="datalist-regimenes-sat" maxlength="120" placeholder="Ej. 626 - RESICO">
+              <div class="search-group">
+                <input type="text" id="input-buscar-telefono" name="buscar_cliente" aria-label="Buscar cliente, RFC, placas, VIN o vehículo" maxlength="60" placeholder="Escribe teléfono, nombre, RFC, placas, VIN o modelo...">
+                <button type="button" id="btn-buscar" class="btn">Buscar</button>
+              </div>
+              <div id="resultados-busqueda" class="results-grid-2" style="margin-top: 18px;"></div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               PANTALLA 2: REGISTRAR NUEVO CLIENTE (LAYOUT 2 COLUMNAS PC)
+               ========================================================= -->
+          <section id="vista-registrar" class="app-view hidden">
+            <form id="form-cliente" class="form-two-col">
+              <div class="card">
+                <div class="card-section-head">
+                  <h2>Información del Cliente</h2>
+                  <p>Al guardar, se abrirá automáticamente el expediente para registrar sus vehículos.</p>
                 </div>
-                <div>
-                  <label for="cli-uso-cfdi">Uso de CFDI</label>
-                  <input type="text" id="cli-uso-cfdi" list="datalist-usos-cfdi" maxlength="80" placeholder="Ej. G03 - Gastos en general">
+
+                <label for="cli-nombre">Nombre Completo o Nombre Comercial *</label>
+                <input type="text" id="cli-nombre" required maxlength="150" placeholder="Ej. Juan Pérez o Transportes del Sureste">
+
+                <div class="form-row-2">
+                  <div>
+                    <label for="cli-telefono">Teléfono / WhatsApp *</label>
+                    <input type="text" id="cli-telefono" required maxlength="30" placeholder="9841234567">
+                  </div>
+                  <div>
+                    <label for="cli-email">Correo Electrónico</label>
+                    <input type="email" id="cli-email" maxlength="150" placeholder="cliente@empresa.com">
+                  </div>
+                </div>
+
+                <label for="cli-notas">Notas Generales y Preferencias</label>
+                <textarea id="cli-notas" rows="4" maxlength="500" placeholder="Preferencias de contacto, horarios de entrega o historial relevante..."></textarea>
+
+                <div class="form-footer-actions">
+                  <button type="submit" class="btn">Guardar Cliente y Abrir Expediente</button>
+                  <button type="button" class="btn btn-secondary" data-action="navegar" data-vista="vista-menu">Cancelar</button>
                 </div>
               </div>
-            </div>
-          </details>
 
-          <div style="display: flex; gap: 10px; margin-top: 16px;">
-            <button type="submit" class="btn">💾 Guardar Cliente y Abrir Expediente</button>
-            <button type="button" class="btn btn-secondary" data-action="navegar" data-vista="vista-menu">Cancelar</button>
-          </div>
-        </form>
-      </div>
-    </section>
+              <div class="form-side-stack">
+                <!-- SECCIÓN OPCIONAL: MODO FLOTILLA / CLIENTE CORPORATIVO -->
+                <div class="card">
+                  <details class="optional-fieldset optional-fieldset-flat" id="cli-flotilla-details" open>
+                    <summary>Modo Flotilla / Cliente Corporativo <span class="opt-tag">Opcional</span></summary>
+                    <div class="optional-fieldset-body">
+                      <label class="checkbox-inline">
+                        <input type="checkbox" id="cli-es-flotilla">
+                        <span>Activar como Cuenta de Flotilla / Empresa (múltiples vehículos y estado de cuenta)</span>
+                      </label>
+                      <label for="cli-empresa-contacto">Responsable / Contacto Flotilla</label>
+                      <input type="text" id="cli-empresa-contacto" maxlength="150" placeholder="Ej. Ing. Roberto Gómez">
+                      <div class="form-row-2">
+                        <div>
+                          <label for="cli-limite-credito">Límite de Crédito ($)</label>
+                          <input type="number" id="cli-limite-credito" min="0" step="0.01" placeholder="0.00">
+                        </div>
+                        <div>
+                          <label for="cli-dias-credito">Días de Crédito</label>
+                          <input type="number" id="cli-dias-credito" min="0" step="1" placeholder="0">
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                </div>
 
-    <!-- =========================================================
-         PANTALLA 2B: FLOTILLAS Y CLIENTES CORPORATIVOS
-         ========================================================= -->
-    <section id="vista-flotillas" class="app-view hidden">
-      <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Flotillas y Clientes Corporativos</span>
-      </div>
-
-      <div class="card flotilla-card-shell">
-        <div class="patio-topbar">
-          <div>
-            <h2 style="margin: 0;">🏢 Flotillas y Cuentas Corporativas</h2>
-            <p class="patio-subtitle">Control centralizado de empresas con múltiples unidades, límites de crédito y saldos acumulados.</p>
-          </div>
-          <div class="patio-topbar-actions">
-            <button type="button" id="btn-nueva-flotilla" class="btn btn-sm">➕ Nueva Flotilla</button>
-            <button type="button" id="btn-actualizar-flotillas" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
-          </div>
-        </div>
-
-        <div id="flotillas-kpis" class="kpi-grid"></div>
-        <div id="flotillas-lista-contenedor" class="results-list"></div>
-      </div>
-    </section>
-
-    <!-- =========================================================
-         PANTALLA 3: RADAR DE MANTENIMIENTO + POST-SERVICIO Y RESEÑAS GOOGLE
-         ========================================================= -->
-    <section id="vista-radar" class="app-view hidden">
-      <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Seguimiento Preventivo y Post-Servicio</span>
-      </div>
-
-      <div class="card" style="border-left: 5px solid #f59e0b;">
-        <div class="report-tabs" role="tablist" aria-label="Secciones del radar">
-          <button type="button" id="radar-tab-btn-mantenimiento" class="report-tab-btn active" data-action="radar-tab" data-tab="mantenimiento">
-            🔔 Mantenimiento Preventivo <span id="contador-alertas" class="tab-count">0</span>
-          </button>
-          <button type="button" id="radar-tab-btn-postservicio" class="report-tab-btn" data-action="radar-tab" data-tab="postservicio">
-            ⭐ Post-Servicio y Reseñas Google <span id="contador-postservicio" class="tab-count">0</span>
-          </button>
-        </div>
-
-        <!-- SUB-PESTAÑA 1: MANTENIMIENTO PREVENTIVO -->
-        <div id="radar-panel-mantenimiento">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-            <h2 style="margin: 0;">🔔 Radar de Mantenimiento Preventivo</h2>
-            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-              <select id="filtro-alertas-tipo" aria-label="Filtrar alertas" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
-                <option value="pendientes">Pendientes de avisar</option>
-                <option value="todos">Mostrar todos (incluye avisados)</option>
-              </select>
-              <button type="button" id="btn-actualizar-alertas" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
-            </div>
-          </div>
-          <div id="contenedor-alertas" class="results-list" style="margin-top: 16px;"></div>
-        </div>
-
-        <!-- SUB-PESTAÑA 2: SEGUIMIENTO POST-SERVICIO + GOOGLE MAPS -->
-        <div id="radar-panel-postservicio" class="hidden">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-            <div>
-              <h2 style="margin: 0;">⭐ Seguimiento Post-Servicio y Reseñas en Google Maps</h2>
-              <p style="margin: 4px 0 0 0; font-size: 0.85rem; color: var(--text-muted);">Vehículos entregados en los últimos 30 días. Confirma satisfacción y solicita una reseña de 5 estrellas por WhatsApp.</p>
-            </div>
-            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-              <select id="filtro-postservicio-tipo" aria-label="Filtrar seguimientos post-servicio" style="width: auto; padding: 8px 12px; font-size: 0.9rem;">
-                <option value="pendientes">Pendientes de seguimiento</option>
-                <option value="todos">Mostrar todos (incluye enviados)</option>
-              </select>
-              <button type="button" id="btn-actualizar-postservicio" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
-            </div>
-          </div>
-          <p id="postservicio-aviso-link" class="srv-stock-note hidden" style="margin-top: 10px;">
-            💡 Tip: Aún no has configurado tu <strong>Enlace de Reseñas en Google Maps</strong>. Un administrador puede agregarlo en <strong>⚙️ Taller</strong> para incluir el link automáticamente en cada WhatsApp.
-          </p>
-          <div id="contenedor-postservicio" class="results-list" style="margin-top: 16px;"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================
-         PANTALLA 4: CONTROL VISUAL DE PATIO (KANBAN + VISTA LISTA)
-         ========================================================= -->
-    <section id="vista-estados" class="app-view hidden">
-      <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Control Visual de Patio y Cotizaciones</span>
-      </div>
-
-      <div class="card patio-card-shell">
-        <div class="patio-topbar">
-          <div>
-            <h2 style="margin: 0;">🚗 Control Visual de Patio y Cotizaciones</h2>
-            <p id="patio-resumen-activo" class="patio-subtitle">Cargando vehículos activos en el taller...</p>
-          </div>
-          <div class="patio-topbar-actions">
-            <div class="patio-mode-switch" role="group" aria-label="Modo de vista del patio">
-              <button type="button" id="btn-patio-modo-kanban" class="patio-mode-btn active">🗂️ Tablero Kanban</button>
-              <button type="button" id="btn-patio-modo-lista" class="patio-mode-btn">📋 Vista Lista</button>
-            </div>
-            <button type="button" id="btn-actualizar-patio" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
-          </div>
-        </div>
-
-        <div id="patio-contadores" class="patio-stats-strip">
-          <button type="button" class="patio-stat-card stat-Cotizacion" data-action="patio-contador-estado" data-estado="Cotización">
-            <div class="patio-stat-head"><span class="stat-dot"></span><span>Cotización</span></div>
-            <div class="patio-stat-num" id="patio-count-Cotizacion">0</div>
-            <div class="patio-stat-amt" id="patio-monto-Cotizacion">$0.00</div>
-          </button>
-          <button type="button" class="patio-stat-card stat-En-Proceso" data-action="patio-contador-estado" data-estado="En Proceso">
-            <div class="patio-stat-head"><span class="stat-dot"></span><span>En Proceso</span></div>
-            <div class="patio-stat-num" id="patio-count-En-Proceso">0</div>
-            <div class="patio-stat-amt" id="patio-monto-En-Proceso">$0.00</div>
-          </button>
-          <button type="button" class="patio-stat-card stat-Completado" data-action="patio-contador-estado" data-estado="Completado">
-            <div class="patio-stat-head"><span class="stat-dot"></span><span>Listo / Completado</span></div>
-            <div class="patio-stat-num" id="patio-count-Completado">0</div>
-            <div class="patio-stat-amt" id="patio-monto-Completado">$0.00</div>
-          </button>
-          <button type="button" class="patio-stat-card stat-Entregado" data-action="patio-contador-estado" data-estado="Entregado">
-            <div class="patio-stat-head"><span class="stat-dot"></span><span>Entregado (Historial)</span></div>
-            <div class="patio-stat-num" id="patio-count-Entregado">0</div>
-            <div class="patio-stat-amt" id="patio-monto-Entregado">$0.00</div>
-          </button>
-        </div>
-
-        <div class="patio-toolbar">
-          <div class="patio-toolbar-search">
-            <input type="text" id="patio-buscar" name="patio_buscar" aria-label="Buscar en patio" placeholder="🔍 Buscar en patio por placas, VIN, cliente, marca/modelo, folio o falla...">
-          </div>
-          <select id="patio-filtro-mecanico" class="patio-toolbar-select" aria-label="Filtrar por mecánico">
-            <option value="todos">👨‍🔧 Todos los mecánicos</option>
-            <option value="__SIN_ASIGNAR__">Sin asignar</option>
-          </select>
-          <select id="patio-orden" class="patio-toolbar-select" aria-label="Ordenar tarjetas del patio">
-            <option value="recientes">⬇ Más recientes primero</option>
-            <option value="antiguos">⏱️ Más días en patio (urgencias)</option>
-            <option value="monto">💰 Mayor importe primero</option>
-          </select>
-        </div>
-
-        <div id="patio-kanban-wrap">
-          <p class="patio-drag-hint">💡 Arrastra una tarjeta a otra columna o usa los botones de avance rápido y cronómetro en tiempo real.</p>
-          <div class="kanban-board">
-            <div class="kanban-col kanban-col-Cotizacion" data-estado="Cotización">
-              <div class="kanban-col-header">
-                <span class="kanban-col-title">💜 Cotización</span>
-                <span class="kanban-col-badge" id="kanban-badge-Cotizacion">0</span>
+                <!-- SECCIÓN OPCIONAL: DATOS FISCALES (CFDI MÉXICO) -->
+                <div class="card">
+                  <details class="optional-fieldset optional-fieldset-flat" id="cli-fiscal-details">
+                    <summary>Datos Fiscales / Facturación CFDI <span class="opt-tag">Opcional</span></summary>
+                    <div class="optional-fieldset-body">
+                      <div class="form-row-2">
+                        <div>
+                          <label for="cli-rfc">RFC</label>
+                          <input type="text" id="cli-rfc" maxlength="13" placeholder="XAXX010101000">
+                        </div>
+                        <div>
+                          <label for="cli-cp-fiscal">C.P. Fiscal</label>
+                          <input type="text" id="cli-cp-fiscal" maxlength="10" placeholder="77710">
+                        </div>
+                      </div>
+                      <label for="cli-razon-social">Razón Social</label>
+                      <input type="text" id="cli-razon-social" maxlength="255" placeholder="Nombre fiscal exacto">
+                      <div class="form-row-2">
+                        <div>
+                          <label for="cli-regimen-fiscal">Régimen Fiscal SAT</label>
+                          <input type="text" id="cli-regimen-fiscal" list="datalist-regimenes-sat" maxlength="120" placeholder="Ej. 626 - RESICO">
+                        </div>
+                        <div>
+                          <label for="cli-uso-cfdi">Uso de CFDI</label>
+                          <input type="text" id="cli-uso-cfdi" list="datalist-usos-cfdi" maxlength="80" placeholder="Ej. G03 - Gastos en general">
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                </div>
               </div>
-              <div class="kanban-col-sub" id="kanban-sub-Cotizacion">$0.00</div>
-              <div class="kanban-col-body" id="kanban-col-Cotizacion" data-estado="Cotización"></div>
-            </div>
+            </form>
+          </section>
 
-            <div class="kanban-col kanban-col-En-Proceso" data-estado="En Proceso">
-              <div class="kanban-col-header">
-                <span class="kanban-col-title">🔵 En Proceso</span>
-                <span class="kanban-col-badge" id="kanban-badge-En-Proceso">0</span>
+          <!-- =========================================================
+               PANTALLA 2B: FLOTILLAS Y CLIENTES CORPORATIVOS
+               ========================================================= -->
+          <section id="vista-flotillas" class="app-view hidden">
+            <div class="card flotilla-card-shell">
+              <div class="patio-topbar">
+                <div>
+                  <h2 style="margin: 0;">Flotillas y Cuentas Corporativas</h2>
+                  <p class="patio-subtitle">Control centralizado de empresas con múltiples unidades, límites de crédito y saldos acumulados.</p>
+                </div>
+                <div class="patio-topbar-actions">
+                  <button type="button" id="btn-nueva-flotilla" class="btn btn-sm">+ Nueva Flotilla</button>
+                  <button type="button" id="btn-actualizar-flotillas" class="btn btn-secondary btn-sm">Actualizar</button>
+                </div>
               </div>
-              <div class="kanban-col-sub" id="kanban-sub-En-Proceso">$0.00</div>
-              <div class="kanban-col-body" id="kanban-col-En-Proceso" data-estado="En Proceso"></div>
-            </div>
 
-            <div class="kanban-col kanban-col-Completado" data-estado="Completado">
-              <div class="kanban-col-header">
-                <span class="kanban-col-title">🟢 Completado</span>
-                <span class="kanban-col-badge" id="kanban-badge-Completado">0</span>
+              <div id="flotillas-kpis" class="kpi-grid kpi-grid-4"></div>
+              <div id="flotillas-lista-contenedor" class="results-grid-2"></div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               PANTALLA 3: RADAR DE MANTENIMIENTO + POST-SERVICIO Y RESEÑAS
+               ========================================================= -->
+          <section id="vista-radar" class="app-view hidden">
+            <div class="card">
+              <div class="report-tabs" role="tablist" aria-label="Secciones del radar">
+                <button type="button" id="radar-tab-btn-mantenimiento" class="report-tab-btn active" data-action="radar-tab" data-tab="mantenimiento">
+                  Mantenimiento Preventivo <span id="contador-alertas" class="tab-count">0</span>
+                </button>
+                <button type="button" id="radar-tab-btn-postservicio" class="report-tab-btn" data-action="radar-tab" data-tab="postservicio">
+                  Post-Servicio y Reseñas Google <span id="contador-postservicio" class="tab-count">0</span>
+                </button>
               </div>
-              <div class="kanban-col-sub" id="kanban-sub-Completado">$0.00</div>
-              <div class="kanban-col-body" id="kanban-col-Completado" data-estado="Completado"></div>
-            </div>
-          </div>
-        </div>
 
-        <div id="patio-lista-wrap" class="hidden">
-          <div class="patio-list-header">
-            <div class="search-group" style="flex: 1; max-width: 340px;">
-              <select id="select-filtro-estado" aria-label="Filtrar lista por estado">
-                <option value="Cotización">Cotización (Presupuestos)</option>
-                <option value="En Proceso">En Proceso</option>
-                <option value="Completado">Completado (Listo)</option>
-                <option value="Entregado">Entregado (Historial)</option>
-              </select>
-            </div>
-            <button type="button" id="btn-volver-kanban" class="btn btn-secondary btn-sm">🗂️ Volver al Tablero Completo</button>
-          </div>
-          <div id="contenedor-estado-servicios" class="results-list" style="margin-top: 14px;"></div>
-          <div id="paginacion-estado-servicios" class="pagination-bar"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================
-         PANTALLA 4B: ADMINISTRACIÓN DE INVENTARIOS
-         ========================================================= -->
-    <section id="vista-inventario" class="app-view hidden">
-      <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Administración de Inventarios</span>
-      </div>
-
-      <div class="card inv-card-shell">
-        <div class="patio-topbar">
-          <div>
-            <h2 style="margin: 0;">📦 Administración de Inventarios</h2>
-            <p class="patio-subtitle">Controla precios y existencias. El stock se descuenta automáticamente cuando una orden pasa a <strong>En Proceso</strong>.</p>
-            <p id="inv-nota-solo-lectura" class="srv-stock-note hidden" style="margin-top: 8px;">🔒 Modo consulta: solo los administradores pueden crear, editar precios o eliminar productos del catálogo.</p>
-          </div>
-          <div class="patio-topbar-actions">
-            <button type="button" id="btn-nuevo-producto-inv" class="btn btn-sm">➕ Nuevo Producto</button>
-            <button type="button" id="btn-actualizar-inv" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
-          </div>
-        </div>
-
-        <div id="inv-kpis" class="kpi-grid"></div>
-
-        <div class="patio-toolbar">
-          <div class="patio-toolbar-search">
-            <input type="text" id="inv-buscar" name="inv_buscar" aria-label="Buscar producto en inventario" placeholder="🔍 Buscar producto por nombre, código/SKU o categoría...">
-          </div>
-          <select id="inv-filtro-stock" class="patio-toolbar-select" aria-label="Filtrar por nivel de stock">
-            <option value="todos">📦 Todo el inventario</option>
-            <option value="disponible">🟢 Con stock suficiente</option>
-            <option value="bajo">🟡 Stock bajo</option>
-            <option value="agotado">🔴 Agotado (0)</option>
-          </select>
-        </div>
-
-        <div id="inv-tabla-contenedor" class="table-responsive"></div>
-      </div>
-    </section>
-
-    <!-- =========================================================
-         PANTALLA 4C: PAQUETES DE SERVICIO REUTILIZABLES (CANNED JOBS)
-         ========================================================= -->
-    <section id="vista-paquetes" class="app-view hidden">
-      <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <span class="view-breadcrumb">Módulo: Paquetes de Servicio Reutilizables</span>
-      </div>
-
-      <div class="card pkg-card-shell">
-        <div class="patio-topbar">
-          <div>
-            <h2 style="margin: 0;">🧰 Paquetes de Servicio Reutilizables</h2>
-            <p class="patio-subtitle">Crea plantillas de trabajos frecuentes (ej. Afinación Menor, Cambio de Balatas) y aplícalas en 1 clic al crear órdenes.</p>
-            <p id="pkg-nota-solo-lectura" class="srv-stock-note hidden" style="margin-top: 8px;">🔒 Modo consulta: puedes aplicar cualquier paquete en tus órdenes; solo administradores pueden crear o editar plantillas.</p>
-          </div>
-          <div class="patio-topbar-actions">
-            <button type="button" id="btn-nuevo-paquete" class="btn btn-sm">➕ Nuevo Paquete</button>
-            <button type="button" id="btn-actualizar-paquetes" class="btn btn-secondary btn-sm">🔄 Actualizar</button>
-          </div>
-        </div>
-
-        <div id="paquetes-lista-contenedor" class="results-list"></div>
-      </div>
-    </section>
-
-    <!-- =========================================================
-         PANTALLA 5: REPORTES FINANCIEROS, CAJA Y COMISIONES (ADMIN)
-         ========================================================= -->
-    <section id="vista-reportes" class="app-view hidden">
-      <div class="view-header-bar">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">⬅ Volver al Menú Principal</button>
-        <div id="rep-status-infra" class="infra-status-bar"></div>
-      </div>
-
-      <div class="card report-card-shell">
-        <div class="report-topbar">
-          <div>
-            <h2 style="margin: 0;">📈 Reportes Financieros, Cobros y Comisiones</h2>
-            <p id="rep-resumen-filtro" class="report-active-summary">Mostrando: Este Mes · Todos los estados · Todos los mecánicos</p>
-          </div>
-          <div class="report-topbar-actions">
-            <button type="button" id="btn-toggle-filtros" class="btn btn-secondary btn-sm">🎛️ Ocultar Filtros</button>
-            <button type="button" id="btn-reporte-pdf" class="btn btn-sm" style="background: #10b981; color: #fff;">📄 Descargar PDF</button>
-            <button type="button" id="btn-reporte-csv" class="btn btn-secondary btn-sm">📊 Exportar Excel (CSV)</button>
-          </div>
-        </div>
-
-        <div id="rep-filtros-panel" class="report-filters-panel">
-          <div id="rep-chips-rango" class="report-chips-row">
-            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="hoy">Hoy</button>
-            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="7dias">Últimos 7 días</button>
-            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="mes">Este Mes</button>
-            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="mes_anterior">Mes Pasado</button>
-            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="anio">Este Año</button>
-            <button type="button" class="btn-chip" data-action="rep-rango" data-rango="todo">Todo el Historial</button>
-          </div>
-
-          <div class="report-filters-grid">
-            <div>
-              <label for="rep-desde" style="margin-top: 0;">Desde</label>
-              <input type="date" id="rep-desde">
-            </div>
-            <div>
-              <label for="rep-hasta" style="margin-top: 0;">Hasta</label>
-              <input type="date" id="rep-hasta">
-            </div>
-            <div>
-              <label for="rep-estado" style="margin-top: 0;">Estado</label>
-              <select id="rep-estado">
-                <option value="todos">Todos los estados</option>
-                <option value="Cotización">Solo Cotizaciones</option>
-                <option value="En Proceso">En Proceso</option>
-                <option value="Completado">Completado</option>
-                <option value="Entregado">Entregado</option>
-              </select>
-            </div>
-            <div>
-              <label for="rep-mecanico" style="margin-top: 0;">👨‍🔧 Mecánico</label>
-              <select id="rep-mecanico">
-                <option value="todos">Todos los mecánicos</option>
-                <option value="__SIN_ASIGNAR__">Sin asignar</option>
-              </select>
-            </div>
-            <div style="display: flex; align-items: flex-end;">
-              <button type="button" id="btn-generar-reporte" class="btn" style="width: 100%;">🔍 Generar Reporte</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="rep-kpis" class="kpi-grid"></div>
-        <div id="rep-composicion-bar" class="composition-card hidden"></div>
-
-        <div class="report-tabs" role="tablist" aria-label="Secciones del reporte">
-          <button type="button" class="report-tab-btn active" data-action="rep-tab" data-tab="resumen">📊 Resumen, Caja y Tendencia</button>
-          <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="equipo">👨‍🔧 Mecánicos, Tiempos y Comisiones</button>
-          <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="ordenes">📋 Detalle de Órdenes <span id="rep-tab-count-ordenes" class="tab-count">0</span></button>
-        </div>
-
-        <div id="rep-tab-resumen" class="report-tab-content">
-          <div class="report-panel" style="margin-bottom: 16px;">
-            <div class="report-panel-header">
-              <h3 style="margin: 0;">📈 Tendencia de Ingresos</h3>
-              <span id="rep-tendencia-sub" class="report-panel-sub"></span>
-            </div>
-            <div id="rep-grafica-tendencia"></div>
-          </div>
-
-          <div class="report-grid-2" style="margin-bottom: 16px;">
-            <div class="report-panel">
-              <h3>📌 Resumen por Estado</h3>
-              <div id="rep-por-estado" class="table-responsive"></div>
-            </div>
-            <div class="report-panel">
-              <h3>💳 Cobros por Método de Pago</h3>
-              <div id="rep-por-metodo-pago" class="table-responsive"></div>
-            </div>
-          </div>
-
-          <div class="report-panel">
-            <h3>🔧 Top Refacciones Vendidas</h3>
-            <div id="rep-top-refacciones" class="table-responsive"></div>
-          </div>
-        </div>
-
-        <div id="rep-tab-equipo" class="report-tab-content hidden">
-          <p id="rep-comisiones-resumen" class="srv-stock-note" style="margin-bottom: 12px;"></p>
-          <div class="report-grid-team">
-            <div class="report-panel">
-              <h3>👨‍🔧 Productividad, Tiempos y Comisiones por Mecánico</h3>
-              <div id="rep-por-mecanico" class="table-responsive"></div>
-            </div>
-            <div class="report-panel">
-              <h3>👤 Órdenes Registradas por Usuario</h3>
-              <div id="rep-por-usuario" class="table-responsive"></div>
-            </div>
-          </div>
-        </div>
-
-        <div id="rep-tab-ordenes" class="report-tab-content hidden">
-          <div class="report-panel">
-            <div class="report-orders-toolbar">
-              <div class="report-orders-search">
-                <input type="text" id="rep-buscar-orden" name="rep_buscar_orden" aria-label="Filtrar órdenes del reporte" placeholder="🔍 Filtrar rápido por folio, cliente, auto, placas o mecánico...">
+              <!-- SUB-PESTAÑA 1: MANTENIMIENTO PREVENTIVO -->
+              <div id="radar-panel-mantenimiento">
+                <div class="patio-topbar">
+                  <div>
+                    <h2 style="margin: 0;">Radar de Mantenimiento Preventivo</h2>
+                    <p class="patio-subtitle">Recordatorios próximos o vencidos para retener clientes y programar citas preventivas.</p>
+                  </div>
+                  <div class="patio-topbar-actions">
+                    <select id="filtro-alertas-tipo" aria-label="Filtrar alertas" class="patio-toolbar-select">
+                      <option value="pendientes">Pendientes de avisar</option>
+                      <option value="todos">Mostrar todos (incluye avisados)</option>
+                    </select>
+                    <button type="button" id="btn-actualizar-alertas" class="btn btn-secondary btn-sm">Actualizar</button>
+                  </div>
+                </div>
+                <div id="contenedor-alertas" class="results-grid-2" style="margin-top: 16px;"></div>
               </div>
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span id="rep-ordenes-coincidencias" class="report-panel-sub"></span>
-                <label for="rep-limite-pagina" style="margin: 0; font-size: 0.8rem;">Mostrar:</label>
-                <select id="rep-limite-pagina" style="width: auto; padding: 6px 10px; font-size: 0.82rem;">
-                  <option value="25" selected>25 por página</option>
-                  <option value="50">50 por página</option>
-                  <option value="100">100 por página</option>
+
+              <!-- SUB-PESTAÑA 2: SEGUIMIENTO POST-SERVICIO + GOOGLE MAPS -->
+              <div id="radar-panel-postservicio" class="hidden">
+                <div class="patio-topbar">
+                  <div>
+                    <h2 style="margin: 0;">Seguimiento Post-Servicio y Reseñas Google Maps</h2>
+                    <p class="patio-subtitle">Vehículos entregados en los últimos 30 días. Confirma satisfacción y solicita una reseña por WhatsApp.</p>
+                  </div>
+                  <div class="patio-topbar-actions">
+                    <select id="filtro-postservicio-tipo" aria-label="Filtrar seguimientos post-servicio" class="patio-toolbar-select">
+                      <option value="pendientes">Pendientes de seguimiento</option>
+                      <option value="todos">Mostrar todos (incluye enviados)</option>
+                    </select>
+                    <button type="button" id="btn-actualizar-postservicio" class="btn btn-secondary btn-sm">Actualizar</button>
+                  </div>
+                </div>
+                <p id="postservicio-aviso-link" class="srv-stock-note hidden" style="margin-top: 10px;">
+                  Aún no has configurado tu <strong>Enlace de Reseñas en Google Maps</strong>. Un administrador puede agregarlo en <strong>Configuración Taller</strong> para incluir el link automáticamente en cada WhatsApp.
+                </p>
+                <div id="contenedor-postservicio" class="results-grid-2" style="margin-top: 16px;"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               PANTALLA 4: CONTROL VISUAL DE PATIO (KANBAN + VISTA LISTA)
+               ========================================================= -->
+          <section id="vista-estados" class="app-view hidden">
+            <div class="card patio-card-shell">
+              <div class="patio-topbar">
+                <div>
+                  <h2 style="margin: 0;">Control Visual de Patio y Cotizaciones</h2>
+                  <p id="patio-resumen-activo" class="patio-subtitle">Cargando vehículos activos en el taller...</p>
+                </div>
+                <div class="patio-topbar-actions">
+                  <div class="patio-mode-switch" role="group" aria-label="Modo de vista del patio">
+                    <button type="button" id="btn-patio-modo-kanban" class="patio-mode-btn active">Tablero Kanban</button>
+                    <button type="button" id="btn-patio-modo-lista" class="patio-mode-btn">Vista Lista</button>
+                  </div>
+                  <button type="button" id="btn-actualizar-patio" class="btn btn-secondary btn-sm">Actualizar</button>
+                </div>
+              </div>
+
+              <div id="patio-contadores" class="patio-stats-strip">
+                <button type="button" class="patio-stat-card stat-Cotizacion" data-action="patio-contador-estado" data-estado="Cotización">
+                  <div class="patio-stat-head"><span class="stat-dot"></span><span>Cotización</span></div>
+                  <div class="patio-stat-num" id="patio-count-Cotizacion">0</div>
+                  <div class="patio-stat-amt" id="patio-monto-Cotizacion">$0.00</div>
+                </button>
+                <button type="button" class="patio-stat-card stat-En-Proceso" data-action="patio-contador-estado" data-estado="En Proceso">
+                  <div class="patio-stat-head"><span class="stat-dot"></span><span>En Proceso</span></div>
+                  <div class="patio-stat-num" id="patio-count-En-Proceso">0</div>
+                  <div class="patio-stat-amt" id="patio-monto-En-Proceso">$0.00</div>
+                </button>
+                <button type="button" class="patio-stat-card stat-Completado" data-action="patio-contador-estado" data-estado="Completado">
+                  <div class="patio-stat-head"><span class="stat-dot"></span><span>Listo / Completado</span></div>
+                  <div class="patio-stat-num" id="patio-count-Completado">0</div>
+                  <div class="patio-stat-amt" id="patio-monto-Completado">$0.00</div>
+                </button>
+                <button type="button" class="patio-stat-card stat-Entregado" data-action="patio-contador-estado" data-estado="Entregado">
+                  <div class="patio-stat-head"><span class="stat-dot"></span><span>Entregado (Historial)</span></div>
+                  <div class="patio-stat-num" id="patio-count-Entregado">0</div>
+                  <div class="patio-stat-amt" id="patio-monto-Entregado">$0.00</div>
+                </button>
+              </div>
+
+              <div class="patio-toolbar">
+                <div class="patio-toolbar-search">
+                  <input type="text" id="patio-buscar" name="patio_buscar" aria-label="Buscar en patio" placeholder="Buscar en patio por placas, VIN, cliente, marca/modelo, folio o falla...">
+                </div>
+                <select id="patio-filtro-mecanico" class="patio-toolbar-select" aria-label="Filtrar por mecánico">
+                  <option value="todos">Todos los mecánicos</option>
+                  <option value="__SIN_ASIGNAR__">Sin asignar</option>
+                </select>
+                <select id="patio-orden" class="patio-toolbar-select" aria-label="Ordenar tarjetas del patio">
+                  <option value="recientes">Más recientes primero</option>
+                  <option value="antiguos">Más días en patio (urgencias)</option>
+                  <option value="monto">Mayor importe primero</option>
                 </select>
               </div>
+
+              <div id="patio-kanban-wrap">
+                <p class="patio-drag-hint">Arrastra una tarjeta entre columnas o usa los botones de avance rápido y cronómetro en tiempo real.</p>
+                <div class="kanban-board">
+                  <div class="kanban-col kanban-col-Cotizacion" data-estado="Cotización">
+                    <div class="kanban-col-header">
+                      <span class="kanban-col-title"><span class="col-dot dot-purple"></span>Cotización</span>
+                      <span class="kanban-col-badge" id="kanban-badge-Cotizacion">0</span>
+                    </div>
+                    <div class="kanban-col-sub" id="kanban-sub-Cotizacion">$0.00</div>
+                    <div class="kanban-col-body" id="kanban-col-Cotizacion" data-estado="Cotización"></div>
+                  </div>
+
+                  <div class="kanban-col kanban-col-En-Proceso" data-estado="En Proceso">
+                    <div class="kanban-col-header">
+                      <span class="kanban-col-title"><span class="col-dot dot-blue"></span>En Proceso</span>
+                      <span class="kanban-col-badge" id="kanban-badge-En-Proceso">0</span>
+                    </div>
+                    <div class="kanban-col-sub" id="kanban-sub-En-Proceso">$0.00</div>
+                    <div class="kanban-col-body" id="kanban-col-En-Proceso" data-estado="En Proceso"></div>
+                  </div>
+
+                  <div class="kanban-col kanban-col-Completado" data-estado="Completado">
+                    <div class="kanban-col-header">
+                      <span class="kanban-col-title"><span class="col-dot dot-green"></span>Completado</span>
+                      <span class="kanban-col-badge" id="kanban-badge-Completado">0</span>
+                    </div>
+                    <div class="kanban-col-sub" id="kanban-sub-Completado">$0.00</div>
+                    <div class="kanban-col-body" id="kanban-col-Completado" data-estado="Completado"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="patio-lista-wrap" class="hidden">
+                <div class="patio-list-header">
+                  <div class="search-group" style="flex: 1; max-width: 340px;">
+                    <select id="select-filtro-estado" aria-label="Filtrar lista por estado">
+                      <option value="Cotización">Cotización (Presupuestos)</option>
+                      <option value="En Proceso">En Proceso</option>
+                      <option value="Completado">Completado (Listo)</option>
+                      <option value="Entregado">Entregado (Historial)</option>
+                    </select>
+                  </div>
+                  <button type="button" id="btn-volver-kanban" class="btn btn-secondary btn-sm">Volver al Tablero Kanban</button>
+                </div>
+                <div id="contenedor-estado-servicios" class="results-grid-2" style="margin-top: 14px;"></div>
+                <div id="paginacion-estado-servicios" class="pagination-bar"></div>
+              </div>
             </div>
-            <div id="rep-tabla-ordenes" class="table-responsive"></div>
-            <div id="rep-paginacion-ordenes" class="pagination-bar"></div>
-          </div>
-        </div>
-      </div>
-    </section>
+          </section>
 
-    <!-- =========================================================
-         PANTALLA 6: EXPEDIENTE DIGITAL DEL CLIENTE / FLOTILLA
-         ========================================================= -->
-    <section id="vista-expediente" class="app-view hidden">
-      <div class="view-header-bar">
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="volver-anterior">⬅ Volver Atrás</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">🏠 Menú Principal</button>
-        </div>
-        <span class="view-breadcrumb">Expediente Digital del Cliente</span>
-      </div>
+          <!-- =========================================================
+               PANTALLA 4B: ADMINISTRACIÓN DE INVENTARIOS
+               ========================================================= -->
+          <section id="vista-inventario" class="app-view hidden">
+            <div class="card inv-card-shell">
+              <div class="patio-topbar">
+                <div>
+                  <h2 style="margin: 0;">Administración de Inventarios</h2>
+                  <p class="patio-subtitle">Controla precios y existencias. El stock se descuenta automáticamente cuando una orden pasa a <strong>En Proceso</strong>.</p>
+                  <p id="inv-nota-solo-lectura" class="srv-stock-note hidden" style="margin-top: 8px;">Modo consulta: solo los administradores pueden crear, editar precios o eliminar productos del catálogo.</p>
+                </div>
+                <div class="patio-topbar-actions">
+                  <button type="button" id="btn-nuevo-producto-inv" class="btn btn-sm">+ Nuevo Producto</button>
+                  <button type="button" id="btn-actualizar-inv" class="btn btn-secondary btn-sm">Actualizar</button>
+                </div>
+              </div>
 
-      <div id="expediente-cliente" class="card">
-        <div class="header-expediente">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <h2 id="exp-nombre" style="margin-bottom: 0;">Cliente</h2>
-            <span id="exp-badge-flotilla" class="badge badge-flotilla hidden">🏢 FLOTILLA</span>
-          </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" id="btn-exp-estado-cuenta-pdf" class="btn btn-sm" style="background: #0ea5e9; color: #fff;">📄 Estado de Cuenta PDF</button>
-            <button type="button" id="btn-editar-cliente" class="btn btn-secondary btn-sm">✏️ Editar Cliente</button>
-            <button type="button" id="btn-eliminar-cliente" class="btn btn-danger btn-sm hidden">🗑️ Eliminar Cliente</button>
-          </div>
-        </div>
+              <div id="inv-kpis" class="kpi-grid kpi-grid-4"></div>
 
-        <div id="exp-datos" class="client-details"></div>
-        <div id="exp-resumen-cuenta" class="kpi-grid hidden" style="margin-top: 12px; margin-bottom: 0;"></div>
+              <div class="patio-toolbar">
+                <div class="patio-toolbar-search">
+                  <input type="text" id="inv-buscar" name="inv_buscar" aria-label="Buscar producto en inventario" placeholder="Buscar producto por nombre, código/SKU o categoría...">
+                </div>
+                <select id="inv-filtro-stock" class="patio-toolbar-select" aria-label="Filtrar por nivel de stock">
+                  <option value="todos">Todo el inventario</option>
+                  <option value="disponible">Con stock suficiente</option>
+                  <option value="bajo">Stock bajo</option>
+                  <option value="agotado">Agotado (0)</option>
+                </select>
+              </div>
 
-        <hr>
-
-        <div class="header-expediente" style="margin-bottom: 12px;">
-          <div>
-            <h3 style="margin: 0; color: var(--text-strong);">🚗 Vehículos Registrados</h3>
-            <p style="margin: 2px 0 0 0; font-size: 0.84rem; color: var(--text-muted);">Selecciona una fila para abrir el historial completo de órdenes de ese vehículo.</p>
-          </div>
-          <button type="button" id="btn-nuevo-vehiculo" class="btn btn-sm">➕ Registrar Vehículo</button>
-        </div>
-
-        <div id="exp-vehiculos" class="vehicle-rows-list"></div>
-      </div>
-    </section>
-
-    <!-- =========================================================
-         PANTALLA 7: HISTORIAL DE ÓRDENES DEL VEHÍCULO SELECCIONADO
-         ========================================================= -->
-    <section id="vista-vehiculo-historial" class="app-view hidden">
-      <div class="view-header-bar">
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-expediente">⬅ Volver al Expediente</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-menu">🏠 Menú Principal</button>
-        </div>
-        <span class="view-breadcrumb">Historial de Órdenes del Vehículo</span>
-      </div>
-
-      <div class="card">
-        <div class="vehicle-banner">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
-            <div>
-              <h2 id="veh-hist-titulo" style="margin: 0; color: var(--accent);">🚘 Vehículo</h2>
-              <div id="veh-hist-detalles" style="margin-top: 6px; font-size: 0.9rem; color: var(--text-muted);"></div>
+              <div id="inv-tabla-contenedor" class="table-responsive"></div>
             </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <button type="button" id="btn-hist-editar-auto" class="btn btn-secondary btn-sm">✏️ Editar Auto</button>
-              <button type="button" id="btn-hist-eliminar-auto" class="btn btn-danger btn-sm hidden">🗑️ Eliminar Auto</button>
-              <button type="button" id="btn-hist-pdf-historial" class="btn btn-sm" style="background: #0ea5e9; color: #fff;">📄 Historial PDF</button>
-              <button type="button" id="btn-hist-nueva-orden" class="btn btn-sm">➕ Nueva Orden / Cotización</button>
+          </section>
+
+          <!-- =========================================================
+               PANTALLA 4C: PAQUETES DE SERVICIO REUTILIZABLES (CANNED JOBS)
+               ========================================================= -->
+          <section id="vista-paquetes" class="app-view hidden">
+            <div class="card pkg-card-shell">
+              <div class="patio-topbar">
+                <div>
+                  <h2 style="margin: 0;">Paquetes de Servicio Reutilizables</h2>
+                  <p class="patio-subtitle">Plantillas de trabajos frecuentes (Afinación Menor, Cambio de Balatas, etc.) aplicables en 1 clic al crear órdenes.</p>
+                  <p id="pkg-nota-solo-lectura" class="srv-stock-note hidden" style="margin-top: 8px;">Modo consulta: puedes aplicar cualquier paquete en tus órdenes; solo administradores pueden crear o editar plantillas.</p>
+                </div>
+                <div class="patio-topbar-actions">
+                  <button type="button" id="btn-nuevo-paquete" class="btn btn-sm">+ Nuevo Paquete</button>
+                  <button type="button" id="btn-actualizar-paquetes" class="btn btn-secondary btn-sm">Actualizar</button>
+                </div>
+              </div>
+
+              <div id="paquetes-lista-contenedor" class="results-grid-2"></div>
             </div>
-          </div>
+          </section>
+
+          <!-- =========================================================
+               PANTALLA 5: REPORTES FINANCIEROS, CAJA Y COMISIONES (ADMIN)
+               ========================================================= -->
+          <section id="vista-reportes" class="app-view hidden">
+            <div class="card report-card-shell">
+              <div class="report-topbar">
+                <div>
+                  <h2 style="margin: 0;">Reportes Financieros, Cobros y Comisiones</h2>
+                  <p id="rep-resumen-filtro" class="report-active-summary">Mostrando: Este Mes · Todos los estados · Todos los mecánicos</p>
+                </div>
+                <div class="report-topbar-actions">
+                  <div id="rep-status-infra" class="infra-status-bar"></div>
+                  <button type="button" id="btn-toggle-filtros" class="btn btn-secondary btn-sm">Ocultar Filtros</button>
+                  <button type="button" id="btn-reporte-pdf" class="btn btn-approve btn-sm">Descargar PDF</button>
+                  <button type="button" id="btn-reporte-csv" class="btn btn-secondary btn-sm">Exportar CSV</button>
+                </div>
+              </div>
+
+              <div id="rep-filtros-panel" class="report-filters-panel">
+                <div id="rep-chips-rango" class="report-chips-row">
+                  <button type="button" class="btn-chip" data-action="rep-rango" data-rango="hoy">Hoy</button>
+                  <button type="button" class="btn-chip" data-action="rep-rango" data-rango="7dias">Últimos 7 días</button>
+                  <button type="button" class="btn-chip" data-action="rep-rango" data-rango="mes">Este Mes</button>
+                  <button type="button" class="btn-chip" data-action="rep-rango" data-rango="mes_anterior">Mes Pasado</button>
+                  <button type="button" class="btn-chip" data-action="rep-rango" data-rango="anio">Este Año</button>
+                  <button type="button" class="btn-chip" data-action="rep-rango" data-rango="todo">Todo el Historial</button>
+                </div>
+
+                <div class="report-filters-grid">
+                  <div>
+                    <label for="rep-desde" style="margin-top: 0;">Desde</label>
+                    <input type="date" id="rep-desde">
+                  </div>
+                  <div>
+                    <label for="rep-hasta" style="margin-top: 0;">Hasta</label>
+                    <input type="date" id="rep-hasta">
+                  </div>
+                  <div>
+                    <label for="rep-estado" style="margin-top: 0;">Estado</label>
+                    <select id="rep-estado">
+                      <option value="todos">Todos los estados</option>
+                      <option value="Cotización">Solo Cotizaciones</option>
+                      <option value="En Proceso">En Proceso</option>
+                      <option value="Completado">Completado</option>
+                      <option value="Entregado">Entregado</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="rep-mecanico" style="margin-top: 0;">Mecánico</label>
+                    <select id="rep-mecanico">
+                      <option value="todos">Todos los mecánicos</option>
+                      <option value="__SIN_ASIGNAR__">Sin asignar</option>
+                    </select>
+                  </div>
+                  <div style="display: flex; align-items: flex-end;">
+                    <button type="button" id="btn-generar-reporte" class="btn" style="width: 100%;">Generar Reporte</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="rep-kpis" class="kpi-grid"></div>
+              <div id="rep-composicion-bar" class="composition-card hidden"></div>
+
+              <div class="report-tabs" role="tablist" aria-label="Secciones del reporte">
+                <button type="button" class="report-tab-btn active" data-action="rep-tab" data-tab="resumen">Resumen, Caja y Tendencia</button>
+                <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="equipo">Mecánicos, Tiempos y Comisiones</button>
+                <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="ordenes">Detalle de Órdenes <span id="rep-tab-count-ordenes" class="tab-count">0</span></button>
+              </div>
+
+              <div id="rep-tab-resumen" class="report-tab-content">
+                <div class="report-panel" style="margin-bottom: 16px;">
+                  <div class="report-panel-header">
+                    <h3 style="margin: 0;">Tendencia de Ingresos</h3>
+                    <span id="rep-tendencia-sub" class="report-panel-sub"></span>
+                  </div>
+                  <div id="rep-grafica-tendencia"></div>
+                </div>
+
+                <div class="report-grid-3" style="margin-bottom: 16px;">
+                  <div class="report-panel">
+                    <h3>Resumen por Estado</h3>
+                    <div id="rep-por-estado" class="table-responsive"></div>
+                  </div>
+                  <div class="report-panel">
+                    <h3>Cobros por Método de Pago</h3>
+                    <div id="rep-por-metodo-pago" class="table-responsive"></div>
+                  </div>
+                  <div class="report-panel">
+                    <h3>Top Refacciones Vendidas</h3>
+                    <div id="rep-top-refacciones" class="table-responsive"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="rep-tab-equipo" class="report-tab-content hidden">
+                <p id="rep-comisiones-resumen" class="srv-stock-note" style="margin-bottom: 12px;"></p>
+                <div class="report-grid-team">
+                  <div class="report-panel">
+                    <h3>Productividad, Tiempos y Comisiones por Mecánico</h3>
+                    <div id="rep-por-mecanico" class="table-responsive"></div>
+                  </div>
+                  <div class="report-panel">
+                    <h3>Órdenes Registradas por Usuario</h3>
+                    <div id="rep-por-usuario" class="table-responsive"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="rep-tab-ordenes" class="report-tab-content hidden">
+                <div class="report-panel">
+                  <div class="report-orders-toolbar">
+                    <div class="report-orders-search">
+                      <input type="text" id="rep-buscar-orden" name="rep_buscar_orden" aria-label="Filtrar órdenes del reporte" placeholder="Filtrar rápido por folio, cliente, auto, placas o mecánico...">
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                      <span id="rep-ordenes-coincidencias" class="report-panel-sub"></span>
+                      <label for="rep-limite-pagina" style="margin: 0; font-size: 0.8rem;">Mostrar:</label>
+                      <select id="rep-limite-pagina" style="width: auto; padding: 6px 10px; font-size: 0.82rem;">
+                        <option value="25" selected>25 por página</option>
+                        <option value="50">50 por página</option>
+                        <option value="100">100 por página</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div id="rep-tabla-ordenes" class="table-responsive"></div>
+                  <div id="rep-paginacion-ordenes" class="pagination-bar"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               PANTALLA 6: EXPEDIENTE DIGITAL DEL CLIENTE (SPLIT 2 COLS PC)
+               ========================================================= -->
+          <section id="vista-expediente" class="app-view hidden">
+            <div class="view-header-bar">
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" data-action="volver-anterior">← Volver</button>
+              </div>
+              <span class="view-breadcrumb">Expediente Digital del Cliente</span>
+            </div>
+
+            <div id="expediente-cliente" class="expediente-split-grid">
+              <aside class="card expediente-profile-col">
+                <div class="header-expediente" style="margin-bottom: 12px;">
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <h2 id="exp-nombre" style="margin-bottom: 0;">Cliente</h2>
+                    <span id="exp-badge-flotilla" class="badge badge-flotilla hidden">FLOTILLA</span>
+                  </div>
+                </div>
+
+                <div id="exp-datos" class="client-details"></div>
+                <div id="exp-resumen-cuenta" class="kpi-grid kpi-grid-2 hidden" style="margin-top: 14px; margin-bottom: 0;"></div>
+
+                <div class="expediente-side-actions">
+                  <button type="button" id="btn-exp-estado-cuenta-pdf" class="btn btn-sm" style="width: 100%;">Estado de Cuenta PDF</button>
+                  <div style="display: flex; gap: 8px;">
+                    <button type="button" id="btn-editar-cliente" class="btn btn-secondary btn-sm" style="flex: 1;">Editar Cliente</button>
+                    <button type="button" id="btn-eliminar-cliente" class="btn btn-danger btn-sm hidden" style="flex: 1;">Eliminar</button>
+                  </div>
+                </div>
+              </aside>
+
+              <div class="card expediente-vehicles-col">
+                <div class="header-expediente" style="margin-bottom: 14px;">
+                  <div>
+                    <h3 style="margin: 0; color: var(--text-strong);">Vehículos Registrados</h3>
+                    <p style="margin: 2px 0 0 0; font-size: 0.84rem; color: var(--text-muted);">Selecciona un vehículo para abrir su historial completo de órdenes, pagos e inspecciones.</p>
+                  </div>
+                  <button type="button" id="btn-nuevo-vehiculo" class="btn btn-sm">+ Registrar Vehículo</button>
+                </div>
+
+                <div id="exp-vehiculos" class="vehicle-rows-list"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               PANTALLA 7: HISTORIAL DE ÓRDENES DEL VEHÍCULO SELECCIONADO
+               ========================================================= -->
+          <section id="vista-vehiculo-historial" class="app-view hidden">
+            <div class="view-header-bar">
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" data-action="navegar" data-vista="vista-expediente">← Volver al Expediente</button>
+              </div>
+              <span class="view-breadcrumb">Historial de Órdenes del Vehículo</span>
+            </div>
+
+            <div class="card">
+              <div class="vehicle-banner">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
+                  <div>
+                    <h2 id="veh-hist-titulo" style="margin: 0; color: var(--text-strong);">Vehículo</h2>
+                    <div id="veh-hist-detalles" style="margin-top: 6px; font-size: 0.9rem; color: var(--text-muted);"></div>
+                  </div>
+                  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" id="btn-hist-editar-auto" class="btn btn-secondary btn-sm">Editar Auto</button>
+                    <button type="button" id="btn-hist-eliminar-auto" class="btn btn-danger btn-sm hidden">Eliminar Auto</button>
+                    <button type="button" id="btn-hist-pdf-historial" class="btn btn-secondary btn-sm">Historial PDF</button>
+                    <button type="button" id="btn-hist-nueva-orden" class="btn btn-sm">+ Nueva Orden / Cotización</button>
+                  </div>
+                </div>
+              </div>
+
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 18px 0 12px 0;">
+                <h3 style="margin: 0; font-size: 1rem; color: var(--text-strong);">Historial de Órdenes y Cotizaciones</h3>
+                <span style="font-size: 0.82rem; color: var(--text-muted);">Ordenado por fecha más reciente</span>
+              </div>
+
+              <div id="veh-hist-servicios"></div>
+            </div>
+          </section>
+
         </div>
 
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 18px 0 12px 0;">
-          <h3 style="margin: 0; font-size: 1.05rem; color: var(--text-strong);">📋 Historial de Órdenes y Cotizaciones</h3>
-          <span style="font-size: 0.82rem; color: var(--text-muted);">Ordenado: más reciente arriba ⬇</span>
-        </div>
-
-        <div id="veh-hist-servicios"></div>
+        <footer class="app-footer">
+          <span>DEV OSCAR D — TU TALLER MECÁNICO SYSTEM</span>
+          <span>Plataforma de Gestión Automotriz</span>
+        </footer>
       </div>
-    </section>
-
-    <footer>
-      <p>DEV OSCAR D — TU TALLER MECÁNICO SYSTEM</p>
-    </footer>
+    </div>
   </div>
 
   <!-- MODAL: Administrar Usuarios (Solo Admin) -->
@@ -846,11 +1026,9 @@
           <div>
             <label for="cfg-tema-default">Tema por Defecto</label>
             <select id="cfg-tema-default">
-              <option value="default">⚙️ Industrial (Default)</option>
-              <option value="dark">🌙 Modo Oscuro</option>
-              <option value="light">☀️ Modo Claro</option>
-              <option value="futuristic">⚡ Futurista Automotriz</option>
-              <option value="classic">🖥️ Clásico (Windows 95)</option>
+              <option value="light">Claro</option>
+              <option value="dark">Oscuro</option>
+              <option value="slate">Gris Oscuro</option>
             </select>
           </div>
         </div>
@@ -1430,6 +1608,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=20"></script>
+  <script type="module" src="js/main.js?v=21"></script>
 </body>
 </html>

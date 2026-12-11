@@ -1,4 +1,4 @@
-import { TEMAS_VALIDOS } from './state.js';
+import { normalizarTema } from './state.js';
 import { esUrlImagenSegura } from './utils.js';
 
 const hooksCierreModales = [];
@@ -10,9 +10,9 @@ export function registrarHookCierreModales(fn) {
   }
 }
 
-// --- GESTIÓN DE TEMAS VISUALES ---
+// --- GESTIÓN DE TEMAS VISUALES (Claro, Oscuro y Gris Oscuro) ---
 export function aplicarTema(tema, guardarPreferencia = true) {
-  const temaFinal = TEMAS_VALIDOS.includes(tema) ? tema : 'default';
+  const temaFinal = normalizarTema(tema);
   document.documentElement.setAttribute('data-theme', temaFinal);
   if (guardarPreferencia) {
     localStorage.setItem('taller_tema', temaFinal);
@@ -30,7 +30,11 @@ export function cambiarTema(tema) {
 
 export function inicializarTema() {
   const guardado = localStorage.getItem('taller_tema');
-  aplicarTema(guardado || 'default', false);
+  const normalizado = normalizarTema(guardado);
+  if (guardado && guardado !== normalizado) {
+    localStorage.setItem('taller_tema', normalizado);
+  }
+  aplicarTema(normalizado, false);
 }
 
 // --- NOTIFICACIONES TOAST (reemplazo moderno de alert()) ---

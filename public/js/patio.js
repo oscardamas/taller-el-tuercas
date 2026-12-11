@@ -156,6 +156,16 @@ export function renderizarContadoresPatio() {
     subEl.innerText = `${totalActivos} vehículo(s) activo(s) en patio · ${formatearMoneda(montoActivos)} en curso`;
   }
 
+  const navPatioBadge = document.getElementById('nav-contador-patio');
+  if (navPatioBadge) {
+    navPatioBadge.innerText = totalActivos;
+    navPatioBadge.classList.toggle('hidden', totalActivos === 0);
+  }
+  const dashPatioEl = document.getElementById('dash-kpi-patio');
+  if (dashPatioEl) dashPatioEl.innerText = totalActivos;
+  const dashPatioSub = document.getElementById('dash-kpi-patio-sub');
+  if (dashPatioSub) dashPatioSub.innerText = `${formatearMoneda(montoActivos)} en proceso`;
+
   const estadoSel = getValorElemento('select-filtro-estado');
   document.querySelectorAll('#patio-contadores .patio-stat-card').forEach(btn => {
     const activo = state.patioModoActual === 'lista' && btn.dataset.estado === estadoSel;

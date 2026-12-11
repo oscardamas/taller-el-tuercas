@@ -34,6 +34,13 @@ export async function cargarInventario(renderizar = false) {
       tileBadge.innerText = bajos;
       tileBadge.classList.toggle('hidden', bajos === 0);
     }
+    const navBadge = document.getElementById('nav-contador-stock-bajo');
+    if (navBadge) {
+      navBadge.innerText = bajos;
+      navBadge.classList.toggle('hidden', bajos === 0);
+    }
+    const dashStockEl = document.getElementById('dash-kpi-stock');
+    if (dashStockEl) dashStockEl.innerText = bajos;
 
     poblarSelectorInventarioOrden();
 

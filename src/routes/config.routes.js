@@ -1,6 +1,6 @@
 const express = require('express');
 const {
-  TEMAS_VALIDOS,
+  normalizarTema,
   CONFIG_DEFAULT,
   CODIGO_PAIS_WHATSAPP
 } = require('../config/env');
@@ -39,7 +39,7 @@ router.get('/api/config/publica', async (req, res) => {
       direccion: cfg.direccion || '',
       logo_url: cfg.logo_url || '',
       logo_public_id: cfg.logo_public_id || '',
-      tema_default: TEMAS_VALIDOS.includes(cfg.tema_default) ? cfg.tema_default : 'default',
+      tema_default: normalizarTema(cfg.tema_default),
       comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
       google_maps_review_url: cfg.google_maps_review_url || '',
       codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
@@ -61,7 +61,7 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   const direccion = String(req.body.direccion || '').trim().slice(0, 255);
   const logo_url = String(req.body.logo_url || '').trim();
   const logo_public_id = String(req.body.logo_public_id || '').trim().slice(0, 255);
-  const tema_default = TEMAS_VALIDOS.includes(req.body.tema_default) ? req.body.tema_default : 'default';
+  const tema_default = normalizarTema(req.body.tema_default);
   const comision_mecanico_default = parseNumeroNoNegativo(req.body.comision_mecanico_default, 0, 100);
   const google_maps_review_url = String(req.body.google_maps_review_url || '').trim().slice(0, 500);
 

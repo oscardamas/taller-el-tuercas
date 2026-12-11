@@ -1,6 +1,9 @@
 // Estado centralizado de la aplicación frontend
 
-export const TEMAS_VALIDOS = ['default', 'dark', 'light', 'futuristic', 'classic'];
+export const TEMAS_VALIDOS = ['light', 'dark', 'slate'];
+export function normalizarTema(tema) {
+  return TEMAS_VALIDOS.includes(tema) ? tema : 'slate';
+}
 export const ESTADOS_PATIO_KANBAN = ['Cotización', 'En Proceso', 'Completado'];
 export const ESTADOS_PATIO_TODOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
 export const ESTADO_FILTRO_LIMIT = 20;
@@ -64,7 +67,7 @@ export const state = {
     direccion: '',
     logo_url: '',
     logo_public_id: '',
-    tema_default: 'default',
+    tema_default: 'slate',
     comision_mecanico_default: 0,
     google_maps_review_url: '',
     codigo_pais_whatsapp: '52'
