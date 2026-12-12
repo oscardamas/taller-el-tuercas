@@ -32,6 +32,11 @@ export const state = {
   paquetesGlobal: [],
   paqueteRefaccionesTemp: [],
 
+  gastosGlobal: [],
+  gastosResumenGlobal: null,
+  gastosReferenciasGlobal: { ordenes: [], vehiculos: [] },
+  gastosRangoActivo: null,
+
   pagosOrdenActual: null,
   dviActual: null,
 
@@ -96,6 +101,10 @@ export function resetearEstadoSesion() {
   state.flotillasGlobal = [];
   state.paquetesGlobal = [];
   state.paqueteRefaccionesTemp = [];
+  state.gastosGlobal = [];
+  state.gastosResumenGlobal = null;
+  state.gastosReferenciasGlobal = { ordenes: [], vehiculos: [] };
+  state.gastosRangoActivo = null;
   state.pagosOrdenActual = null;
   state.dviActual = null;
   state.reporteActualGlobal = null;

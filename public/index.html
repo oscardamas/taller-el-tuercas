@@ -6,7 +6,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=24">
+  <link rel="stylesheet" href="style.css?v=25">
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js" crossorigin="anonymous" defer></script>
@@ -149,6 +149,10 @@
             <button type="button" class="nav-item" data-action="navegar" data-vista="vista-paquetes">
               <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
               <span class="nav-label">Paquetes de Servicio</span>
+            </button>
+            <button type="button" class="nav-item" data-action="navegar" data-vista="vista-gastos">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>
+              <span class="nav-label">Gastos del Taller</span>
             </button>
           </div>
 
@@ -344,6 +348,16 @@
                 </div>
                 <div class="tile-title">Paquetes de Servicio</div>
                 <div class="tile-desc">Plantillas reutilizables (afinaciones, frenos, etc.) para cargar piezas y mano de obra en 1 clic.</div>
+              </button>
+
+              <button type="button" class="mosaic-tile tile-orange" data-action="navegar" data-vista="vista-gastos">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>
+                  </div>
+                </div>
+                <div class="tile-title">Gastos del Taller</div>
+                <div class="tile-desc">Registra egresos generales o vinculados a una orden/vehículo con motivo, proveedor y comprobante.</div>
               </button>
 
               <button type="button" id="tile-reportes" class="mosaic-tile tile-cyan hidden" data-action="navegar" data-vista="vista-reportes">
@@ -745,6 +759,91 @@
               </div>
 
               <div id="paquetes-lista-contenedor" class="results-grid-2"></div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               PANTALLA 4D: GASTOS Y EGRESOS DEL TALLER
+               ========================================================= -->
+          <section id="vista-gastos" class="app-view hidden">
+            <div class="card">
+              <div class="patio-topbar">
+                <div>
+                  <h2 style="margin: 0;">Gastos y Egresos del Taller</h2>
+                  <p class="patio-subtitle">Registra gastos generales (renta, luz, herramienta, insumos) o compras/costos asociados a una orden o vehículo específico con su motivo.</p>
+                </div>
+                <div class="patio-topbar-actions">
+                  <button type="button" id="btn-nuevo-gasto" class="btn btn-sm">+ Registrar Gasto</button>
+                  <button type="button" id="btn-exportar-gastos-csv" class="btn btn-secondary btn-sm">Exportar CSV</button>
+                  <button type="button" id="btn-actualizar-gastos" class="btn btn-secondary btn-sm">Actualizar</button>
+                </div>
+              </div>
+
+              <div id="gastos-kpis" class="kpi-grid kpi-grid-4"></div>
+
+              <div class="report-filters-panel">
+                <div id="gastos-chips-rango" class="report-chips-row">
+                  <button type="button" class="btn-chip" data-action="gasto-rango" data-rango="hoy">Hoy</button>
+                  <button type="button" class="btn-chip" data-action="gasto-rango" data-rango="7dias">Últimos 7 días</button>
+                  <button type="button" class="btn-chip" data-action="gasto-rango" data-rango="mes">Este Mes</button>
+                  <button type="button" class="btn-chip" data-action="gasto-rango" data-rango="mes_anterior">Mes Pasado</button>
+                  <button type="button" class="btn-chip" data-action="gasto-rango" data-rango="anio">Este Año</button>
+                  <button type="button" class="btn-chip" data-action="gasto-rango" data-rango="todo">Todo el Historial</button>
+                </div>
+
+                <div class="gastos-filters-grid">
+                  <div>
+                    <label for="gasto-filtro-desde" style="margin-top: 0;">Desde</label>
+                    <input type="date" id="gasto-filtro-desde">
+                  </div>
+                  <div>
+                    <label for="gasto-filtro-hasta" style="margin-top: 0;">Hasta</label>
+                    <input type="date" id="gasto-filtro-hasta">
+                  </div>
+                  <div>
+                    <label for="gasto-filtro-categoria" style="margin-top: 0;">Categoría</label>
+                    <select id="gasto-filtro-categoria">
+                      <option value="todas">Todas las categorías</option>
+                      <option value="Refacciones Externas">Refacciones Externas</option>
+                      <option value="Herramienta y Equipo">Herramienta y Equipo</option>
+                      <option value="Insumos y Consumibles">Insumos y Consumibles</option>
+                      <option value="Servicios y Renta">Servicios y Renta</option>
+                      <option value="Nómina y Comisiones">Nómina y Comisiones</option>
+                      <option value="Garantía / Retrabajo">Garantía / Retrabajo</option>
+                      <option value="Envíos y Traslados">Envíos y Traslados</option>
+                      <option value="Administrativo y Otros">Administrativo y Otros</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="gasto-filtro-metodo" style="margin-top: 0;">Método de Pago</label>
+                    <select id="gasto-filtro-metodo">
+                      <option value="todos">Todos los métodos</option>
+                      <option value="Efectivo">Efectivo</option>
+                      <option value="Tarjeta">Tarjeta</option>
+                      <option value="Transferencia">Transferencia</option>
+                      <option value="Otro">Otro</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="gasto-filtro-tipo" style="margin-top: 0;">Alcance</label>
+                    <select id="gasto-filtro-tipo">
+                      <option value="todos">Todos los gastos</option>
+                      <option value="vinculados">Vinculados a Orden / Auto</option>
+                      <option value="generales">Gastos Generales del Taller</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="patio-toolbar" style="margin-top: 10px; margin-bottom: 0;">
+                  <div class="patio-toolbar-search">
+                    <input type="text" id="gasto-filtro-buscar" name="gasto_filtro_buscar" aria-label="Buscar gastos del taller" placeholder="Buscar por concepto, motivo, proveedor, folio, placas o #orden...">
+                  </div>
+                  <button type="button" id="btn-filtrar-gastos" class="btn btn-sm">Aplicar Filtros</button>
+                </div>
+              </div>
+
+              <div id="gastos-por-categoria" class="hidden" style="margin-bottom: 14px;"></div>
+              <div id="gastos-tabla-contenedor" class="table-responsive"></div>
             </div>
           </section>
 
@@ -1610,6 +1709,95 @@
     </div>
   </div>
 
+  <!-- MODAL: Registrar / Editar Gasto del Taller -->
+  <div id="modal-gasto" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-gasto-titulo">
+    <div class="modal-content" style="max-width: 720px; max-height: 92vh; overflow-y: auto;">
+      <h3 id="modal-gasto-titulo">Registrar Gasto del Taller</h3>
+      <form id="form-gasto">
+        <input type="hidden" id="gasto-id">
+
+        <div style="display: grid; grid-template-columns: 1fr 1.3fr 1fr 1fr; gap: 10px;">
+          <div>
+            <label for="gasto-fecha" style="margin-top: 0;">Fecha *</label>
+            <input type="date" id="gasto-fecha" required>
+          </div>
+          <div>
+            <label for="gasto-categoria" style="margin-top: 0;">Categoría *</label>
+            <select id="gasto-categoria" required>
+              <option value="Refacciones Externas">Refacciones Externas</option>
+              <option value="Herramienta y Equipo">Herramienta y Equipo</option>
+              <option value="Insumos y Consumibles">Insumos y Consumibles</option>
+              <option value="Servicios y Renta">Servicios y Renta</option>
+              <option value="Nómina y Comisiones">Nómina y Comisiones</option>
+              <option value="Garantía / Retrabajo">Garantía / Retrabajo</option>
+              <option value="Envíos y Traslados">Envíos y Traslados</option>
+              <option value="Administrativo y Otros">Administrativo y Otros</option>
+            </select>
+          </div>
+          <div>
+            <label for="gasto-monto" style="margin-top: 0;">Monto ($) *</label>
+            <input type="number" id="gasto-monto" required step="0.01" min="0.01" placeholder="0.00">
+          </div>
+          <div>
+            <label for="gasto-metodo" style="margin-top: 0;">Método de Pago</label>
+            <select id="gasto-metodo">
+              <option value="Efectivo">Efectivo</option>
+              <option value="Tarjeta">Tarjeta</option>
+              <option value="Transferencia">Transferencia</option>
+              <option value="Otro">Otro</option>
+            </select>
+          </div>
+        </div>
+
+        <label for="gasto-concepto">Concepto del Gasto *</label>
+        <input type="text" id="gasto-concepto" required maxlength="200" placeholder="Ej. Compra urgente bomba de agua / Recibo de luz CFE / Juego de dados impacto">
+
+        <label for="gasto-motivo">¿Por qué sucedió el gasto? (Motivo detallado) *</label>
+        <textarea id="gasto-motivo" rows="3" required maxlength="1200" placeholder="Explica el motivo: ej. Se dañó el empaque al desmontar, compra por garantía, reposición de herramienta rota, pago mensual de servicio..."></textarea>
+
+        <div class="form-row-2">
+          <div>
+            <label for="gasto-proveedor">Proveedor / Comercio (Opcional)</label>
+            <input type="text" id="gasto-proveedor" maxlength="150" placeholder="Ej. AutoZone, Refaccionaria California, CFE">
+          </div>
+          <div>
+            <label for="gasto-comprobante">Comprobante / Ticket / Factura (Opcional)</label>
+            <input type="text" id="gasto-comprobante" maxlength="120" placeholder="Ej. Ticket #4821 / Factura A-902">
+          </div>
+        </div>
+
+        <div class="vin-decoder-box" style="margin-top: 14px;">
+          <div style="font-size: 0.82rem; font-weight: 700; color: var(--text-strong); margin-bottom: 6px;">Vinculación a Orden o Vehículo (Opcional — déjalo vacío si es gasto general del taller)</div>
+          <label for="gasto-servicio-id" style="margin-top: 4px;">Orden de Servicio Asociada</label>
+          <select id="gasto-servicio-id">
+            <option value="">-- Sin orden (gasto general o solo vehículo) --</option>
+          </select>
+
+          <div class="form-row-2">
+            <div>
+              <label for="gasto-vehiculo-id">Vehículo Registrado</label>
+              <select id="gasto-vehiculo-id">
+                <option value="">-- Sin vehículo específico --</option>
+              </select>
+            </div>
+            <div>
+              <label for="gasto-vehiculo-ref">Referencia libre de vehículo / unidad</label>
+              <input type="text" id="gasto-vehiculo-ref" maxlength="160" placeholder="Ej. Camioneta del taller / Jetta ABC-123">
+            </div>
+          </div>
+        </div>
+
+        <label for="gasto-responsable">Responsable / Quién realizó el gasto (Opcional)</label>
+        <input type="text" id="gasto-responsable" list="datalist-mecanicos" maxlength="120" placeholder="Nombre del mecánico o encargado">
+
+        <div class="modal-actions">
+          <button type="submit" id="btn-guardar-gasto" class="btn">Guardar Gasto</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL: Confirmación Global Personalizada -->
   <div id="modal-confirmar" class="modal modal-confirm hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-titulo" aria-describedby="confirm-mensaje">
     <div class="modal-content" style="max-width: 440px;">
@@ -1631,6 +1819,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=24"></script>
+  <script type="module" src="js/main.js?v=25"></script>
 </body>
 </html>

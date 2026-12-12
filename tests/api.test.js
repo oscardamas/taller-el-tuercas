@@ -651,6 +651,140 @@ test('Patio Entregado: filtrar por_pagar (sin pago o abono parcial) vs pagado (l
   assert.equal(tieneSrv(resPagados, sParcial.data.id), false);
 });
 
+test('Gastos del taller: registro con motivo/orden/vehículo, filtros, permisos y utilidad neta en reportes', async () => {
+  // Crear un empleado temporal para verificar permisos (puede registrar, NO editar ni eliminar)
+  const crearEmp = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: adminToken,
+    body: { username: 'recepcion_gastos', password: 'Password123!', rol: 'empleado' }
+  });
+  assert.equal(crearEmp.status, 200);
+  const loginEmp = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'recepcion_gastos', password: 'Password123!' }
+  });
+  assert.equal(loginEmp.status, 200);
+  const empToken = loginEmp.data.token;
+
+  // Referencias disponibles
+  const refs = await reqJson('/api/gastos/referencias', { token: empToken });
+  assert.equal(refs.status, 200);
+  assert.ok(Array.isArray(refs.data.ordenes) && refs.data.ordenes.length > 0);
+  const ordenRef = refs.data.ordenes[0];
+
+  // Validación: motivo obligatorio y monto > 0
+  const sinMotivo = await reqJson('/api/gastos', {
+    method: 'POST',
+    token: empToken,
+    body: { categoria: 'Insumos y Consumibles', concepto: 'Estopa', motivo: '', monto: 100 }
+  });
+  assert.equal(sinMotivo.status, 400);
+
+  // 1. Gasto vinculado a una orden (auto-vincula vehiculo_id)
+  const gOrden = await reqJson('/api/gastos', {
+    method: 'POST',
+    token: empToken,
+    body: {
+      fecha: '2026-12-12',
+      categoria: 'Refacciones Externas',
+      concepto: 'Compra urgente empaque de punterías',
+      motivo: 'El empaque original se rompió al desmontar la tapa y se compró en AutoZone',
+      monto: 450,
+      metodo_pago: 'Efectivo',
+      proveedor: 'AutoZone',
+      comprobante: 'TICKET-778',
+      servicio_id: ordenRef.servicio_id,
+      responsable: 'Carlos'
+    }
+  });
+  assert.equal(gOrden.status, 200);
+  assert.equal(gOrden.data.gasto.vehiculo_id, ordenRef.vehiculo_id);
+
+  // 2. Gasto general del taller (sin orden ni vehículo)
+  const gGeneral = await reqJson('/api/gastos', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      fecha: '2026-12-12',
+      categoria: 'Servicios y Renta',
+      concepto: 'Recibo bimestral CFE',
+      motivo: 'Pago de energía eléctrica de compresor y rampas del taller',
+      monto: 1200,
+      metodo_pago: 'Transferencia',
+      proveedor: 'CFE'
+    }
+  });
+  assert.equal(gGeneral.status, 200);
+
+  // Empleado NO puede editar ni eliminar gastos
+  const empEdit = await reqJson(`/api/gastos/${gOrden.data.id}`, {
+    method: 'PUT',
+    token: empToken,
+    body: {
+      fecha: '2026-12-12',
+      categoria: 'Refacciones Externas',
+      concepto: 'Editado',
+      motivo: 'Intento empleado',
+      monto: 100
+    }
+  });
+  assert.equal(empEdit.status, 403);
+
+  const empDel = await reqJson(`/api/gastos/${gOrden.data.id}`, {
+    method: 'DELETE',
+    token: empToken
+  });
+  assert.equal(empDel.status, 403);
+
+  // Filtrado por tipo: vinculados vs generales y búsqueda por motivo
+  const listVinc = await reqJson('/api/gastos?desde=2026-12-12&hasta=2026-12-12&tipo=vinculados', { token: adminToken });
+  assert.equal(listVinc.status, 200);
+  assert.equal(listVinc.data.resumen.total_gastado, 450);
+  assert.equal(listVinc.data.items.length, 1);
+
+  const listGen = await reqJson('/api/gastos?desde=2026-12-12&hasta=2026-12-12&tipo=generales', { token: adminToken });
+  assert.equal(listGen.status, 200);
+  assert.equal(listGen.data.resumen.total_gastado, 1200);
+
+  const listBusq = await reqJson('/api/gastos?q=compresor', { token: adminToken });
+  assert.equal(listBusq.status, 200);
+  assert.ok(listBusq.data.items.some((x) => x.id === gGeneral.data.id));
+
+  // Admin edita gasto general ($1200 -> $1350) y Reportes Financieros refleja total_gastos = 1800
+  const editOk = await reqJson(`/api/gastos/${gGeneral.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      fecha: '2026-12-12',
+      categoria: 'Servicios y Renta',
+      concepto: 'Recibo bimestral CFE actualizado',
+      motivo: 'Incluye recargo por ajuste de tarifa',
+      monto: 1350,
+      metodo_pago: 'Transferencia',
+      proveedor: 'CFE'
+    }
+  });
+  assert.equal(editOk.status, 200);
+
+  const rep = await reqJson('/api/reportes/financiero?desde=2026-12-12&hasta=2026-12-12', { token: adminToken });
+  assert.equal(rep.status, 200);
+  assert.equal(rep.data.resumen.total_gastos, 1800);
+  assert.equal(rep.data.resumen.cantidad_gastos, 2);
+  assert.equal(
+    rep.data.resumen.utilidad_neta_caja,
+    Number((rep.data.resumen.total_cobrado - 1800).toFixed(2))
+  );
+
+  // Admin elimina gasto y empleado temporal
+  const delOk = await reqJson(`/api/gastos/${gOrden.data.id}`, { method: 'DELETE', token: adminToken });
+  assert.equal(delOk.status, 200);
+  const listaU = await reqJson('/api/usuarios', { token: adminToken });
+  const empRow = listaU.data.find((u) => u.username === 'recepcion_gastos');
+  assert.ok(empRow);
+  const delEmp = await reqJson(`/api/usuarios/${empRow.id}`, { method: 'DELETE', token: adminToken });
+  assert.equal(delEmp.status, 200);
+});
+
 test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {
   for (let i = 0; i < 6; i++) {
     const ok = await reqJson('/api/login', {

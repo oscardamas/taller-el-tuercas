@@ -60,6 +60,18 @@ import {
   eliminarRefPaquete
 } from './paquetes.js';
 import {
+  aplicarRangoGastos,
+  marcarRangoGastosPersonalizado,
+  cargarGastos,
+  cargarGastosDebounced,
+  abrirModalGasto,
+  editarGastoPorId,
+  guardarGasto,
+  eliminarGastoPorId,
+  sincronizarVehiculoDesdeOrdenGasto,
+  exportarGastosCSV
+} from './gastos.js';
+import {
   abrirModalPagos,
   liquidarSaldoPago,
   registrarNuevoPago,
@@ -189,6 +201,14 @@ registrarHandlersVista({
     cargarInventario(false);
     cargarPaquetes(true);
   },
+  'vista-gastos': () => {
+    cargarListaMecanicos();
+    if (!state.gastosRangoActivo) {
+      aplicarRangoGastos('mes');
+    } else {
+      cargarGastos();
+    }
+  },
   'vista-estados': () => {
     cargarListaMecanicos();
     cargarPatioCompleto();
@@ -228,6 +248,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('form-vehiculo')?.addEventListener('submit', guardarVehiculo);
   document.getElementById('form-servicio')?.addEventListener('submit', guardarServicio);
   document.getElementById('form-paquete')?.addEventListener('submit', guardarPaquete);
+  document.getElementById('form-gasto')?.addEventListener('submit', guardarGasto);
   document.getElementById('form-nuevo-pago')?.addEventListener('submit', registrarNuevoPago);
   document.getElementById('form-dvi')?.addEventListener('submit', guardarInspeccionDVI);
 
@@ -279,6 +300,25 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-pkg-add-inv')?.addEventListener('click', agregarRefInvPaquete);
   document.getElementById('btn-pkg-add-manual')?.addEventListener('click', agregarRefManualPaquete);
   document.getElementById('btn-aplicar-paquete')?.addEventListener('click', aplicarPaqueteEnModalOrden);
+
+  // --- GASTOS DEL TALLER ---
+  document.getElementById('btn-nuevo-gasto')?.addEventListener('click', () => abrirModalGasto());
+  document.getElementById('btn-actualizar-gastos')?.addEventListener('click', cargarGastos);
+  document.getElementById('btn-exportar-gastos-csv')?.addEventListener('click', exportarGastosCSV);
+  document.getElementById('btn-filtrar-gastos')?.addEventListener('click', cargarGastos);
+  document.getElementById('gasto-filtro-desde')?.addEventListener('change', () => {
+    marcarRangoGastosPersonalizado();
+    cargarGastos();
+  });
+  document.getElementById('gasto-filtro-hasta')?.addEventListener('change', () => {
+    marcarRangoGastosPersonalizado();
+    cargarGastos();
+  });
+  document.getElementById('gasto-filtro-categoria')?.addEventListener('change', cargarGastos);
+  document.getElementById('gasto-filtro-metodo')?.addEventListener('change', cargarGastos);
+  document.getElementById('gasto-filtro-tipo')?.addEventListener('change', cargarGastos);
+  document.getElementById('gasto-filtro-buscar')?.addEventListener('input', cargarGastosDebounced);
+  document.getElementById('gasto-servicio-id')?.addEventListener('change', sincronizarVehiculoDesdeOrdenGasto);
 
   // --- PAGOS Y DVI ---
   document.getElementById('btn-pago-liquidar')?.addEventListener('click', liquidarSaldoPago);
@@ -489,6 +529,15 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'pkg-eliminar-ref':
         eliminarRefPaquete(Number(actionEl.dataset.index));
+        break;
+      case 'gasto-rango':
+        aplicarRangoGastos(actionEl.dataset.rango);
+        break;
+      case 'editar-gasto':
+        editarGastoPorId(Number(actionEl.dataset.gastoId));
+        break;
+      case 'eliminar-gasto':
+        eliminarGastoPorId(Number(actionEl.dataset.gastoId));
         break;
       case 'abrir-pagos':
         abrirModalPagos(Number(actionEl.dataset.servicioId));

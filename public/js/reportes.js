@@ -237,6 +237,16 @@ function renderizarReporteFinanciero(data) {
       <div class="kpi-value" style="color: var(--kpi-purple);">${formatearMoneda(r.cotizaciones_monto)}</div>
       <div class="kpi-sub">${r.cotizaciones_cantidad || 0} presupuesto(s) en espera</div>
     </div>
+    <div class="kpi-card" style="border-top-color: #ef4444;">
+      <div class="kpi-label">Gastos del Taller</div>
+      <div class="kpi-value" style="color: #f87171;">${formatearMoneda(r.total_gastos)}</div>
+      <div class="kpi-sub">${r.cantidad_gastos || 0} egreso(s) en periodo</div>
+    </div>
+    <div class="kpi-card" style="border-top-color: ${(Number(r.utilidad_neta_caja) || 0) >= 0 ? '#059669' : '#dc2626'};">
+      <div class="kpi-label">Utilidad Neta (Caja)</div>
+      <div class="kpi-value" style="color: ${(Number(r.utilidad_neta_caja) || 0) >= 0 ? 'var(--kpi-green)' : '#f87171'};">${formatearMoneda(r.utilidad_neta_caja)}</div>
+      <div class="kpi-sub">Cobrado − Gastos · Op: ${formatearMoneda(r.utilidad_operativa)}</div>
+    </div>
   `;
 
   if (r.detalle_truncado) {

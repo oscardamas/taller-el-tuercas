@@ -35,6 +35,10 @@ const META_VISTAS = {
     titulo: 'Paquetes de Servicio',
     subtitulo: 'Plantillas reutilizables de refacciones y mano de obra aplicables en 1 clic'
   },
+  'vista-gastos': {
+    titulo: 'Gastos y Egresos del Taller',
+    subtitulo: 'Control de gastos generales, compras urgentes y costos vinculados a órdenes o vehículos'
+  },
   'vista-reportes': {
     titulo: 'Reportes Financieros y Comisiones',
     subtitulo: 'Facturación, flujo de caja por método de pago, horas y productividad'

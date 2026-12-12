@@ -104,6 +104,16 @@ const CONFIG_DEFAULT = {
 };
 
 const METODOS_PAGO_VALIDOS = ['Efectivo', 'Tarjeta', 'Transferencia', 'Otro'];
+const CATEGORIAS_GASTO_VALIDAS = [
+  'Refacciones Externas',
+  'Herramienta y Equipo',
+  'Insumos y Consumibles',
+  'Servicios y Renta',
+  'Nómina y Comisiones',
+  'Garantía / Retrabajo',
+  'Envíos y Traslados',
+  'Administrativo y Otros'
+];
 
 module.exports = {
   cargarArchivoEnv,
@@ -119,5 +129,6 @@ module.exports = {
   TEMAS_VALIDOS,
   normalizarTema,
   METODOS_PAGO_VALIDOS,
+  CATEGORIAS_GASTO_VALIDAS,
   CONFIG_DEFAULT
 };

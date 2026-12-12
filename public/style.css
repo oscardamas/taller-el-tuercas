@@ -2052,12 +2052,12 @@ textarea:focus {
 }
 
 #rep-kpis.kpi-grid {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-@media (max-width: 1520px) {
+@media (max-width: 1180px) {
   #rep-kpis.kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2120,6 +2120,39 @@ textarea:focus {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
+}
+
+.gastos-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gastos-cat-strip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gasto-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+
+.gasto-cat-name {
+  color: var(--text-main);
+  font-weight: 500;
+}
+
+.gasto-cat-meta {
+  font-size: 0.72rem;
+  color: var(--text-muted);
 }
 
 .report-tabs {
@@ -2945,7 +2978,8 @@ textarea:focus {
   .expediente-split-grid {
     grid-template-columns: 320px minmax(0, 1fr);
   }
-  .report-filters-grid {
+  .report-filters-grid,
+  .gastos-filters-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .dash-summary-grid,

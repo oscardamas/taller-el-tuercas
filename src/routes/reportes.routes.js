@@ -51,8 +51,20 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
 
   const whereSQL = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 
+  const gastosCond = [];
+  const gastosParams = [];
+  if (desdeRaw) {
+    gastosParams.push(desdeRaw);
+    gastosCond.push(`fecha >= $${gastosParams.length}`);
+  }
+  if (hastaRaw) {
+    gastosParams.push(hastaRaw);
+    gastosCond.push(`fecha <= $${gastosParams.length}`);
+  }
+  const gastosWhereSQL = gastosCond.length > 0 ? `WHERE ${gastosCond.join(' AND ')}` : '';
+
   try {
-    const [cfgRows, ordenes, pagosRows] = await Promise.all([
+    const [cfgRows, ordenes, pagosRows, gastosRows] = await Promise.all([
       queryDB('SELECT comision_mecanico_default FROM configuracion WHERE id = $1', [1]),
       queryDB(
         `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
@@ -77,6 +89,14 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
          ${whereSQL}
          GROUP BY p.metodo_pago`,
         params
+      ),
+      queryDB(
+        `SELECT categoria, COUNT(*) AS cantidad, COALESCE(SUM(monto), 0) AS total
+         FROM gastos_taller
+         ${gastosWhereSQL}
+         GROUP BY categoria
+         ORDER BY total DESC`,
+        gastosParams
       )
     ]);
 
@@ -255,6 +275,15 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
       }));
 
     const ticketPromedio = totalOrdenesReales > 0 ? totalIngresos / totalOrdenesReales : 0;
+    const gastosPorCategoria = (Array.isArray(gastosRows) ? gastosRows : []).map(g => ({
+      categoria: g.categoria || 'Administrativo y Otros',
+      cantidad: Number(g.cantidad) || 0,
+      total: Number((Number(g.total) || 0).toFixed(2))
+    }));
+    const totalGastos = gastosPorCategoria.reduce((acc, g) => acc + g.total, 0);
+    const cantidadGastos = gastosPorCategoria.reduce((acc, g) => acc + g.cantidad, 0);
+    const utilidadNetaCaja = totalCobrado - totalGastos;
+    const utilidadOperativa = totalIngresos - totalGastos;
     const detalleTruncado = ordenes.length > MAX_ORDENES_REPORTE_DETALLE;
     const ordenesDetalle = detalleTruncado ? ordenes.slice(0, MAX_ORDENES_REPORTE_DETALLE) : ordenes;
 
@@ -270,12 +299,17 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         cotizaciones_monto: Number(cotizacionesMonto.toFixed(2)),
         total_cobrado: Number(totalCobrado.toFixed(2)),
         saldo_por_cobrar: Number(totalSaldoPendiente.toFixed(2)),
+        total_gastos: Number(totalGastos.toFixed(2)),
+        cantidad_gastos: cantidadGastos,
+        utilidad_neta_caja: Number(utilidadNetaCaja.toFixed(2)),
+        utilidad_operativa: Number(utilidadOperativa.toFixed(2)),
         total_comisiones: Number(totalComisiones.toFixed(2)),
         comision_default_pct: comisionDefault,
         total_horas_trabajadas: Number((totalSegundosTrabajados / 3600).toFixed(2)),
         total_registros_filtrados: ordenes.length,
         detalle_truncado: detalleTruncado
       },
+      gastos_por_categoria: gastosPorCategoria,
       tendencia: {
         granularidad,
         puntos: tendenciaPuntos

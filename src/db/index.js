@@ -125,6 +125,7 @@ if (usePostgres) {
       `CREATE TABLE IF NOT EXISTS inventario (id SERIAL PRIMARY KEY, codigo VARCHAR(60) DEFAULT '', nombre VARCHAR(180) NOT NULL, categoria VARCHAR(80) DEFAULT 'General', precio NUMERIC(10,2) NOT NULL DEFAULT 0, cantidad INTEGER NOT NULL DEFAULT 0, stock_minimo INTEGER DEFAULT 3, fecha_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `CREATE TABLE IF NOT EXISTS paquetes_servicio (id SERIAL PRIMARY KEY, nombre VARCHAR(150) NOT NULL, descripcion_diagnostico TEXT DEFAULT '', trabajo_realizado TEXT DEFAULT '', costo_mano_obra NUMERIC(10,2) DEFAULT 0, refacciones TEXT DEFAULT '[]', proximo_meses INTEGER DEFAULT 0, proximo_km_delta INTEGER DEFAULT 0, proximo_motivo TEXT DEFAULT '', fecha_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `CREATE TABLE IF NOT EXISTS pagos_servicio (id SERIAL PRIMARY KEY, servicio_id INTEGER NOT NULL REFERENCES servicios(id) ON DELETE CASCADE, fecha VARCHAR(50) NOT NULL, monto NUMERIC(10,2) NOT NULL DEFAULT 0, metodo_pago VARCHAR(40) DEFAULT 'Efectivo', referencia VARCHAR(120) DEFAULT '', notas TEXT DEFAULT '', registrado_por VARCHAR(100) DEFAULT '', fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
+      `CREATE TABLE IF NOT EXISTS gastos_taller (id SERIAL PRIMARY KEY, fecha VARCHAR(20) NOT NULL, categoria VARCHAR(80) NOT NULL DEFAULT 'Administrativo y Otros', concepto VARCHAR(200) NOT NULL, motivo TEXT NOT NULL DEFAULT '', monto NUMERIC(10,2) NOT NULL DEFAULT 0, metodo_pago VARCHAR(40) DEFAULT 'Efectivo', proveedor VARCHAR(150) DEFAULT '', comprobante VARCHAR(120) DEFAULT '', servicio_id INTEGER REFERENCES servicios(id) ON DELETE SET NULL, vehiculo_id INTEGER REFERENCES vehiculos(id) ON DELETE SET NULL, vehiculo_referencia VARCHAR(160) DEFAULT '', responsable VARCHAR(120) DEFAULT '', registrado_por VARCHAR(100) DEFAULT '', editado_por VARCHAR(100) DEFAULT '', fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `CREATE TABLE IF NOT EXISTS usuarios (id SERIAL PRIMARY KEY, username VARCHAR(50) NOT NULL UNIQUE, password VARCHAR(255) NOT NULL, rol VARCHAR(20) DEFAULT 'empleado')`,
       `CREATE TABLE IF NOT EXISTS configuracion (id INTEGER PRIMARY KEY, nombre_taller VARCHAR(150) DEFAULT 'Tu Taller Mecánico', subtitulo VARCHAR(200) DEFAULT 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ', telefono VARCHAR(60) DEFAULT '', direccion VARCHAR(255) DEFAULT '', logo_url TEXT DEFAULT '', logo_public_id VARCHAR(255) DEFAULT '', tema_default VARCHAR(30) DEFAULT 'default')`,
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS telefono VARCHAR(60) DEFAULT ''`,
@@ -146,7 +147,11 @@ if (usePostgres) {
       `CREATE INDEX IF NOT EXISTS idx_servicios_mecanico ON servicios(mecanico_asignado)`,
       `CREATE INDEX IF NOT EXISTS idx_inventario_nombre ON inventario(nombre)`,
       `CREATE INDEX IF NOT EXISTS idx_pagos_servicio ON pagos_servicio(servicio_id)`,
-      `CREATE INDEX IF NOT EXISTS idx_pagos_fecha ON pagos_servicio(fecha)`
+      `CREATE INDEX IF NOT EXISTS idx_pagos_fecha ON pagos_servicio(fecha)`,
+      `CREATE INDEX IF NOT EXISTS idx_gastos_fecha ON gastos_taller(fecha)`,
+      `CREATE INDEX IF NOT EXISTS idx_gastos_categoria ON gastos_taller(categoria)`,
+      `CREATE INDEX IF NOT EXISTS idx_gastos_servicio ON gastos_taller(servicio_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_gastos_vehiculo ON gastos_taller(vehiculo_id)`
     ];
 
     for (const sql of comandosInit) {
@@ -307,6 +312,11 @@ if (usePostgres) {
         db.run(`CREATE INDEX IF NOT EXISTS idx_inventario_nombre ON inventario(nombre)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_pagos_servicio ON pagos_servicio(servicio_id)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_pagos_fecha ON pagos_servicio(fecha)`);
+        db.run(`CREATE TABLE IF NOT EXISTS gastos_taller (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, categoria TEXT NOT NULL DEFAULT 'Administrativo y Otros', concepto TEXT NOT NULL, motivo TEXT NOT NULL DEFAULT '', monto REAL NOT NULL DEFAULT 0, metodo_pago TEXT DEFAULT 'Efectivo', proveedor TEXT DEFAULT '', comprobante TEXT DEFAULT '', servicio_id INTEGER, vehiculo_id INTEGER, vehiculo_referencia TEXT DEFAULT '', responsable TEXT DEFAULT '', registrado_por TEXT DEFAULT '', editado_por TEXT DEFAULT '', fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (servicio_id) REFERENCES servicios(id) ON DELETE SET NULL, FOREIGN KEY (vehiculo_id) REFERENCES vehiculos(id) ON DELETE SET NULL)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_gastos_fecha ON gastos_taller(fecha)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_gastos_categoria ON gastos_taller(categoria)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_gastos_servicio ON gastos_taller(servicio_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_gastos_vehiculo ON gastos_taller(vehiculo_id)`);
         db.run(`CREATE TABLE IF NOT EXISTS usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, rol TEXT DEFAULT 'empleado')`, (err) => {
           if (err) return reject(err);
           Promise.all([crearAdminPorDefecto(), inicializarConfiguracion()])
