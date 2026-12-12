@@ -77,8 +77,9 @@ function crearApp() {
   app.get('/health', handleHealth);
   app.get('/api/health', handleHealth);
 
-  // Archivos estáticos del frontend
+  // Archivos estáticos del frontend y documentación operativa (Manual PDF)
   app.use(express.static(path.join(__dirname, '..', 'public')));
+  app.use('/docs', express.static(path.join(__dirname, '..', 'docs')));
 
   // Rutas de API modulares
   app.use(configRoutes);

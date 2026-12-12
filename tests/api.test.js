@@ -482,11 +482,18 @@ test('Regresión QA: búsqueda con guion bajo (_) y comodines (%) + favicons 200
   assert.equal(busqWildcard.status, 200);
   assert.equal(busqWildcard.data.length, 0);
 
-  // Favicons disponibles sin 404
+  // Favicons y Manual Operativo PDF disponibles sin 404
   const icoRes = await fetch(`${baseUrl}/favicon.ico`);
   assert.equal(icoRes.status, 200);
+  await icoRes.arrayBuffer();
   const svgRes = await fetch(`${baseUrl}/favicon.svg`);
   assert.equal(svgRes.status, 200);
+  await svgRes.arrayBuffer();
+  const manualRes = await fetch(`${baseUrl}/docs/Manual_Operativo_Sistema_Taller.pdf`);
+  assert.equal(manualRes.status, 200);
+  assert.match(manualRes.headers.get('content-type') || '', /application\/pdf/i);
+  const manualBytes = await manualRes.arrayBuffer();
+  assert.ok(manualBytes.byteLength > 10000);
 
   // Temas oficiales (light, dark, slate) y fallback seguro para temas retirados
   const cfgLegacyTheme = await reqJson('/api/config/taller', {
