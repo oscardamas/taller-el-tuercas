@@ -308,6 +308,14 @@ export function formatearDuracionSegundos(segundos) {
   return seg > 0 ? `${seg}s` : '0m';
 }
 
+export function escapeCSV(valor) {
+  let texto = String(valor ?? '').replace(/\r?\n/g, ' ');
+  if (/^[=+\-@]/.test(texto)) {
+    texto = `'${texto}`;
+  }
+  return `"${texto.replace(/"/g, '""')}"`;
+}
+
 export function comprimirImagenArchivo(file, maxAncho = 1200, calidad = 0.76) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
