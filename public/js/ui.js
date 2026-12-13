@@ -168,9 +168,13 @@ export function cerrarModales({ cancelado = false } = {}) {
     'modal-producto-inventario',
     'modal-paquete',
     'modal-pagos',
-    'modal-dvi'
+    'modal-dvi',
+    'modal-gasto'
   ];
   ids.forEach((id) => document.getElementById(id)?.classList.add('hidden'));
+  document.querySelectorAll('.modal:not(#modal-confirmar):not(#modal-lightbox)').forEach((el) => {
+    el.classList.add('hidden');
+  });
   cerrarLightbox();
 }
 
