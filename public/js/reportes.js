@@ -220,7 +220,7 @@ function renderizarReporteFinanciero(data) {
     <div class="kpi-card" style="border-top-color: #3b82f6;">
       <div class="kpi-label">Mano de Obra</div>
       <div class="kpi-value">${formatearMoneda(r.total_mano_obra)}</div>
-      <div class="kpi-sub">${pctObra.toFixed(1)}% · ${Number(r.total_horas_trabajadas || 0).toFixed(1)}h registradas</div>
+      <div class="kpi-sub">${pctObra.toFixed(1)}% del total facturado</div>
     </div>
     <div class="kpi-card" style="border-top-color: #f59e0b;">
       <div class="kpi-label">Refacciones</div>
@@ -260,19 +260,43 @@ function renderizarReporteFinanciero(data) {
   const compEl = document.getElementById('rep-composicion-bar');
   if (compEl) {
     if (totalIngresos > 0) {
+      const segObraHtml =
+        pctObra > 0
+          ? `<div class="composition-seg-obra" style="width: ${pctObra.toFixed(2)}%;" title="Mano de Obra: ${formatearMoneda(r.total_mano_obra)} (${pctObra.toFixed(1)}%)">${pctObra >= 12 ? `${pctObra.toFixed(1)}%` : ''}</div>`
+          : '';
+      const segPiezasHtml =
+        pctPiezas > 0
+          ? `<div class="composition-seg-piezas" style="width: ${pctPiezas.toFixed(2)}%;" title="Refacciones: ${formatearMoneda(r.total_piezas)} (${pctPiezas.toFixed(1)}%)">${pctPiezas >= 12 ? `${pctPiezas.toFixed(1)}%` : ''}</div>`
+          : '';
+
       compEl.classList.remove('hidden');
       compEl.innerHTML = `
         <div class="composition-header">
-          <strong>⚖️ Composición de Ingresos</strong>
-          <span style="color: var(--text-muted);">Mano de Obra ${pctObra.toFixed(1)}% vs. Refacciones ${pctPiezas.toFixed(1)}%</span>
+          <div>
+            <strong>⚖️ Composición de Ingresos Facturados</strong>
+            <span class="composition-sub">Distribución entre Mano de Obra y Refacciones del periodo</span>
+          </div>
+          <span class="composition-total">Total Facturado: <strong>${formatearMoneda(totalIngresos)}</strong> (100%)</span>
         </div>
-        <div class="composition-track">
-          <div class="composition-seg-obra" style="width: ${pctObra.toFixed(2)}%;"></div>
-          <div class="composition-seg-piezas" style="width: ${pctPiezas.toFixed(2)}%;"></div>
+        <div class="composition-track" role="img" aria-label="Mano de Obra ${pctObra.toFixed(1)} por ciento, Refacciones ${pctPiezas.toFixed(1)} por ciento">
+          ${segObraHtml}
+          ${segPiezasHtml}
         </div>
-        <div class="composition-legend">
-          <span><span class="legend-dot" style="background: #38bdf8;"></span>Mano de Obra: <strong>${formatearMoneda(r.total_mano_obra)}</strong></span>
-          <span><span class="legend-dot" style="background: #fbbf24;"></span>Refacciones: <strong>${formatearMoneda(r.total_piezas)}</strong></span>
+        <div class="composition-breakdown">
+          <div class="composition-item composition-item-obra">
+            <div class="composition-item-top">
+              <span><span class="legend-dot" style="background: #3b82f6;"></span><strong>Mano de Obra</strong></span>
+              <span class="composition-pct" style="color: #3b82f6;">${pctObra.toFixed(1)}%</span>
+            </div>
+            <div class="composition-amount">${formatearMoneda(r.total_mano_obra)}</div>
+          </div>
+          <div class="composition-item composition-item-piezas">
+            <div class="composition-item-top">
+              <span><span class="legend-dot" style="background: #f59e0b;"></span><strong>Refacciones</strong></span>
+              <span class="composition-pct" style="color: #f59e0b;">${pctPiezas.toFixed(1)}%</span>
+            </div>
+            <div class="composition-amount">${formatearMoneda(r.total_piezas)}</div>
+          </div>
         </div>
       `;
     } else {
@@ -341,7 +365,7 @@ function renderizarReporteFinanciero(data) {
 
   const comResumenEl = document.getElementById('rep-comisiones-resumen');
   if (comResumenEl) {
-    comResumenEl.innerText = `⏱️ Total horas cronometradas: ${Number(r.total_horas_trabajadas || 0).toFixed(2)} h  ·  💰 Total comisiones acumuladas: ${formatearMoneda(r.total_comisiones)}  (tasa default del taller: ${Number(r.comision_default_pct || 0)}% sobre mano de obra; editable en ⚙️ Taller o por orden).`;
+    comResumenEl.innerText = `💰 Total comisiones acumuladas: ${formatearMoneda(r.total_comisiones)}  (tasa default del taller: ${Number(r.comision_default_pct || 0)}% sobre mano de obra; editable en ⚙️ Taller o por orden).`;
   }
 
   const mecanicosRows = (data.por_mecanico || [])
@@ -351,9 +375,8 @@ function renderizarReporteFinanciero(data) {
         <tr>
           <td class="nowrap-cell">👨‍🔧 <strong>${escapeHtml(m.mecanico)}</strong></td>
           <td class="num-col">${m.ordenes}</td>
-          <td class="num-col">${Number(m.horas_trabajadas || 0).toFixed(2)} h</td>
           <td class="num-col">${formatearMoneda(m.mano_obra)}</td>
-          <td class="num-col">${m.horas_trabajadas > 0 ? formatearMoneda(m.tarifa_efectiva_hora) + '/h' : '—'}</td>
+          <td class="num-col">${formatearMoneda(m.piezas)}</td>
           <td class="num-col"><strong style="color: #818cf8;">${formatearMoneda(m.comision_total)}</strong></td>
           <td class="num-col"><strong>${formatearMoneda(m.total)}</strong> <small style="color: var(--text-muted);">(${pct.toFixed(0)}%)</small></td>
         </tr>
@@ -363,7 +386,7 @@ function renderizarReporteFinanciero(data) {
   const contPorMecanico = document.getElementById('rep-por-mecanico');
   if (contPorMecanico) {
     contPorMecanico.innerHTML = mecanicosRows
-      ? `<table class="data-table"><thead><tr><th>Mecánico</th><th class="num-col">Órd.</th><th class="num-col">Horas</th><th class="num-col">M. Obra</th><th class="num-col">Tarifa/h</th><th class="num-col">Comisión</th><th class="num-col">Total Gen.</th></tr></thead><tbody>${mecanicosRows}</tbody></table>`
+      ? `<table class="data-table"><thead><tr><th>Mecánico</th><th class="num-col">Órd.</th><th class="num-col">M. Obra</th><th class="num-col">Refacciones</th><th class="num-col">Comisión</th><th class="num-col">Total Gen.</th></tr></thead><tbody>${mecanicosRows}</tbody></table>`
       : '<p style="color: var(--text-muted); font-size: 0.85rem;">Sin órdenes asignadas en este periodo.</p>';
   }
 

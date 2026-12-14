@@ -84,6 +84,7 @@ if (SECRET_KEY_ENV) {
 
 const ESTADOS_VALIDOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
 const ESTADOS_DESCUENTAN_STOCK = new Set(['En Proceso', 'Completado', 'Entregado']);
+const ESTADOS_CITA_VALIDOS = ['Programada', 'Aprobada', 'Cumplida', 'No llegó', 'Cancelada'];
 const TEMAS_VALIDOS = ['light', 'dark', 'slate'];
 
 function normalizarTema(tema) {
@@ -126,6 +127,7 @@ module.exports = {
   SECRET_KEY,
   ESTADOS_VALIDOS,
   ESTADOS_DESCUENTAN_STOCK,
+  ESTADOS_CITA_VALIDOS,
   TEMAS_VALIDOS,
   normalizarTema,
   METODOS_PAGO_VALIDOS,

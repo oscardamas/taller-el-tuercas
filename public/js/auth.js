@@ -14,6 +14,7 @@ import { cargarListaMecanicos } from './mecanicos.js';
 import { cargarInventario } from './inventario.js';
 import { cargarPaquetes } from './paquetes.js';
 import { cargarPatioCompleto } from './patio.js';
+import { cargarCitas } from './citas.js';
 
 function aplicarVisibilidadRol(rol) {
   const esAdmin = rol === 'admin';
@@ -82,6 +83,7 @@ export async function verificarSesionActiva() {
   cargarInventario(false);
   cargarPaquetes(false);
   cargarPatioCompleto();
+  cargarCitas(false);
 }
 
 export async function iniciarSesion(e) {

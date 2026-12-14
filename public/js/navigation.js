@@ -9,7 +9,11 @@ const META_VISTAS = {
   },
   'vista-estados': {
     titulo: 'Control de Patio y Cotizaciones',
-    subtitulo: 'Tablero Kanban, cronómetro de mecánicos, saldos y avance de órdenes'
+    subtitulo: 'Tablero Kanban, saldos, inspecciones DVI y avance de órdenes'
+  },
+  'vista-citas': {
+    titulo: 'Agenda de Citas',
+    subtitulo: 'Programación de citas para clientes nuevos o existentes, asistencia y reagendado'
   },
   'vista-buscar': {
     titulo: 'Clientes y Vehículos',
@@ -41,7 +45,7 @@ const META_VISTAS = {
   },
   'vista-reportes': {
     titulo: 'Reportes Financieros y Comisiones',
-    subtitulo: 'Facturación, flujo de caja por método de pago, horas y productividad'
+    subtitulo: 'Facturación, flujo de caja por método de pago, gastos y productividad'
   },
   'vista-expediente': {
     titulo: 'Expediente del Cliente',

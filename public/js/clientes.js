@@ -7,8 +7,6 @@ import {
   parseEvidencias,
   parseInspeccionDVI,
   contarResumenDVI,
-  calcularSegundosServicio,
-  formatearDuracionSegundos,
   esUrlImagenSegura,
   getValorElemento,
   setValorElemento,
@@ -313,21 +311,6 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
           ? `<span class="badge" style="background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-main);">🩺 DVI: 🔴${dviRes.rojo} 🟡${dviRes.amarillo} 🟢${dviRes.verde}</span>`
           : '';
 
-      // Cronómetro de mecánico
-      const corriendo = Boolean(String(s.tiempo_inicio || '').trim());
-      const segs = calcularSegundosServicio(s);
-      const duracionTxt = formatearDuracionSegundos(segs);
-      const timerWidget = `
-        <span class="timer-pill ${corriendo ? 'timer-running' : ''}" title="Tiempo trabajado por el mecánico">
-          ⏱️ ${duracionTxt}${corriendo ? ' · Activo' : ''}
-        </span>
-        ${
-          s.estado !== 'Entregado'
-            ? `<button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 0.74rem;" data-action="toggle-tiempo" data-servicio-id="${srvId}" data-tiempo-accion="${corriendo ? 'pausar' : 'iniciar'}" data-origen="historial">${corriendo ? '⏸ Pausar' : '▶ Iniciar'}</button>`
-            : ''
-        }
-      `;
-
       const textoCreador = escapeHtml(s.creado_por || 'Sistema / Anterior');
       const textoEditor = s.editado_por ? ` | ✏️ <strong>Editado por:</strong> ${escapeHtml(s.editado_por)}` : '';
 
@@ -367,7 +350,6 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
               <span style="font-size: 0.8rem; color: var(--text-muted);">#${srvId}</span>
               ${kmIngreso > 0 ? `<span style="font-size: 0.83rem; color: var(--text-muted);">🛣️ ${kmIngreso.toLocaleString()} km</span>` : ''}
               ${mecanicoTexto ? `<span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''}
-              ${timerWidget}
             </div>
             <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
               <span class="badge badge-${estadoClass}">${escapeHtml(s.estado)}</span>

@@ -564,30 +564,3 @@ export async function eliminarServicioPorId(servicioId) {
     }
   }
 }
-
-// Control de cronómetro del mecánico (iniciar / pausar) desde historial o Kanban
-export async function controlarTiempoServicio(servicioId, accion, origen = 'historial') {
-  try {
-    const res = await fetchSeguro(`/api/servicios/${Number(servicioId)}/tiempo`, {
-      method: 'PUT',
-      body: JSON.stringify({ accion })
-    });
-    const data = await leerJsonSeguro(res);
-    if (!res.ok) {
-      mostrarToast(data.error || 'No se pudo actualizar el cronómetro.', 'error');
-      return;
-    }
-
-    mostrarToast(data.corriendo ? '⏱️ Cronómetro iniciado.' : '⏸ Cronómetro pausado.', 'success', 2200);
-    if (origen === 'patio' && callbacksServicio.recargarPatio) {
-      await callbacksServicio.recargarPatio();
-    } else if (callbacksServicio.recargarClienteActual) {
-      await callbacksServicio.recargarClienteActual();
-    }
-  } catch (err) {
-    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
-      console.error('Error controlando cronómetro:', err);
-      mostrarToast('Error de conexión al actualizar el tiempo.', 'error');
-    }
-  }
-}

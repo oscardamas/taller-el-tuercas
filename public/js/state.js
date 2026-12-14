@@ -37,6 +37,21 @@ export const state = {
   gastosReferenciasGlobal: { ordenes: [], vehiculos: [] },
   gastosRangoActivo: null,
 
+  citasGlobal: [],
+  citasConteosGlobal: {
+    total: 0,
+    programadas: 0,
+    aprobadas: 0,
+    activas: 0,
+    cumplidas: 0,
+    no_llego: 0,
+    canceladas: 0
+  },
+  citasEstadoTab: 'todas',
+  citasRangoActivo: 'todas',
+  citaBusquedaResultados: [],
+  citaClienteSeleccionado: null,
+
   pagosOrdenActual: null,
   dviActual: null,
 
@@ -105,6 +120,20 @@ export function resetearEstadoSesion() {
   state.gastosResumenGlobal = null;
   state.gastosReferenciasGlobal = { ordenes: [], vehiculos: [] };
   state.gastosRangoActivo = null;
+  state.citasGlobal = [];
+  state.citasConteosGlobal = {
+    total: 0,
+    programadas: 0,
+    aprobadas: 0,
+    activas: 0,
+    cumplidas: 0,
+    no_llego: 0,
+    canceladas: 0
+  };
+  state.citasEstadoTab = 'todas';
+  state.citasRangoActivo = 'todas';
+  state.citaBusquedaResultados = [];
+  state.citaClienteSeleccionado = null;
   state.pagosOrdenActual = null;
   state.dviActual = null;
   state.reporteActualGlobal = null;

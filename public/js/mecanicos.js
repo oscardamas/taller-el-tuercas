@@ -43,5 +43,19 @@ export async function cargarListaMecanicos() {
       const existePatio = Array.from(selPatioMecanico.options).some(opt => opt.value === seleccionPreviaPatio);
       selPatioMecanico.value = existePatio ? seleccionPreviaPatio : 'todos';
     }
+
+    const selCitaMecanico = document.getElementById('cita-filtro-mecanico');
+    if (selCitaMecanico) {
+      const seleccionPreviaCita = selCitaMecanico.value || 'todos';
+      selCitaMecanico.innerHTML = `
+        <option value="todos">Todos los mecánicos</option>
+        <option value="__SIN_ASIGNAR__">Sin asignar</option>
+        ${state.listaMecanicosGlobal
+          .map(nombre => `<option value="${escapeHtml(nombre)}">${escapeHtml(nombre)}</option>`)
+          .join('')}
+      `;
+      const existeCita = Array.from(selCitaMecanico.options).some(opt => opt.value === seleccionPreviaCita);
+      selCitaMecanico.value = existeCita ? seleccionPreviaCita : 'todos';
+    }
   } catch (e) {}
 }

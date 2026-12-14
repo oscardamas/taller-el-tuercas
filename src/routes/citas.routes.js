@@ -1,0 +1,537 @@
+const express = require('express');
+const { queryDB, withTransaction } = require('../db');
+const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { ESTADOS_CITA_VALIDOS } = require('../config/env');
+const {
+  esFechaISOSimple,
+  escaparLike
+} = require('../utils/validators');
+
+const router = express.Router();
+
+function esFechaISOValida(valor) {
+  return esFechaISOSimple(valor);
+}
+
+function limpiarTexto(valor, maxLen = 255) {
+  return String(valor ?? '').trim().slice(0, maxLen);
+}
+
+function parseEnteroPositivo(valor) {
+  const n = parseInt(valor, 10);
+  return !Number.isNaN(n) && n > 0 ? n : null;
+}
+
+function esHoraValida(valor) {
+  return typeof valor === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(valor.trim());
+}
+
+function formatearVehiculoDesc(v) {
+  if (!v) return '';
+  const anioTxt = Number(v.anio) > 0 ? ` (${Number(v.anio)})` : '';
+  return `${String(v.marca || '').trim()} ${String(v.modelo || '').trim()}${anioTxt}`.trim();
+}
+
+function esErrorUnico(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return err?.code === '23505' || msg.includes('unique') || msg.includes('duplicate');
+}
+
+// Listar citas con filtros y conteos por estado
+router.get('/api/citas', verificarToken, async (req, res) => {
+  try {
+    const estadoFiltro = String(req.query.estado || 'todas').trim();
+    const desde = String(req.query.desde || '').trim();
+    const hasta = String(req.query.hasta || '').trim();
+    const mecanico = String(req.query.mecanico || 'todos').trim();
+    const q = String(req.query.q || '').trim();
+
+    const baseConds = [];
+    const baseParams = [];
+    const pushBase = (condSql, val) => {
+      baseParams.push(val);
+      baseConds.push(condSql.replace(/\?/g, `$${baseParams.length}`));
+    };
+
+    if (desde && esFechaISOValida(desde)) {
+      pushBase('c.fecha >= ?', desde);
+    }
+    if (hasta && esFechaISOValida(hasta)) {
+      pushBase('c.fecha <= ?', hasta);
+    }
+    if (mecanico === '__SIN_ASIGNAR__') {
+      baseConds.push(`TRIM(COALESCE(c.mecanico_asignado, '')) = ''`);
+    } else if (mecanico && mecanico !== 'todos') {
+      pushBase('LOWER(TRIM(COALESCE(c.mecanico_asignado, \'\'))) = LOWER(?)', mecanico);
+    }
+    if (q) {
+      const patron = `%${escaparLike(q)}%`;
+      baseParams.push(patron);
+      const idx = baseParams.length;
+      baseConds.push(
+        `(LOWER(c.cliente_nombre) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(c.cliente_telefono) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(COALESCE(c.placas, '')) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(COALESCE(c.vehiculo_desc, '')) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(c.motivo) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(COALESCE(c.mecanico_asignado, '')) LIKE LOWER($${idx}) ESCAPE '!')`
+      );
+    }
+
+    const baseWhere = baseConds.length > 0 ? `WHERE ${baseConds.join(' AND ')}` : '';
+
+    // Conteos de resumen en el periodo/búsqueda actual (independiente de la pestaña de estado)
+    const conteosRows = await queryDB(
+      `SELECT c.estado, COUNT(*) AS total
+       FROM citas c
+       ${baseWhere}
+       GROUP BY c.estado`,
+      baseParams
+    );
+
+    const conteos = {
+      total: 0,
+      programadas: 0,
+      aprobadas: 0,
+      activas: 0,
+      cumplidas: 0,
+      no_llego: 0,
+      canceladas: 0
+    };
+
+    conteosRows.forEach((row) => {
+      const n = parseInt(row.total, 10) || 0;
+      conteos.total += n;
+      if (row.estado === 'Programada') {
+        conteos.programadas += n;
+        conteos.activas += n;
+      } else if (row.estado === 'Aprobada') {
+        conteos.aprobadas += n;
+        conteos.activas += n;
+      } else if (row.estado === 'Cumplida') {
+        conteos.cumplidas += n;
+      } else if (row.estado === 'No llegó') {
+        conteos.no_llego += n;
+      } else if (row.estado === 'Cancelada') {
+        conteos.canceladas += n;
+      }
+    });
+
+    // Filtro de estado para el listado devuelto
+    const listConds = [...baseConds];
+    const listParams = [...baseParams];
+    if (estadoFiltro === 'activas') {
+      listConds.push(`c.estado IN ('Programada', 'Aprobada')`);
+    } else if (estadoFiltro && estadoFiltro !== 'todas' && ESTADOS_CITA_VALIDOS.includes(estadoFiltro)) {
+      listParams.push(estadoFiltro);
+      listConds.push(`c.estado = $${listParams.length}`);
+    }
+
+    const listWhere = listConds.length > 0 ? `WHERE ${listConds.join(' AND ')}` : '';
+    const ordenSql =
+      estadoFiltro === 'activas' || estadoFiltro === 'Programada' || estadoFiltro === 'Aprobada'
+        ? 'ORDER BY c.fecha ASC, c.hora ASC, c.id DESC'
+        : 'ORDER BY c.fecha DESC, c.hora DESC, c.id DESC';
+
+    const items = await queryDB(
+      `SELECT c.id, c.cliente_id, c.vehiculo_id, c.cliente_nombre, c.cliente_telefono,
+              c.vehiculo_desc, c.placas, c.fecha, c.hora, c.motivo, c.mecanico_asignado,
+              c.notas, c.estado, c.veces_reagendada, c.fecha_anterior, c.hora_anterior,
+              c.creado_por, c.editado_por, c.fecha_creacion,
+              cl.es_flotilla
+       FROM citas c
+       LEFT JOIN clientes cl ON cl.id = c.cliente_id
+       ${listWhere}
+       ${ordenSql}
+       LIMIT 500`,
+      listParams
+    );
+
+    res.json({ items, conteos });
+  } catch (err) {
+    console.error('Error listando citas:', err);
+    res.status(500).json({ error: 'Error al consultar la agenda de citas.' });
+  }
+});
+
+// Agendar nueva cita (soporta Cliente Existente con autocompletado o Cliente Nuevo con alta automática)
+router.post('/api/citas', verificarToken, async (req, res) => {
+  try {
+    const tipoCliente = String(req.body.tipo_cliente || (req.body.cliente_id ? 'existente' : 'nuevo')).trim().toLowerCase();
+    const fecha = String(req.body.fecha || '').trim();
+    const hora = String(req.body.hora || '').trim();
+    const motivo = limpiarTexto(req.body.motivo, 500);
+    const mecanico = limpiarTexto(req.body.mecanico_asignado, 120);
+    const notas = limpiarTexto(req.body.notas, 800);
+    const estadoInicial = ESTADOS_CITA_VALIDOS.includes(req.body.estado)
+      ? req.body.estado
+      : 'Programada';
+
+    if (!esFechaISOValida(fecha)) {
+      return res.status(400).json({ error: 'Ingresa una fecha válida para la cita (AAAA-MM-DD).' });
+    }
+    if (!esHoraValida(hora)) {
+      return res.status(400).json({ error: 'Ingresa una hora válida para la cita (HH:MM).' });
+    }
+    if (!motivo || motivo.length < 3) {
+      return res.status(400).json({ error: 'Indica el motivo o servicio solicitado para la cita.' });
+    }
+
+    const usuario = req.usuario?.username || 'sistema';
+
+    if (tipoCliente === 'nuevo') {
+      const nombre = limpiarTexto(req.body.cliente_nombre, 160);
+      const telefono = limpiarTexto(req.body.cliente_telefono, 40);
+      const email = limpiarTexto(req.body.cliente_email, 120);
+
+      if (!nombre || nombre.length < 2) {
+        return res.status(400).json({ error: 'Ingresa el nombre del nuevo cliente.' });
+      }
+      if (!telefono || telefono.replace(/\D/g, '').length < 7) {
+        return res.status(400).json({ error: 'Ingresa un teléfono válido de al menos 7 dígitos para el nuevo cliente.' });
+      }
+
+      const vehMarca = limpiarTexto(req.body.veh_marca, 60);
+      const vehModelo = limpiarTexto(req.body.veh_modelo, 60);
+      const vehPlacas = limpiarTexto(req.body.veh_placas, 30).toUpperCase();
+      const vehAnioRaw = parseInt(req.body.veh_anio, 10);
+      const vehAnio = !Number.isNaN(vehAnioRaw) && vehAnioRaw >= 1900 && vehAnioRaw <= 2100
+        ? vehAnioRaw
+        : new Date().getFullYear();
+
+      const quiereVehiculo = Boolean(vehMarca || vehModelo || vehPlacas);
+      if (quiereVehiculo && (!vehMarca || !vehModelo || !vehPlacas)) {
+        return res.status(400).json({
+          error: 'Para registrar el vehículo del cliente nuevo indica Marca, Modelo y Placas (o deja esos campos vacíos).'
+        });
+      }
+
+      const resultado = await withTransaction(async (tx) => {
+        const dupTel = await tx.query('SELECT id, nombre FROM clientes WHERE telefono = $1', [telefono]);
+        if (dupTel.length > 0) {
+          const e = new Error(
+            `Ya existe el cliente "${dupTel[0].nombre}" con ese teléfono. Selecciona "Cliente Existente" para buscarlo y autocompletar sus datos.`
+          );
+          e.statusCode = 409;
+          throw e;
+        }
+
+        const insCliente = await tx.query(
+          'INSERT INTO clientes (nombre, telefono, email, notas) VALUES ($1, $2, $3, $4) RETURNING id',
+          [nombre, telefono, email, 'Registrado desde Agenda de Citas']
+        );
+        const clienteId = insCliente[0]?.id;
+
+        let vehiculoId = null;
+        let vehiculoDesc = limpiarTexto(req.body.vehiculo_desc, 180);
+        let placasFinal = limpiarTexto(req.body.placas, 40).toUpperCase();
+
+        if (quiereVehiculo) {
+          const dupPlaca = await tx.query('SELECT id FROM vehiculos WHERE UPPER(placas) = UPPER($1)', [vehPlacas]);
+          if (dupPlaca.length > 0) {
+            const e = new Error(`Ya existe un vehículo registrado con las placas ${vehPlacas}.`);
+            e.statusCode = 409;
+            throw e;
+          }
+          const insVeh = await tx.query(
+            'INSERT INTO vehiculos (cliente_id, marca, modelo, anio, placas, kilometraje) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+            [clienteId, vehMarca, vehModelo, vehAnio, vehPlacas, 0]
+          );
+          vehiculoId = insVeh[0]?.id || null;
+          vehiculoDesc = formatearVehiculoDesc({ marca: vehMarca, modelo: vehModelo, anio: vehAnio });
+          placasFinal = vehPlacas;
+        }
+
+        const insCita = await tx.query(
+          `INSERT INTO citas (
+            cliente_id, vehiculo_id, cliente_nombre, cliente_telefono,
+            vehiculo_desc, placas, fecha, hora, motivo, mecanico_asignado,
+            notas, estado, creado_por
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+          [
+            clienteId,
+            vehiculoId,
+            nombre,
+            telefono,
+            vehiculoDesc,
+            placasFinal,
+            fecha,
+            hora,
+            motivo,
+            mecanico,
+            notas,
+            estadoInicial,
+            usuario
+          ]
+        );
+
+        return {
+          id: insCita[0]?.id,
+          cliente_id: clienteId,
+          vehiculo_id: vehiculoId,
+          cliente_creado: true,
+          vehiculo_creado: Boolean(vehiculoId)
+        };
+      });
+
+      return res.status(201).json({
+        ...resultado,
+        message: resultado.vehiculo_creado
+          ? 'Cita agendada, cliente nuevo y vehículo registrados correctamente.'
+          : 'Cita agendada y cliente nuevo registrado correctamente.'
+      });
+    }
+
+    // Modo Cliente Existente
+    const clienteId = parseEnteroPositivo(req.body.cliente_id);
+    if (!clienteId) {
+      return res.status(400).json({ error: 'Busca y selecciona un cliente existente de la lista.' });
+    }
+
+    const clienteRows = await queryDB('SELECT id, nombre, telefono FROM clientes WHERE id = $1', [clienteId]);
+    if (clienteRows.length === 0) {
+      return res.status(404).json({ error: 'El cliente seleccionado no existe.' });
+    }
+    const cliente = clienteRows[0];
+
+    let vehiculoId = parseEnteroPositivo(req.body.vehiculo_id);
+    let vehiculoDesc = limpiarTexto(req.body.vehiculo_desc, 180);
+    let placasFinal = limpiarTexto(req.body.placas, 40).toUpperCase();
+
+    if (vehiculoId) {
+      const vehRows = await queryDB(
+        'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2',
+        [vehiculoId, clienteId]
+      );
+      if (vehRows.length > 0) {
+        vehiculoDesc = formatearVehiculoDesc(vehRows[0]);
+        placasFinal = String(vehRows[0].placas || '').toUpperCase();
+      } else {
+        vehiculoId = null;
+      }
+    }
+
+    const insCita = await queryDB(
+      `INSERT INTO citas (
+        cliente_id, vehiculo_id, cliente_nombre, cliente_telefono,
+        vehiculo_desc, placas, fecha, hora, motivo, mecanico_asignado,
+        notas, estado, creado_por
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+      [
+        cliente.id,
+        vehiculoId,
+        cliente.nombre,
+        cliente.telefono,
+        vehiculoDesc,
+        placasFinal,
+        fecha,
+        hora,
+        motivo,
+        mecanico,
+        notas,
+        estadoInicial,
+        usuario
+      ]
+    );
+
+    res.status(201).json({
+      id: insCita[0]?.id,
+      cliente_id: cliente.id,
+      vehiculo_id: vehiculoId,
+      cliente_creado: false,
+      vehiculo_creado: false,
+      message: 'Cita agendada correctamente.'
+    });
+  } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
+    if (esErrorUnico(err)) {
+      return res.status(409).json({ error: 'Ya existe un cliente o vehículo con esos datos.' });
+    }
+    console.error('Error creando cita:', err);
+    res.status(500).json({ error: 'No se pudo agendar la cita.' });
+  }
+});
+
+// Editar datos generales de una cita
+router.put('/api/citas/:id', verificarToken, async (req, res) => {
+  try {
+    const id = parseEnteroPositivo(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
+
+    const existenteRows = await queryDB('SELECT * FROM citas WHERE id = $1', [id]);
+    if (existenteRows.length === 0) {
+      return res.status(404).json({ error: 'Cita no encontrada.' });
+    }
+    const actual = existenteRows[0];
+
+    const fecha = String(req.body.fecha || actual.fecha).trim();
+    const hora = String(req.body.hora || actual.hora).trim();
+    const motivo = limpiarTexto(req.body.motivo ?? actual.motivo, 500);
+    const mecanico = limpiarTexto(req.body.mecanico_asignado ?? actual.mecanico_asignado, 120);
+    const notas = limpiarTexto(req.body.notas ?? actual.notas, 800);
+    const estado = ESTADOS_CITA_VALIDOS.includes(req.body.estado) ? req.body.estado : actual.estado;
+    let vehiculoId = req.body.vehiculo_id !== undefined ? parseEnteroPositivo(req.body.vehiculo_id) : actual.vehiculo_id;
+    let vehiculoDesc = limpiarTexto(req.body.vehiculo_desc ?? actual.vehiculo_desc, 180);
+    let placas = limpiarTexto(req.body.placas ?? actual.placas, 40).toUpperCase();
+
+    if (!esFechaISOValida(fecha)) {
+      return res.status(400).json({ error: 'Fecha inválida (usa AAAA-MM-DD).' });
+    }
+    if (!esHoraValida(hora)) {
+      return res.status(400).json({ error: 'Hora inválida (usa HH:MM).' });
+    }
+    if (!motivo || motivo.length < 3) {
+      return res.status(400).json({ error: 'El motivo de la cita es obligatorio.' });
+    }
+
+    if (vehiculoId && actual.cliente_id) {
+      const vehRows = await queryDB(
+        'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2',
+        [vehiculoId, actual.cliente_id]
+      );
+      if (vehRows.length > 0) {
+        vehiculoDesc = formatearVehiculoDesc(vehRows[0]);
+        placas = String(vehRows[0].placas || '').toUpperCase();
+      }
+    }
+
+    await queryDB(
+      `UPDATE citas
+       SET fecha = $1, hora = $2, motivo = $3, mecanico_asignado = $4,
+           notas = $5, estado = $6, vehiculo_id = $7, vehiculo_desc = $8,
+           placas = $9, editado_por = $10
+       WHERE id = $11`,
+      [fecha, hora, motivo, mecanico, notas, estado, vehiculoId, vehiculoDesc, placas, req.usuario?.username || 'sistema', id]
+    );
+
+    res.json({ id, message: 'Cita actualizada correctamente.' });
+  } catch (err) {
+    console.error('Error editando cita:', err);
+    res.status(500).json({ error: 'Error al actualizar la cita.' });
+  }
+});
+
+// Cambio rápido de estado (Aprobada, Cumplida, No llegó, Programada, Cancelada)
+router.put('/api/citas/:id/estado', verificarToken, async (req, res) => {
+  try {
+    const id = parseEnteroPositivo(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
+
+    const nuevoEstado = String(req.body.estado || '').trim();
+    if (!ESTADOS_CITA_VALIDOS.includes(nuevoEstado)) {
+      return res.status(400).json({ error: 'Estado de cita no válido.' });
+    }
+
+    const existe = await queryDB('SELECT id, notas FROM citas WHERE id = $1', [id]);
+    if (existe.length === 0) {
+      return res.status(404).json({ error: 'Cita no encontrada.' });
+    }
+
+    const notasNuevas = req.body.notas !== undefined
+      ? limpiarTexto(req.body.notas, 800)
+      : existe[0].notas;
+
+    await queryDB(
+      'UPDATE citas SET estado = $1, notas = $2, editado_por = $3 WHERE id = $4',
+      [nuevoEstado, notasNuevas, req.usuario?.username || 'sistema', id]
+    );
+
+    res.json({ id, estado: nuevoEstado, message: `Cita marcada como "${nuevoEstado}".` });
+  } catch (err) {
+    console.error('Error cambiando estado de cita:', err);
+    res.status(500).json({ error: 'Error al cambiar el estado de la cita.' });
+  }
+});
+
+// Reagendar una cita (especialmente útil para citas "No llegó", "Programada" o "Cancelada")
+router.put('/api/citas/:id/reagendar', verificarToken, async (req, res) => {
+  try {
+    const id = parseEnteroPositivo(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
+
+    const nuevaFecha = String(req.body.nueva_fecha || '').trim();
+    const nuevaHora = String(req.body.nueva_hora || '').trim();
+    const nuevoEstado = req.body.estado === 'Aprobada' ? 'Aprobada' : 'Programada';
+
+    if (!esFechaISOValida(nuevaFecha)) {
+      return res.status(400).json({ error: 'Selecciona una nueva fecha válida (AAAA-MM-DD).' });
+    }
+    if (!esHoraValida(nuevaHora)) {
+      return res.status(400).json({ error: 'Selecciona una nueva hora válida (HH:MM).' });
+    }
+
+    const rows = await queryDB('SELECT * FROM citas WHERE id = $1', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Cita no encontrada.' });
+    }
+    const actual = rows[0];
+
+    const mecanico = req.body.mecanico_asignado !== undefined
+      ? limpiarTexto(req.body.mecanico_asignado, 120)
+      : actual.mecanico_asignado;
+    const motivoReagendo = limpiarTexto(req.body.notas, 800);
+    const notasFinal = motivoReagendo
+      ? actual.notas
+        ? `${actual.notas} | Reagendada: ${motivoReagendo}`
+        : `Reagendada: ${motivoReagendo}`
+      : actual.notas;
+
+    const veces = (parseInt(actual.veces_reagendada, 10) || 0) + 1;
+
+    await queryDB(
+      `UPDATE citas
+       SET fecha_anterior = $1,
+           hora_anterior = $2,
+           fecha = $3,
+           hora = $4,
+           estado = $5,
+           mecanico_asignado = $6,
+           notas = $7,
+           veces_reagendada = $8,
+           editado_por = $9
+       WHERE id = $10`,
+      [
+        actual.fecha,
+        actual.hora,
+        nuevaFecha,
+        nuevaHora,
+        nuevoEstado,
+        mecanico,
+        notasFinal,
+        veces,
+        req.usuario?.username || 'sistema',
+        id
+      ]
+    );
+
+    res.json({
+      id,
+      fecha: nuevaFecha,
+      hora: nuevaHora,
+      estado: nuevoEstado,
+      veces_reagendada: veces,
+      message: `Cita reagendada para el ${nuevaFecha} a las ${nuevaHora}.`
+    });
+  } catch (err) {
+    console.error('Error reagendando cita:', err);
+    res.status(500).json({ error: 'No se pudo reagendar la cita.' });
+  }
+});
+
+// Eliminar cita (solo administrador)
+router.delete('/api/citas/:id', verificarToken, verificarAdmin, async (req, res) => {
+  try {
+    const id = parseEnteroPositivo(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
+
+    const existe = await queryDB('SELECT id FROM citas WHERE id = $1', [id]);
+    if (existe.length === 0) {
+      return res.status(404).json({ error: 'Cita no encontrada.' });
+    }
+
+    await queryDB('DELETE FROM citas WHERE id = $1', [id]);
+    res.json({ message: 'Cita eliminada correctamente.' });
+  } catch (err) {
+    console.error('Error eliminando cita:', err);
+    res.status(500).json({ error: 'No se pudo eliminar la cita.' });
+  }
+});
+
+module.exports = router;

@@ -11,6 +11,7 @@ const inventarioRoutes = require('./routes/inventario.routes');
 const paquetesRoutes = require('./routes/paquetes.routes');
 const pagosRoutes = require('./routes/pagos.routes');
 const gastosRoutes = require('./routes/gastos.routes');
+const citasRoutes = require('./routes/citas.routes');
 const serviciosRoutes = require('./routes/servicios.routes');
 const reportesRoutes = require('./routes/reportes.routes');
 
@@ -91,6 +92,7 @@ function crearApp() {
   app.use(paquetesRoutes);
   app.use(pagosRoutes);
   app.use(gastosRoutes);
+  app.use(citasRoutes);
   app.use(serviciosRoutes);
   app.use(reportesRoutes);
 

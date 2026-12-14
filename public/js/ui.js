@@ -169,7 +169,9 @@ export function cerrarModales({ cancelado = false } = {}) {
     'modal-paquete',
     'modal-pagos',
     'modal-dvi',
-    'modal-gasto'
+    'modal-gasto',
+    'modal-cita',
+    'modal-reagendar-cita'
   ];
   ids.forEach((id) => document.getElementById(id)?.classList.add('hidden'));
   document.querySelectorAll('.modal:not(#modal-confirmar):not(#modal-lightbox)').forEach((el) => {

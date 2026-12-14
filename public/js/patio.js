@@ -10,8 +10,6 @@ import {
   ordenarPorFechaReciente,
   normalizarClaseEstado,
   formatearMoneda,
-  calcularSegundosServicio,
-  formatearDuracionSegundos,
   getValorElemento,
   setValorElemento,
   parseEvidencias,
@@ -325,9 +323,6 @@ export function renderizarTableroKanban() {
             : parseEvidencias(item.evidencias).length;
         const badgeEstancia = renderBadgeEstanciaPatio(item.fecha, item.estado);
         const accionSig = obtenerAccionSiguienteEstado(item.estado);
-        const corriendo = Boolean(String(item.tiempo_inicio || '').trim());
-        const segs = calcularSegundosServicio(item);
-        const durTxt = formatearDuracionSegundos(segs);
 
         let pagoMini = '';
         if (item.estado !== 'Cotización' && total > 0) {
@@ -373,7 +368,6 @@ export function renderizarTableroKanban() {
                 ${mecanicoTexto ? `<span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : '<span style="color: var(--text-muted); font-size: 0.74rem;">Sin mecánico</span>'}
                 ${evidenciasCount > 0 ? `<span style="font-size: 0.74rem; color: var(--text-muted);">📸 ${evidenciasCount}</span>` : ''}
                 ${item.tiene_dvi ? '<span style="font-size: 0.72rem; color: #34d399; font-weight: 700;">🩺 DVI</span>' : ''}
-                ${(segs > 0 || corriendo) ? `<span class="timer-pill ${corriendo ? 'timer-running' : ''}">⏱️ ${durTxt}</span>` : ''}
               </div>
               <div style="text-align: right;">
                 <span class="kanban-car-total">${formatearMoneda(total)}</span>
@@ -382,7 +376,6 @@ export function renderizarTableroKanban() {
             </div>
             <div class="kanban-card-actions">
               ${btnSiguiente}
-              <button type="button" class="btn btn-secondary btn-sm" style="flex: 0 0 auto;" title="${corriendo ? 'Pausar cronómetro' : 'Iniciar cronómetro'}" data-action="toggle-tiempo" data-servicio-id="${Number(item.servicio_id)}" data-tiempo-accion="${corriendo ? 'pausar' : 'iniciar'}" data-origen="patio" data-stop-propagation="true">${corriendo ? '⏸' : '▶'}</button>
               <button type="button" class="btn btn-secondary btn-sm" style="flex: 0 0 auto;" title="Pagos y anticipos" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}" data-stop-propagation="true">💳</button>
               ${btnWhatsApp}
               <button type="button" class="btn btn-secondary btn-sm" style="flex: 0 0 auto;" title="Abrir expediente del cliente" data-action="ver-expediente" data-cliente-id="${Number(item.cliente_id)}" data-stop-propagation="true">📂</button>
@@ -524,9 +517,6 @@ function renderizarListaEstadoPatio(lista, estado) {
       const mecanicoTexto = String(item.mecanico_asignado || '').trim();
       const badgeEstancia = renderBadgeEstanciaPatio(item.fecha, item.estado);
       const accionSig = obtenerAccionSiguienteEstado(item.estado);
-      const corriendo = Boolean(String(item.tiempo_inicio || '').trim());
-      const segs = calcularSegundosServicio(item);
-      const durTxt = formatearDuracionSegundos(segs);
 
       const urlWaCot = esCotizacion
         ? generarEnlaceWhatsAppCotizacion(
@@ -551,7 +541,7 @@ function renderizarListaEstadoPatio(lista, estado) {
             </div>
           </div>
           <p style="margin: 6px 0 4px 0;"><strong>${item.es_flotilla ? '🏢 Flotilla:' : '👤 Cliente:'}</strong> ${escapeHtml(item.cliente_nombre)} | 📞 <strong>Tel:</strong> ${escapeHtml(item.cliente_telefono)} | <strong>Folio:</strong> #${Number(item.servicio_id)}</p>
-          <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${mecanicoTexto ? `| <span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''} ${evidenciasCount > 0 ? `| 📸 <strong>${evidenciasCount} foto(s)</strong>` : ''} ${item.tiene_dvi ? '| 🩺 <strong>DVI</strong>' : ''} ${(segs > 0 || corriendo) ? `| <span class="timer-pill ${corriendo ? 'timer-running' : ''}">⏱️ ${durTxt}</span>` : ''}</p>
+          <p style="margin: 4px 0;"><strong>📅 Fecha:</strong> ${escapeHtml(item.fecha)} | <strong>KM:</strong> ${(Number(item.kilometraje_ingreso) || Number(item.kilometraje) || 0).toLocaleString()} km ${mecanicoTexto ? `| <span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : ''} ${evidenciasCount > 0 ? `| 📸 <strong>${evidenciasCount} foto(s)</strong>` : ''} ${item.tiene_dvi ? '| 🩺 <strong>DVI</strong>' : ''}</p>
           <div class="service-card" style="margin-top: 8px;">
             <p><strong>Diagnóstico / Falla:</strong> ${escapeHtml(item.diagnostico)}</p>
             <p><strong>Observaciones:</strong> ${escapeHtml(item.trabajo_realizado || 'Sin observaciones')}</p>
@@ -562,7 +552,6 @@ function renderizarListaEstadoPatio(lista, estado) {
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
             ${accionSig ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}">${accionSig.etiqueta} ➔ ${accionSig.siguiente}</button>` : ''}
-            ${item.estado !== 'Entregado' ? `<button type="button" class="btn btn-secondary btn-sm" title="${corriendo ? 'Pausar cronómetro' : 'Iniciar cronómetro'}" data-action="toggle-tiempo" data-servicio-id="${Number(item.servicio_id)}" data-tiempo-accion="${corriendo ? 'pausar' : 'iniciar'}" data-origen="patio">${corriendo ? '⏸ Pausar' : '▶ Iniciar'}</button>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}">💳 Pagos</button>
             ${esCotizacion ? `<a href="${urlWaCot}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Enviar Cotización WA</a>` : ''}
             ${esCompletado ? `<a href="${urlWaListo}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Avisar Auto Listo WA</a>` : ''}

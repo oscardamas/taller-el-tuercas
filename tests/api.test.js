@@ -785,6 +785,138 @@ test('Gastos del taller: registro con motivo/orden/vehículo, filtros, permisos 
   assert.equal(delEmp.status, 200);
 });
 
+test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con vehículo, Cumplida, No llegó y Reagendar', async () => {
+  // 1. Crear un cliente existente + vehículo
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Cita Existente', telefono: '9844040404' }
+  });
+  assert.equal(cli.status, 200);
+
+  const veh = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Honda', modelo: 'CR-V', anio: 2022, placas: 'CIT-100', kilometraje: 35000 }
+  });
+  assert.equal(veh.status, 200);
+
+  // 2. Agendar cita como Cliente Existente (autocompleta datos del cliente y vehículo desde BD)
+  const cExist = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'existente',
+      cliente_id: cli.data.id,
+      vehiculo_id: veh.data.id,
+      fecha: '2026-12-20',
+      hora: '10:00',
+      estado: 'Aprobada',
+      mecanico_asignado: 'Carlos M.',
+      motivo: 'Afinación mayor 40,000 km'
+    }
+  });
+  assert.equal(cExist.status, 201);
+  assert.equal(cExist.data.cliente_creado, false);
+
+  // Marcar la cita aprobada como Cumplida
+  const rCumplida = await reqJson(`/api/citas/${cExist.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Cumplida' }
+  });
+  assert.equal(rCumplida.status, 200);
+  assert.equal(rCumplida.data.estado, 'Cumplida');
+
+  // 3. Agendar cita como Cliente Nuevo (crea cliente + vehículo + cita en 1 transacción)
+  const cNuevo = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'nuevo',
+      cliente_nombre: 'Cliente Nuevo Cita',
+      cliente_telefono: '9845050505',
+      cliente_email: 'nuevocita@test.mx',
+      veh_marca: 'Mazda',
+      veh_modelo: 'CX-5',
+      veh_anio: 2023,
+      veh_placas: 'CIT-200',
+      fecha: '2026-12-21',
+      hora: '12:30',
+      motivo: 'Revisión de suspensión'
+    }
+  });
+  assert.equal(cNuevo.status, 201);
+  assert.equal(cNuevo.data.cliente_creado, true);
+  assert.equal(cNuevo.data.vehiculo_creado, true);
+  assert.ok(cNuevo.data.cliente_id > 0);
+  assert.ok(cNuevo.data.vehiculo_id > 0);
+
+  // Teléfono duplicado en modo Cliente Nuevo debe devolver 409 sugiriendo Cliente Existente
+  const cDup = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'nuevo',
+      cliente_nombre: 'Duplicado',
+      cliente_telefono: '9845050505',
+      fecha: '2026-12-22',
+      hora: '11:00',
+      motivo: 'Intento duplicado'
+    }
+  });
+  assert.equal(cDup.status, 409);
+
+  // 4. Marcar cita nueva como "No llegó" y verificar filtro dedicado
+  const rNoLlego = await reqJson(`/api/citas/${cNuevo.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'No llegó' }
+  });
+  assert.equal(rNoLlego.status, 200);
+
+  const listNoLlego = await reqJson('/api/citas?estado=No%20lleg%C3%B3', { token: adminToken });
+  assert.equal(listNoLlego.status, 200);
+  assert.ok(listNoLlego.data.items.some((x) => x.id === cNuevo.data.id));
+  assert.ok(listNoLlego.data.conteos.cumplidas >= 1);
+  assert.ok(listNoLlego.data.conteos.no_llego >= 1);
+
+  const listCumplidas = await reqJson('/api/citas?estado=Cumplida', { token: adminToken });
+  assert.equal(listCumplidas.status, 200);
+  const citaExistItem = listCumplidas.data.items.find((x) => x.id === cExist.data.id);
+  assert.ok(citaExistItem);
+  assert.equal(citaExistItem.cliente_nombre, 'Cliente Cita Existente');
+  assert.equal(citaExistItem.placas, 'CIT-100');
+
+  // 5. Reagendar cita que "No llegó" y verificar trazabilidad (fecha_anterior + veces_reagendada)
+  const rReag = await reqJson(`/api/citas/${cNuevo.data.id}/reagendar`, {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      nueva_fecha: '2026-12-24',
+      nueva_hora: '16:00',
+      estado: 'Aprobada',
+      notas: 'Cliente confirmó nuevo horario'
+    }
+  });
+  assert.equal(rReag.status, 200);
+  assert.equal(rReag.data.veces_reagendada, 1);
+
+  const listTodas = await reqJson('/api/citas?q=CIT-200', { token: adminToken });
+  assert.equal(listTodas.status, 200);
+  const reagItem = listTodas.data.items.find((x) => x.id === cNuevo.data.id);
+  assert.ok(reagItem);
+  assert.equal(reagItem.fecha, '2026-12-24');
+  assert.equal(reagItem.hora, '16:00');
+  assert.equal(reagItem.fecha_anterior, '2026-12-21');
+  assert.equal(reagItem.hora_anterior, '12:30');
+  assert.equal(reagItem.estado, 'Aprobada');
+
+  // 6. Eliminar cita (solo admin)
+  const delCita = await reqJson(`/api/citas/${cNuevo.data.id}`, { method: 'DELETE', token: adminToken });
+  assert.equal(delCita.status, 200);
+});
+
 test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {
   for (let i = 0; i < 6; i++) {
     const ok = await reqJson('/api/login', {

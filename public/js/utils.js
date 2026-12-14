@@ -286,28 +286,6 @@ export function generarEnlaceWhatsAppDVI(dvi, servicio, cliente, vehiculo) {
   return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(cuerpo)}`;
 }
 
-export function calcularSegundosServicio(servicio) {
-  let total = Math.max(0, parseInt(servicio?.tiempo_segundos, 10) || 0);
-  const inicio = String(servicio?.tiempo_inicio || '').trim();
-  if (inicio) {
-    const msInicio = Date.parse(inicio);
-    const ahora = Date.now();
-    if (!Number.isNaN(msInicio) && ahora > msInicio) {
-      total += Math.floor((ahora - msInicio) / 1000);
-    }
-  }
-  return total;
-}
-
-export function formatearDuracionSegundos(segundos) {
-  const seg = Math.max(0, Math.floor(Number(segundos) || 0));
-  const horas = Math.floor(seg / 3600);
-  const minutos = Math.floor((seg % 3600) / 60);
-  if (horas > 0) return `${horas}h ${String(minutos).padStart(2, '0')}m`;
-  if (minutos > 0) return `${minutos}m`;
-  return seg > 0 ? `${seg}s` : '0m';
-}
-
 export function escapeCSV(valor) {
   let texto = String(valor ?? '').replace(/\r?\n/g, ' ');
   if (/^[=+\-@]/.test(texto)) {

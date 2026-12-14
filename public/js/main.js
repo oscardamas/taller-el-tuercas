@@ -72,6 +72,25 @@ import {
   exportarGastosCSV
 } from './gastos.js';
 import {
+  cargarCitas,
+  cargarCitasDebounced,
+  aplicarRangoCitas,
+  marcarRangoCitasPersonalizado,
+  cambiarEstadoTabCitas,
+  abrirModalCita,
+  cambiarTipoClienteCita,
+  buscarClientesParaCitaDebounced,
+  seleccionarClienteParaCita,
+  sincronizarVehiculoCitaSelect,
+  limpiarClienteSeleccionadoCita,
+  guardarCita,
+  cambiarEstadoCita,
+  editarCitaPorId,
+  abrirModalReagendarCita,
+  confirmarReagendarCita,
+  eliminarCitaPorId
+} from './citas.js';
+import {
   abrirModalPagos,
   liquidarSaldoPago,
   registrarNuevoPago,
@@ -106,7 +125,6 @@ import {
   guardarServicio,
   aprobarCotizacion,
   eliminarServicioPorId,
-  controlarTiempoServicio,
   agregarRefaccionDinamica,
   eliminarRefaccionDinamica,
   renderizarRefaccionesFormulario,
@@ -209,6 +227,10 @@ registrarHandlersVista({
       cargarGastos();
     }
   },
+  'vista-citas': () => {
+    cargarListaMecanicos();
+    cargarCitas();
+  },
   'vista-estados': () => {
     cargarListaMecanicos();
     cargarPatioCompleto();
@@ -249,6 +271,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('form-servicio')?.addEventListener('submit', guardarServicio);
   document.getElementById('form-paquete')?.addEventListener('submit', guardarPaquete);
   document.getElementById('form-gasto')?.addEventListener('submit', guardarGasto);
+  document.getElementById('form-cita')?.addEventListener('submit', guardarCita);
+  document.getElementById('form-reagendar-cita')?.addEventListener('submit', confirmarReagendarCita);
   document.getElementById('form-nuevo-pago')?.addEventListener('submit', registrarNuevoPago);
   document.getElementById('form-dvi')?.addEventListener('submit', guardarInspeccionDVI);
 
@@ -319,6 +343,23 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('gasto-filtro-tipo')?.addEventListener('change', cargarGastos);
   document.getElementById('gasto-filtro-buscar')?.addEventListener('input', cargarGastosDebounced);
   document.getElementById('gasto-servicio-id')?.addEventListener('change', sincronizarVehiculoDesdeOrdenGasto);
+
+  // --- AGENDA DE CITAS ---
+  document.getElementById('btn-nueva-cita')?.addEventListener('click', () => abrirModalCita());
+  document.getElementById('btn-actualizar-citas')?.addEventListener('click', () => cargarCitas(true));
+  document.getElementById('btn-filtrar-citas')?.addEventListener('click', () => cargarCitas(true));
+  document.getElementById('cita-filtro-desde')?.addEventListener('change', () => {
+    marcarRangoCitasPersonalizado();
+    cargarCitas();
+  });
+  document.getElementById('cita-filtro-hasta')?.addEventListener('change', () => {
+    marcarRangoCitasPersonalizado();
+    cargarCitas();
+  });
+  document.getElementById('cita-filtro-mecanico')?.addEventListener('change', () => cargarCitas());
+  document.getElementById('cita-filtro-buscar')?.addEventListener('input', cargarCitasDebounced);
+  document.getElementById('cita-buscar-cliente')?.addEventListener('input', buscarClientesParaCitaDebounced);
+  document.getElementById('cita-vehiculo-select')?.addEventListener('change', sincronizarVehiculoCitaSelect);
 
   // --- PAGOS Y DVI ---
   document.getElementById('btn-pago-liquidar')?.addEventListener('click', liquidarSaldoPago);
@@ -539,6 +580,33 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'eliminar-gasto':
         eliminarGastoPorId(Number(actionEl.dataset.gastoId));
         break;
+      case 'cita-rango':
+        aplicarRangoCitas(actionEl.dataset.rango);
+        break;
+      case 'cita-estado-tab':
+        cambiarEstadoTabCitas(actionEl.dataset.estado);
+        break;
+      case 'cita-tipo-cliente':
+        cambiarTipoClienteCita(actionEl.dataset.tipo);
+        break;
+      case 'cita-seleccionar-cliente':
+        seleccionarClienteParaCita(Number(actionEl.dataset.clienteId));
+        break;
+      case 'cita-limpiar-cliente':
+        limpiarClienteSeleccionadoCita();
+        break;
+      case 'cita-cambiar-estado':
+        cambiarEstadoCita(Number(actionEl.dataset.citaId), actionEl.dataset.nuevoEstado);
+        break;
+      case 'cita-reagendar':
+        abrirModalReagendarCita(Number(actionEl.dataset.citaId));
+        break;
+      case 'editar-cita':
+        editarCitaPorId(Number(actionEl.dataset.citaId));
+        break;
+      case 'eliminar-cita':
+        eliminarCitaPorId(Number(actionEl.dataset.citaId));
+        break;
       case 'abrir-pagos':
         abrirModalPagos(Number(actionEl.dataset.servicioId));
         break;
@@ -554,13 +622,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       case 'dvi-estado':
         cambiarEstadoPuntoDVI(actionEl.dataset.puntoId, actionEl.dataset.estado);
-        break;
-      case 'toggle-tiempo':
-        controlarTiempoServicio(
-          Number(actionEl.dataset.servicioId),
-          actionEl.dataset.tiempoAccion,
-          actionEl.dataset.origen || 'historial'
-        );
         break;
       case 'patio-contador-estado':
         seleccionarEstadoDesdeContador(actionEl.dataset.estado);
