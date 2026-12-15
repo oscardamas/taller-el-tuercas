@@ -1779,12 +1779,8 @@ textarea:focus {
 }
 
 .text-unpaid {
-  color: #ef4444;
+  color: var(--kpi-red);
   font-weight: 700;
-}
-
-[data-theme="light"] .text-unpaid {
-  color: #dc2626;
 }
 
 .patio-stats-strip {
@@ -2205,6 +2201,7 @@ textarea:focus {
 }
 
 .report-panel {
+  min-width: 0;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 9px;
@@ -2243,7 +2240,7 @@ textarea:focus {
 
 .report-grid-team {
   display: grid;
-  grid-template-columns: 1.55fr 1fr;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -3048,6 +3045,9 @@ textarea:focus {
 @media (max-width: 1400px) {
   .mosaic-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .report-grid-team {
+    grid-template-columns: 1fr;
   }
   .topbar-ext-links {
     display: none;
