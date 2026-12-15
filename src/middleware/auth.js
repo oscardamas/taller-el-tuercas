@@ -33,6 +33,26 @@ const passwordLimiter = rateLimit
     })
   : (req, res, next) => next();
 
+const uploadLimiter = rateLimit
+  ? rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 40,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Demasiadas subidas de archivos en poco tiempo. Espera unos minutos.' }
+    })
+  : (req, res, next) => next();
+
+const vinLimiter = rateLimit
+  ? rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 45,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Demasiadas consultas al decodificador VIN. Espera unos minutos.' }
+    })
+  : (req, res, next) => next();
+
 function firmarTokenUsuario(user) {
   return jwt.sign(
     {
@@ -73,7 +93,7 @@ const verificarToken = async (req, res, next) => {
     }
 
     const user = users[0];
-    if (decoded.pv && decoded.pv !== generarHuellaPassword(user.password)) {
+    if (!decoded.pv || decoded.pv !== generarHuellaPassword(user.password)) {
       return res.status(401).json({ error: 'Tu contraseña fue actualizada. Inicia sesión nuevamente.' });
     }
 
@@ -99,6 +119,8 @@ const verificarAdmin = (req, res, next) => {
 module.exports = {
   loginLimiter,
   passwordLimiter,
+  uploadLimiter,
+  vinLimiter,
   firmarTokenUsuario,
   verificarToken,
   verificarAdmin

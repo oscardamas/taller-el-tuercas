@@ -60,7 +60,10 @@ export function descargarEstadoCuentaActualPDF() {
   }
 }
 
+let busquedaClienteSeq = 0;
+
 export async function buscarClienteOmnicanal() {
+  const seq = ++busquedaClienteSeq;
   const termino = getValorElemento('input-buscar-telefono').trim();
   const contenedor = document.getElementById('resultados-busqueda');
   if (!contenedor) return;
@@ -71,6 +74,7 @@ export async function buscarClienteOmnicanal() {
   try {
     const res = await fetchSeguro(`/api/clientes/buscar?q=${encodeURIComponent(termino)}`);
     const clientes = await leerJsonSeguro(res);
+    if (seq !== busquedaClienteSeq) return;
 
     if (!Array.isArray(clientes) || clientes.length === 0) {
       contenedor.innerHTML =
@@ -179,7 +183,7 @@ export async function cargarExpedienteCompleto(clienteId, navegarAlExpediente = 
           </div>
           <div class="kpi-card" style="border-top-color: ${excedido ? '#ef4444' : resumen.saldo_pendiente > 0 ? '#f59e0b' : '#10b981'};">
             <div class="kpi-label">Saldo Pendiente</div>
-            <div class="kpi-value" style="color: ${excedido ? '#f87171' : resumen.saldo_pendiente > 0 ? '#fbbf24' : 'var(--kpi-green)'};">${formatearMoneda(resumen.saldo_pendiente)}</div>
+            <div class="kpi-value" style="color: ${excedido ? 'var(--kpi-red)' : resumen.saldo_pendiente > 0 ? 'var(--kpi-amber)' : 'var(--kpi-green)'};">${formatearMoneda(resumen.saldo_pendiente)}</div>
             <div class="kpi-sub">${excedido ? '⚠️ Supera límite de crédito' : limite > 0 ? `Límite: ${formatearMoneda(limite)}` : 'Cuenta del cliente'}</div>
           </div>
         `;
@@ -327,7 +331,7 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
                    const captionTexto = `${evi.tipo || 'Evidencia'}${evi.descripcion ? ' — ' + evi.descripcion : ''}`;
                    return `
                      <div class="service-evidencia-mini js-lightbox-trigger" data-lightbox-url="${escapeHtml(evi.url)}" data-lightbox-caption="${escapeHtml(captionTexto)}">
-                       <img loading="lazy" src="${escapeHtml(evi.url)}" alt="${escapeHtml(evi.tipo || 'Foto')}">
+                       <img loading="lazy" crossorigin="anonymous" src="${escapeHtml(evi.url)}" alt="${escapeHtml(evi.tipo || 'Foto')}">
                        <span class="service-evidencia-tag">${escapeHtml(evi.tipo || 'Foto')}</span>
                      </div>
                    `;
@@ -382,6 +386,8 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
 // --- CRUD CLIENTES (CON DATOS FISCALES Y FLOTILLA) ---
 export async function crearCliente(e) {
   e.preventDefault();
+  const btn = document.querySelector('#form-cliente button[type="submit"]');
+  if (btn) btn.disabled = true;
   const data = {
     nombre: getValorElemento('cli-nombre').trim(),
     telefono: getValorElemento('cli-telefono').trim(),
@@ -413,6 +419,8 @@ export async function crearCliente(e) {
       console.error(err);
       mostrarToast('Error de conexión al guardar el cliente.', 'error');
     }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -447,6 +455,8 @@ export function abrirModalEditarCliente() {
 
 export async function guardarEdicionCliente(e) {
   e.preventDefault();
+  const btn = document.querySelector('#form-edit-cliente button[type="submit"]');
+  if (btn) btn.disabled = true;
   const id = getValorElemento('edit-cli-id');
   const data = {
     nombre: getValorElemento('edit-cli-nombre').trim(),
@@ -483,6 +493,8 @@ export async function guardarEdicionCliente(e) {
       console.error(err);
       mostrarToast('Error de conexión al actualizar el cliente.', 'error');
     }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -592,6 +604,8 @@ export function editarVehiculoActual() {
 
 export async function guardarVehiculo(e) {
   e.preventDefault();
+  const btn = document.querySelector('#form-vehiculo button[type="submit"]');
+  if (btn) btn.disabled = true;
   const vehId = getValorElemento('veh-id');
   const data = {
     cliente_id: state.clienteActualId,
@@ -624,6 +638,8 @@ export async function guardarVehiculo(e) {
       console.error(err);
       mostrarToast('Error de conexión al guardar el vehículo.', 'error');
     }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 

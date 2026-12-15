@@ -47,6 +47,10 @@
   --plate-bg: #181d25;
   --plate-text: #f1f5f9;
   --kpi-green: #34d399;
+  --kpi-red: #f87171;
+  --kpi-amber: #fbbf24;
+  --kpi-blue: #60a5fa;
+  --kpi-indigo: #818cf8;
   --kpi-purple: #c4b5fd;
   --evidence-title: #60a5fa;
   --reminder-title: #fbbf24;
@@ -112,6 +116,10 @@
   --plate-bg: #1a2130;
   --plate-text: #f8fafc;
   --kpi-green: #34d399;
+  --kpi-red: #f87171;
+  --kpi-amber: #fbbf24;
+  --kpi-blue: #60a5fa;
+  --kpi-indigo: #818cf8;
   --kpi-purple: #c4b5fd;
   --evidence-title: #60a5fa;
   --reminder-title: #fbbf24;
@@ -176,8 +184,12 @@
 
   --plate-bg: #e2e8f0;
   --plate-text: #0f172a;
-  --kpi-green: #059669;
-  --kpi-purple: #7c3aed;
+  --kpi-green: #047857;
+  --kpi-red: #b91c1c;
+  --kpi-amber: #b45309;
+  --kpi-blue: #1d4ed8;
+  --kpi-indigo: #4338ca;
+  --kpi-purple: #6d28d9;
   --evidence-title: #0369a1;
   --reminder-title: #b45309;
 
@@ -633,12 +645,12 @@ hr {
 
 .nav-badge-warn {
   background: rgba(245, 158, 11, 0.18);
-  color: #f59e0b;
+  color: var(--kpi-amber);
 }
 
 .nav-badge-danger {
   background: rgba(239, 68, 68, 0.18);
-  color: #ef4444;
+  color: var(--kpi-red);
 }
 
 .sidebar-footer {
@@ -917,8 +929,10 @@ label {
 input[type="text"],
 input[type="password"],
 input[type="email"],
+input[type="tel"],
 input[type="number"],
 input[type="date"],
+input[type="time"],
 input[type="url"],
 input[type="search"],
 input[type="file"],
@@ -945,6 +959,18 @@ textarea:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.btn:focus-visible,
+.nav-item:focus-visible,
+.report-tab-btn:focus-visible,
+.btn-chip:focus-visible,
+.mosaic-tile:focus-visible,
+.dash-stat-card:focus-visible,
+.kpi-card-clickable:focus-visible,
+.cita-mode-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .input-readonly-accent {
@@ -1244,7 +1270,7 @@ textarea:focus {
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(245, 158, 11, 0.18);
-  color: #f59e0b;
+  color: var(--kpi-amber);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2896,6 +2922,8 @@ textarea:focus {
 .modal-content {
   width: 100%;
   max-width: 560px;
+  max-height: 92vh;
+  overflow-y: auto;
   background: var(--bg-modal);
   border: 1px solid var(--border-strong);
   border-radius: 12px;
@@ -3011,12 +3039,15 @@ textarea:focus {
 /* =========================================================
    ADAPTACIÓN DE PANTALLAS LAPTOP / VENTANA REDUCIDA
    ========================================================= */
-@media (max-width: 1360px) {
-  .mosaic-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+@media (max-width: 1480px) {
   .report-grid-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1400px) {
+  .mosaic-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .topbar-ext-links {
     display: none;
@@ -3382,7 +3413,14 @@ textarea:focus {
   .composition-breakdown,
   .cita-mode-toggle,
   .citas-grid,
-  .form-row-3 {
+  .form-row-3,
+  .form-row-2,
+  .report-filters-grid,
+  .gastos-filters-grid,
+  .vehicle-rows-list {
     grid-template-columns: 1fr;
+  }
+  .report-filters-grid > div {
+    grid-column: auto !important;
   }
 }

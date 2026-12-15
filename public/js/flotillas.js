@@ -48,7 +48,7 @@ export function renderizarVistaFlotillas() {
       </div>
       <div class="kpi-card" style="border-top-color: ${saldoTotal > 0 ? '#ef4444' : '#10b981'};">
         <div class="kpi-label">Saldo por Cobrar</div>
-        <div class="kpi-value" style="color: ${saldoTotal > 0 ? '#f87171' : 'var(--kpi-green)'};">${formatearMoneda(saldoTotal)}</div>
+        <div class="kpi-value" style="color: ${saldoTotal > 0 ? 'var(--kpi-red)' : 'var(--kpi-green)'};">${formatearMoneda(saldoTotal)}</div>
         <div class="kpi-sub">Total pendiente en flotillas</div>
       </div>
     `;

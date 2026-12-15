@@ -51,17 +51,63 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
 
   const whereSQL = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 
+  // Pagos filtrados por fecha real de cobro (p.fecha) + mismo estado/mecánico; excluye cotizaciones si estado='todos'
+  const pagosCond = [];
+  const pagosParams = [];
+  if (desdeRaw) {
+    pagosParams.push(desdeRaw);
+    pagosCond.push(`p.fecha >= $${pagosParams.length}`);
+  }
+  if (hastaRaw) {
+    pagosParams.push(hastaRaw);
+    pagosCond.push(`p.fecha <= $${pagosParams.length}`);
+  }
+  if (estado !== 'todos') {
+    pagosParams.push(estado);
+    pagosCond.push(`s.estado = $${pagosParams.length}`);
+  } else {
+    pagosCond.push(`s.estado != 'Cotización'`);
+  }
+  if (mecanicoFiltro && mecanicoFiltro !== 'todos') {
+    if (mecanicoFiltro === '__SIN_ASIGNAR__') {
+      pagosCond.push(`(s.mecanico_asignado IS NULL OR TRIM(s.mecanico_asignado) = '')`);
+    } else {
+      pagosParams.push(mecanicoFiltro.toLowerCase());
+      pagosCond.push(`LOWER(TRIM(COALESCE(s.mecanico_asignado, ''))) = $${pagosParams.length}`);
+    }
+  }
+  const pagosWhereSQL = pagosCond.length > 0 ? `WHERE ${pagosCond.join(' AND ')}` : '';
+
+  // Gastos: si el reporte está filtrado por mecánico o estado específico, solo incluye gastos ligados a esas órdenes
+  const filtradoPorDimension = estado !== 'todos' || (mecanicoFiltro && mecanicoFiltro !== 'todos');
   const gastosCond = [];
   const gastosParams = [];
   if (desdeRaw) {
     gastosParams.push(desdeRaw);
-    gastosCond.push(`fecha >= $${gastosParams.length}`);
+    gastosCond.push(`g.fecha >= $${gastosParams.length}`);
   }
   if (hastaRaw) {
     gastosParams.push(hastaRaw);
-    gastosCond.push(`fecha <= $${gastosParams.length}`);
+    gastosCond.push(`g.fecha <= $${gastosParams.length}`);
+  }
+  if (filtradoPorDimension) {
+    if (estado !== 'todos') {
+      gastosParams.push(estado);
+      gastosCond.push(`s.estado = $${gastosParams.length}`);
+    }
+    if (mecanicoFiltro && mecanicoFiltro !== 'todos') {
+      if (mecanicoFiltro === '__SIN_ASIGNAR__') {
+        gastosCond.push(`(s.mecanico_asignado IS NULL OR TRIM(s.mecanico_asignado) = '')`);
+      } else {
+        gastosParams.push(mecanicoFiltro.toLowerCase());
+        gastosCond.push(`LOWER(TRIM(COALESCE(s.mecanico_asignado, ''))) = $${gastosParams.length}`);
+      }
+    }
   }
   const gastosWhereSQL = gastosCond.length > 0 ? `WHERE ${gastosCond.join(' AND ')}` : '';
+  const gastosFromSQL = filtradoPorDimension
+    ? 'FROM gastos_taller g JOIN servicios s ON g.servicio_id = s.id'
+    : 'FROM gastos_taller g';
 
   try {
     const [cfgRows, ordenes, pagosRows, gastosRows] = await Promise.all([
@@ -86,15 +132,15 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
          JOIN servicios s ON p.servicio_id = s.id
          JOIN vehiculos v ON s.vehiculo_id = v.id
          JOIN clientes c ON v.cliente_id = c.id
-         ${whereSQL}
+         ${pagosWhereSQL}
          GROUP BY p.metodo_pago`,
-        params
+        pagosParams
       ),
       queryDB(
-        `SELECT categoria, COUNT(*) AS cantidad, COALESCE(SUM(monto), 0) AS total
-         FROM gastos_taller
+        `SELECT g.categoria, COUNT(*) AS cantidad, COALESCE(SUM(g.monto), 0) AS total
+         ${gastosFromSQL}
          ${gastosWhereSQL}
-         GROUP BY categoria
+         GROUP BY g.categoria
          ORDER BY total DESC`,
         gastosParams
       )
@@ -127,8 +173,10 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
       if (!porMetodoPagoMap[m]) {
         porMetodoPagoMap[m] = { metodo_pago: m, cantidad: 0, total: 0 };
       }
+      const montoMetodo = Number(p.total) || 0;
       porMetodoPagoMap[m].cantidad += Number(p.cantidad) || 0;
-      porMetodoPagoMap[m].total += Number(p.total) || 0;
+      porMetodoPagoMap[m].total += montoMetodo;
+      totalCobrado += montoMetodo;
     });
 
     const porUsuarioMap = {};
@@ -164,7 +212,6 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         totalPiezas += piezas;
         totalManoObra += obra;
         totalIngresos += total;
-        totalCobrado += pagado;
         totalSaldoPendiente += saldo;
 
         const segs = calcularSegundosTotalesServicio(o, ahoraMs);
@@ -283,7 +330,7 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
     const totalGastos = gastosPorCategoria.reduce((acc, g) => acc + g.total, 0);
     const cantidadGastos = gastosPorCategoria.reduce((acc, g) => acc + g.cantidad, 0);
     const utilidadNetaCaja = totalCobrado - totalGastos;
-    const utilidadOperativa = totalIngresos - totalGastos;
+    const utilidadOperativa = totalIngresos - totalGastos - totalComisiones;
     const detalleTruncado = ordenes.length > MAX_ORDENES_REPORTE_DETALLE;
     const ordenesDetalle = detalleTruncado ? ordenes.slice(0, MAX_ORDENES_REPORTE_DETALLE) : ordenes;
 

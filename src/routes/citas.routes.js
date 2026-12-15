@@ -299,12 +299,15 @@ router.post('/api/citas', verificarToken, async (req, res) => {
         [vehiculoId, clienteId]
       );
       if (vehRows.length > 0) {
-        vehiculoDesc = formatearVehiculoDesc(vehRows[0]);
-        placasFinal = String(vehRows[0].placas || '').toUpperCase();
+        vehiculoDesc = limpiarTexto(formatearVehiculoDesc(vehRows[0]), 180);
+        placasFinal = limpiarTexto(String(vehRows[0].placas || '').toUpperCase(), 40);
       } else {
         vehiculoId = null;
       }
     }
+
+    const clienteNombreSafe = limpiarTexto(cliente.nombre, 160);
+    const clienteTelSafe = limpiarTexto(cliente.telefono, 40);
 
     const insCita = await queryDB(
       `INSERT INTO citas (
@@ -315,8 +318,8 @@ router.post('/api/citas', verificarToken, async (req, res) => {
       [
         cliente.id,
         vehiculoId,
-        cliente.nombre,
-        cliente.telefono,
+        clienteNombreSafe,
+        clienteTelSafe,
         vehiculoDesc,
         placasFinal,
         fecha,
@@ -367,7 +370,8 @@ router.put('/api/citas/:id', verificarToken, async (req, res) => {
     const mecanico = limpiarTexto(req.body.mecanico_asignado ?? actual.mecanico_asignado, 120);
     const notas = limpiarTexto(req.body.notas ?? actual.notas, 800);
     const estado = ESTADOS_CITA_VALIDOS.includes(req.body.estado) ? req.body.estado : actual.estado;
-    let vehiculoId = req.body.vehiculo_id !== undefined ? parseEnteroPositivo(req.body.vehiculo_id) : actual.vehiculo_id;
+    const envioVehiculoId = req.body.vehiculo_id !== undefined;
+    let vehiculoId = envioVehiculoId ? parseEnteroPositivo(req.body.vehiculo_id) : actual.vehiculo_id;
     let vehiculoDesc = limpiarTexto(req.body.vehiculo_desc ?? actual.vehiculo_desc, 180);
     let placas = limpiarTexto(req.body.placas ?? actual.placas, 40).toUpperCase();
 
@@ -381,15 +385,20 @@ router.put('/api/citas/:id', verificarToken, async (req, res) => {
       return res.status(400).json({ error: 'El motivo de la cita es obligatorio.' });
     }
 
-    if (vehiculoId && actual.cliente_id) {
+    // Solo sincroniza desde tabla vehiculos si se cambió/envió vehiculo_id explícitamente; valida propiedad
+    if (envioVehiculoId && vehiculoId) {
+      if (!actual.cliente_id) {
+        return res.status(400).json({ error: 'Esta cita no está vinculada a un cliente para asignar un vehículo.' });
+      }
       const vehRows = await queryDB(
         'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2',
         [vehiculoId, actual.cliente_id]
       );
-      if (vehRows.length > 0) {
-        vehiculoDesc = formatearVehiculoDesc(vehRows[0]);
-        placas = String(vehRows[0].placas || '').toUpperCase();
+      if (vehRows.length === 0) {
+        return res.status(400).json({ error: 'El vehículo seleccionado no pertenece a este cliente.' });
       }
+      vehiculoDesc = limpiarTexto(formatearVehiculoDesc(vehRows[0]), 180);
+      placas = limpiarTexto(String(vehRows[0].placas || '').toUpperCase(), 40);
     }
 
     await queryDB(

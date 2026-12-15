@@ -176,7 +176,7 @@ function renderizarVistaGastos(resumen, porCategoria) {
     kpisEl.innerHTML = `
       <div class="kpi-card" style="border-top-color: #ef4444;">
         <div class="kpi-label">Total Gastado</div>
-        <div class="kpi-value" style="color: #f87171;">${formatearMoneda(total)}</div>
+        <div class="kpi-value" style="color: var(--kpi-red);">${formatearMoneda(total)}</div>
         <div class="kpi-sub">${cant} registro(s) en el periodo</div>
       </div>
       <div class="kpi-card" style="border-top-color: #f59e0b;">
@@ -286,7 +286,7 @@ function renderizarVistaGastos(resumen, porCategoria) {
           <td>${provHtml || '<span style="color: var(--text-muted);">—</span>'}</td>
           <td class="nowrap-cell">${escapeHtml(g.metodo_pago || 'Efectivo')}</td>
           <td>${respHtml || '<span style="color: var(--text-muted);">—</span>'}</td>
-          <td class="num-col" style="font-weight: 700; color: #f87171;">${formatearMoneda(g.monto)}</td>
+          <td class="num-col" style="font-weight: 700; color: var(--kpi-red);">${formatearMoneda(g.monto)}</td>
           <td class="nowrap-cell">${accionesHtml}</td>
         </tr>
       `;
@@ -502,5 +502,5 @@ export function exportarGastosCSV() {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

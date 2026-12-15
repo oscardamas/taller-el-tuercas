@@ -330,7 +330,7 @@ export function renderizarTableroKanban() {
             saldo <= 0.009
               ? '<span style="color: var(--kpi-green); font-size: 0.72rem; font-weight: 700;">💵 Pagado</span>'
               : pagado > 0
-                ? `<span style="color: #fbbf24; font-size: 0.72rem; font-weight: 700;">Resta ${formatearMoneda(saldo)}</span>`
+                ? `<span style="color: var(--kpi-amber); font-size: 0.72rem; font-weight: 700;">Resta ${formatearMoneda(saldo)}</span>`
                 : '';
         }
 
@@ -367,7 +367,7 @@ export function renderizarTableroKanban() {
               <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                 ${mecanicoTexto ? `<span class="mechanic-pill">👨‍🔧 ${escapeHtml(mecanicoTexto)}</span>` : '<span style="color: var(--text-muted); font-size: 0.74rem;">Sin mecánico</span>'}
                 ${evidenciasCount > 0 ? `<span style="font-size: 0.74rem; color: var(--text-muted);">📸 ${evidenciasCount}</span>` : ''}
-                ${item.tiene_dvi ? '<span style="font-size: 0.72rem; color: #34d399; font-weight: 700;">🩺 DVI</span>' : ''}
+                ${item.tiene_dvi ? '<span style="font-size: 0.72rem; color: var(--kpi-green); font-weight: 700;">🩺 DVI</span>' : ''}
               </div>
               <div style="text-align: right;">
                 <span class="kanban-car-total">${formatearMoneda(total)}</span>

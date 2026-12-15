@@ -239,12 +239,12 @@ function renderizarReporteFinanciero(data) {
     </div>
     <div class="kpi-card" style="border-top-color: #ef4444;">
       <div class="kpi-label">Gastos del Taller</div>
-      <div class="kpi-value" style="color: #f87171;">${formatearMoneda(r.total_gastos)}</div>
+      <div class="kpi-value" style="color: var(--kpi-red);">${formatearMoneda(r.total_gastos)}</div>
       <div class="kpi-sub">${r.cantidad_gastos || 0} egreso(s) en periodo</div>
     </div>
     <div class="kpi-card" style="border-top-color: ${(Number(r.utilidad_neta_caja) || 0) >= 0 ? '#059669' : '#dc2626'};">
       <div class="kpi-label">Utilidad Neta (Caja)</div>
-      <div class="kpi-value" style="color: ${(Number(r.utilidad_neta_caja) || 0) >= 0 ? 'var(--kpi-green)' : '#f87171'};">${formatearMoneda(r.utilidad_neta_caja)}</div>
+      <div class="kpi-value" style="color: ${(Number(r.utilidad_neta_caja) || 0) >= 0 ? 'var(--kpi-green)' : 'var(--kpi-red)'};">${formatearMoneda(r.utilidad_neta_caja)}</div>
       <div class="kpi-sub">Cobrado − Gastos · Op: ${formatearMoneda(r.utilidad_operativa)}</div>
     </div>
   `;
@@ -377,7 +377,7 @@ function renderizarReporteFinanciero(data) {
           <td class="num-col">${m.ordenes}</td>
           <td class="num-col">${formatearMoneda(m.mano_obra)}</td>
           <td class="num-col">${formatearMoneda(m.piezas)}</td>
-          <td class="num-col"><strong style="color: #818cf8;">${formatearMoneda(m.comision_total)}</strong></td>
+          <td class="num-col"><strong style="color: var(--kpi-indigo);">${formatearMoneda(m.comision_total)}</strong></td>
           <td class="num-col"><strong>${formatearMoneda(m.total)}</strong> <small style="color: var(--text-muted);">(${pct.toFixed(0)}%)</small></td>
         </tr>
       `;

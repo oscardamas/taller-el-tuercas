@@ -56,8 +56,10 @@ function crearApp() {
     );
   }
 
-  // Límite ampliado para soportar órdenes detalladas, logos y respaldo temporal Base64
-  app.use(express.json({ limit: '5mb' }));
+  // Límite estricto por defecto (1 MB) y ampliado (5 MB) solo donde hay evidencias/logos Base64
+  app.use('/api/servicios', express.json({ limit: '5mb' }));
+  app.use('/api/config/taller', express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '1mb' }));
 
   // Healthcheck público para Render / monitoreo (verifica conectividad real de BD)
   const handleHealth = async (req, res) => {

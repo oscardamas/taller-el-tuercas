@@ -97,31 +97,62 @@ router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
   }
 });
 
-// Listado dedicado de Clientes Corporativos / Flotillas con resumen financiero en vivo
+// Listado dedicado de Clientes Corporativos / Flotillas con resumen financiero consistente por orden
 router.get('/api/clientes/flotillas', verificarToken, async (req, res) => {
   try {
     const flotillas = await queryDB(
       `SELECT c.id, c.nombre, c.telefono, c.email, c.rfc, c.razon_social,
               c.empresa_contacto, c.limite_credito, c.dias_credito,
               (SELECT COUNT(*) FROM vehiculos v WHERE v.cliente_id = c.id) AS total_vehiculos,
-              (SELECT COUNT(*) FROM servicios s JOIN vehiculos v ON s.vehiculo_id = v.id WHERE v.cliente_id = c.id AND s.estado IN ('Cotización', 'En Proceso', 'Completado')) AS ordenes_activas,
-              (SELECT COALESCE(SUM(COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)), 0)
-               FROM servicios s JOIN vehiculos v ON s.vehiculo_id = v.id
-               WHERE v.cliente_id = c.id AND s.estado != 'Cotización') AS total_facturado,
-              (SELECT COALESCE(SUM(p.monto), 0)
-               FROM pagos_servicio p
-               JOIN servicios s ON p.servicio_id = s.id
-               JOIN vehiculos v ON s.vehiculo_id = v.id
-               WHERE v.cliente_id = c.id AND s.estado != 'Cotización') AS total_pagado
+              (SELECT COUNT(*) FROM servicios s JOIN vehiculos v ON s.vehiculo_id = v.id WHERE v.cliente_id = c.id AND s.estado IN ('Cotización', 'En Proceso', 'Completado')) AS ordenes_activas
        FROM clientes c
        WHERE COALESCE(c.es_flotilla, 0) = 1
        ORDER BY c.nombre ASC`
     );
 
+    if (flotillas.length === 0) return res.json([]);
+
+    const flotillaIds = flotillas.map((f) => Number(f.id));
+    let ordenesFlotillas = [];
+    if (usePostgres) {
+      ordenesFlotillas = await queryDB(
+        `SELECT v.cliente_id, s.id,
+                (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) AS total_orden,
+                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0) AS total_pagado
+         FROM servicios s
+         JOIN vehiculos v ON s.vehiculo_id = v.id
+         WHERE v.cliente_id = ANY($1::int[]) AND s.estado != 'Cotización'`,
+        [flotillaIds]
+      );
+    } else {
+      const ph = flotillaIds.map(() => '?').join(',');
+      ordenesFlotillas = await queryDB(
+        `SELECT v.cliente_id, s.id,
+                (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) AS total_orden,
+                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0) AS total_pagado
+         FROM servicios s
+         JOIN vehiculos v ON s.vehiculo_id = v.id
+         WHERE v.cliente_id IN (${ph}) AND s.estado != 'Cotización'`,
+        flotillaIds
+      );
+    }
+
+    const resumenPorCliente = new Map();
+    ordenesFlotillas.forEach((o) => {
+      const cid = Number(o.cliente_id);
+      const tot = Number(o.total_orden) || 0;
+      const pag = Math.min(tot, Number(o.total_pagado) || 0);
+      const acc = resumenPorCliente.get(cid) || { facturado: 0, pagado: 0 };
+      acc.facturado += tot;
+      acc.pagado += pag;
+      resumenPorCliente.set(cid, acc);
+    });
+
     res.json(
-      flotillas.map(f => {
-        const facturado = Number((Number(f.total_facturado) || 0).toFixed(2));
-        const pagado = Number((Number(f.total_pagado) || 0).toFixed(2));
+      flotillas.map((f) => {
+        const acc = resumenPorCliente.get(Number(f.id)) || { facturado: 0, pagado: 0 };
+        const facturado = Number(acc.facturado.toFixed(2));
+        const pagado = Number(acc.pagado.toFixed(2));
         const saldo = Number(Math.max(0, facturado - pagado).toFixed(2));
         return {
           ...f,
@@ -241,7 +272,13 @@ function extraerCamposCliente(body = {}) {
 }
 
 router.post('/api/clientes', verificarToken, async (req, res) => {
+  const esAdmin = req.usuario?.rol === 'admin';
   const c = extraerCamposCliente(req.body);
+  if (!esAdmin) {
+    c.es_flotilla = 0;
+    c.limite_credito = 0;
+    c.dias_credito = 0;
+  }
 
   if (!c.nombre || !c.telefono) {
     return res.status(400).json({ error: 'El nombre y el teléfono son obligatorios.' });
@@ -281,6 +318,7 @@ router.post('/api/clientes', verificarToken, async (req, res) => {
 });
 
 router.put('/api/clientes/:id', verificarToken, async (req, res) => {
+  const esAdmin = req.usuario?.rol === 'admin';
   const clienteId = parseInt(req.params.id, 10);
   const c = extraerCamposCliente(req.body);
 
@@ -292,6 +330,19 @@ router.put('/api/clientes/:id', verificarToken, async (req, res) => {
   }
 
   try {
+    if (!esAdmin) {
+      const prev = await queryDB(
+        'SELECT es_flotilla, limite_credito, dias_credito FROM clientes WHERE id = $1',
+        [clienteId]
+      );
+      if (prev.length === 0) {
+        return res.status(404).json({ error: 'Cliente no encontrado.' });
+      }
+      c.es_flotilla = Number(prev[0].es_flotilla) === 1 ? 1 : 0;
+      c.limite_credito = Number(prev[0].limite_credito) || 0;
+      c.dias_credito = Number(prev[0].dias_credito) || 0;
+    }
+
     const result = await execDB(
       `UPDATE clientes
        SET nombre = $1, telefono = $2, email = $3, notas = $4,

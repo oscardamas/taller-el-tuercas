@@ -288,7 +288,7 @@ export function generarEnlaceWhatsAppDVI(dvi, servicio, cliente, vehiculo) {
 
 export function escapeCSV(valor) {
   let texto = String(valor ?? '').replace(/\r?\n/g, ' ');
-  if (/^[=+\-@]/.test(texto)) {
+  if (/^[=+\-@\t\r]/.test(texto)) {
     texto = `'${texto}`;
   }
   return `"${texto.replace(/"/g, '""')}"`;
@@ -312,6 +312,8 @@ export function comprimirImagenArchivo(file, maxAncho = 1200, calidad = 0.76) {
         canvas.width = ancho;
         canvas.height = alto;
         const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, ancho, alto);
         ctx.drawImage(img, 0, 0, ancho, alto);
 
         canvas.toBlob(

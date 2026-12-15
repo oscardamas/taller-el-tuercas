@@ -90,6 +90,8 @@ export async function iniciarSesion(e) {
   e.preventDefault();
   const username = getValorElemento('login-user').trim();
   const password = getValorElemento('login-pass');
+  const btn = document.querySelector('#form-login button[type="submit"]');
+  if (btn) btn.disabled = true;
 
   try {
     const res = await fetch('/api/login', {
@@ -114,12 +116,38 @@ export async function iniciarSesion(e) {
   } catch (error) {
     console.error('Error en login:', error);
     mostrarToast('No se pudo conectar con el servidor.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
 export function cerrarSesion() {
   cerrarModales();
   resetearEstadoSesion();
+  // Limpiar contenedores sensibles del DOM para evitar fugas entre usuarios en PC compartida
+  [
+    'resultados-busqueda',
+    'rep-kpis',
+    'rep-composicion-bar',
+    'rep-grafica-tendencia',
+    'rep-por-estado',
+    'rep-por-metodo-pago',
+    'rep-top-refacciones',
+    'rep-por-mecanico',
+    'rep-por-usuario',
+    'rep-tabla-ordenes',
+    'gastos-tabla-contenedor',
+    'citas-lista-contenedor',
+    'exp-datos',
+    'exp-vehiculos',
+    'hist-lista-servicios'
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  });
+  ['topbar-quick-search', 'input-buscar-telefono', 'patio-buscar', 'cita-filtro-buscar', 'gasto-filtro-buscar'].forEach(
+    (id) => setValorElemento(id, '')
+  );
   document.getElementById('login-overlay')?.classList.remove('hidden');
   const mainContainer = document.getElementById('main-container');
   if (mainContainer) mainContainer.style.display = 'none';
@@ -286,6 +314,8 @@ export async function crearUsuario(e) {
   const user = getValorElemento('nuevo-user').trim();
   const pass = getValorElemento('nuevo-pass');
   const rol = getValorElemento('nuevo-rol', 'empleado');
+  const btn = document.querySelector('#form-nuevo-usuario button[type="submit"]');
+  if (btn) btn.disabled = true;
 
   try {
     const res = await fetchSeguro('/api/usuarios', {
@@ -303,6 +333,8 @@ export async function crearUsuario(e) {
     }
   } catch (err) {
     console.error(err);
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -321,6 +353,7 @@ export async function eliminarUsuario(id, username = '') {
     if (res.ok) {
       mostrarToast(data.message || 'Usuario eliminado.', 'success');
       cargarUsuarios();
+      cargarListaMecanicos();
     } else {
       mostrarToast(data.error || 'No se pudo eliminar el usuario.', 'error');
     }

@@ -2,10 +2,11 @@ const express = require('express');
 const {
   normalizarTema,
   CONFIG_DEFAULT,
-  CODIGO_PAIS_WHATSAPP
+  CODIGO_PAIS_WHATSAPP,
+  PREFIJO_LOGOS_CLOUDINARY
 } = require('../config/env');
 const { queryDB, usePostgres } = require('../db');
-const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { verificarToken, verificarAdmin, uploadLimiter } = require('../middleware/auth');
 const { uploadMiddleware, validarImagenReal } = require('../middleware/upload');
 const {
   esUrlImagenSegura,
@@ -38,6 +39,42 @@ router.get('/api/config/publica', async (req, res) => {
       telefono: cfg.telefono || '',
       direccion: cfg.direccion || '',
       logo_url: cfg.logo_url || '',
+      tema_default: normalizarTema(cfg.tema_default),
+      google_maps_review_url: cfg.google_maps_review_url || '',
+      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+    });
+  } catch (err) {
+    console.error('Error cargando config pública:', err.message);
+    res.json({
+      nombre_taller: CONFIG_DEFAULT.nombre_taller,
+      subtitulo: CONFIG_DEFAULT.subtitulo,
+      telefono: '',
+      direccion: '',
+      logo_url: '',
+      tema_default: CONFIG_DEFAULT.tema_default,
+      google_maps_review_url: '',
+      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+    });
+  }
+});
+
+// Configuración completa del taller (solo admin: incluye comisión default y logo_public_id)
+router.get('/api/config/taller', verificarToken, verificarAdmin, async (req, res) => {
+  try {
+    const rows = await queryDB('SELECT * FROM configuracion WHERE id = $1', [1]);
+    if (rows.length === 0) {
+      return res.json({
+        ...CONFIG_DEFAULT,
+        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+      });
+    }
+    const cfg = rows[0];
+    res.json({
+      nombre_taller: cfg.nombre_taller || CONFIG_DEFAULT.nombre_taller,
+      subtitulo: cfg.subtitulo || CONFIG_DEFAULT.subtitulo,
+      telefono: cfg.telefono || '',
+      direccion: cfg.direccion || '',
+      logo_url: cfg.logo_url || '',
       logo_public_id: cfg.logo_public_id || '',
       tema_default: normalizarTema(cfg.tema_default),
       comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
@@ -45,11 +82,8 @@ router.get('/api/config/publica', async (req, res) => {
       codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
     });
   } catch (err) {
-    console.error('Error cargando config pública:', err.message);
-    res.json({
-      ...CONFIG_DEFAULT,
-      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
-    });
+    console.error('Error cargando config admin:', err.message);
+    res.status(500).json({ error: 'Error al cargar la configuración del taller.' });
   }
 });
 
@@ -123,7 +157,7 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
 });
 
 // Subida de logo del taller (solo admin, con validación real por magic bytes)
-router.post('/api/config/logo', verificarToken, verificarAdmin, (req, res) => {
+router.post('/api/config/logo', verificarToken, verificarAdmin, uploadLimiter, (req, res) => {
   if (!uploadMiddleware) {
     return res.status(500).json({ error: 'Módulo de subida (multer) no instalado.' });
   }
@@ -140,7 +174,7 @@ router.post('/api/config/logo', verificarToken, verificarAdmin, (req, res) => {
     try {
       if (cloudinaryConfigurado) {
         const resultado = await subirBufferACloudinary(req.file.buffer, {
-          folder: 'tutallermecanicomx/logos',
+          folder: PREFIJO_LOGOS_CLOUDINARY.replace(/\/$/, ''),
           maxWidth: 520
         });
 

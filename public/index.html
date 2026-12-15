@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"
@@ -55,7 +55,7 @@
         </div>
 
         <div class="login-brand-body">
-          <img id="login-logo-img" class="login-logo hidden" src="" alt="Logo del taller">
+          <img id="login-logo-img" class="login-logo hidden" src="" alt="Logo del taller" crossorigin="anonymous">
           <h1 id="login-brand-nombre" class="login-brand-title">Tu Taller Mecánico</h1>
           <p class="login-brand-copy">Gestión integral de taller automotriz: control visual de patio, expedientes
             digitales, flotillas, facturación CFDI, inspecciones DVI y reportes financieros en tiempo real.</p>
@@ -113,7 +113,7 @@
       <!-- BARRA LATERAL FIJA DE NAVEGACIÓN (PC / LAPTOP) -->
       <aside class="app-sidebar" aria-label="Menú principal del sistema">
         <div class="sidebar-brand">
-          <img id="header-logo-img" class="header-logo hidden" src="" alt="Logo del taller">
+          <img id="header-logo-img" class="header-logo hidden" src="" alt="Logo del taller" crossorigin="anonymous">
           <div class="sidebar-brand-text">
             <h1 id="header-taller-nombre">Tu Taller Mecánico</h1>
             <p id="header-taller-subtitulo" class="sidebar-subtitle">Gestión Automotriz</p>
@@ -1104,7 +1104,7 @@
 
               <div class="kpi-grid kpi-grid-4" style="margin-bottom: 14px;">
                 <button type="button" class="kpi-card kpi-card-clickable" style="border-top-color: #f59e0b;"
-                  data-action="cita-estado-tab" data-estado="activas">
+                  data-action="cita-estado-tab" data-estado="Programada">
                   <div class="kpi-label">Programadas</div>
                   <div id="cita-kpi-pendientes" class="kpi-value">0</div>
                   <div class="kpi-sub">Pendientes por confirmar</div>
@@ -1112,7 +1112,7 @@
                 <button type="button" class="kpi-card kpi-card-clickable" style="border-top-color: #3b82f6;"
                   data-action="cita-estado-tab" data-estado="Aprobada">
                   <div class="kpi-label">Aprobadas</div>
-                  <div id="cita-kpi-aprobadas" class="kpi-value" style="color: #60a5fa;">0</div>
+                  <div id="cita-kpi-aprobadas" class="kpi-value" style="color: var(--kpi-blue);">0</div>
                   <div class="kpi-sub">Confirmadas en agenda</div>
                 </button>
                 <button type="button" class="kpi-card kpi-card-clickable" style="border-top-color: #10b981;"
@@ -1124,7 +1124,7 @@
                 <button type="button" class="kpi-card kpi-card-clickable" style="border-top-color: #ef4444;"
                   data-action="cita-estado-tab" data-estado="No llegó">
                   <div class="kpi-label">No llegaron</div>
-                  <div id="cita-kpi-no-llego" class="kpi-value" style="color: #f87171;">0</div>
+                  <div id="cita-kpi-no-llego" class="kpi-value" style="color: var(--kpi-red);">0</div>
                   <div class="kpi-sub">Con opción a reagendar</div>
                 </button>
               </div>
@@ -1133,7 +1133,10 @@
                 <button type="button" class="report-tab-btn active" data-action="cita-estado-tab"
                   data-estado="todas">Todas <span id="cita-tab-count-todas" class="tab-count">0</span></button>
                 <button type="button" class="report-tab-btn" data-action="cita-estado-tab"
-                  data-estado="activas">Pendientes y Aprobadas <span id="cita-tab-count-activas"
+                  data-estado="Programada">🕒 Programadas <span id="cita-tab-count-programadas"
+                    class="tab-count">0</span></button>
+                <button type="button" class="report-tab-btn" data-action="cita-estado-tab"
+                  data-estado="Aprobada">✔ Aprobadas <span id="cita-tab-count-aprobadas"
                     class="tab-count">0</span></button>
                 <button type="button" class="report-tab-btn" data-action="cita-estado-tab"
                   data-estado="Cumplida">✅ Cumplidas <span id="cita-tab-count-cumplidas"
@@ -1146,7 +1149,7 @@
                     class="tab-count">0</span></button>
               </div>
 
-              <div class="report-filters-box" style="margin-bottom: 14px;">
+              <div class="report-filters-panel" style="margin-bottom: 14px;">
                 <div id="citas-chips-rango" class="report-chips-row">
                   <button type="button" class="btn-chip active" data-action="cita-rango" data-rango="todas">Todas las
                     fechas</button>
@@ -1732,7 +1735,7 @@
 
         <!-- SELECTOR RÁPIDO DE PAQUETE DE SERVICIO -->
         <div class="pkg-picker-box">
-          <div style="font-size: 0.8rem; font-weight: 700; color: #34d399; margin-bottom: 6px;">🧰 Aplicar Paquete de
+          <div style="font-size: 0.8rem; font-weight: 700; color: var(--kpi-green); margin-bottom: 6px;">🧰 Aplicar Paquete de
             Servicio Reutilizable (Opcional)</div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
             <select id="srv-paquete-select" aria-label="Paquete de servicio" style="flex: 1; min-width: 220px;">
@@ -2317,7 +2320,7 @@
           </div>
         </div>
 
-        <div class="form-row-2" style="margin-top: 10px;">
+        <div id="cita-vehiculo-manual-row" class="form-row-2" style="margin-top: 10px;">
           <div>
             <label for="cita-vehiculo-desc">Referencia de Vehículo (Auto-llenado / Opcional)</label>
             <input type="text" id="cita-vehiculo-desc" maxlength="180" placeholder="Ej. Honda Civic (2020)">
@@ -2438,7 +2441,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=28"></script>
+  <script type="module" src="js/main.js?v=29"></script>
 </body>
 
 </html>

@@ -1,16 +1,21 @@
 const express = require('express');
-const { ESTADOS_VALIDOS, ESTADOS_DESCUENTAN_STOCK } = require('../config/env');
+const {
+  ESTADOS_VALIDOS,
+  ESTADOS_DESCUENTAN_STOCK,
+  PREFIJO_EVIDENCIAS_CLOUDINARY
+} = require('../config/env');
 const {
   queryDB,
   execDB,
   withTransaction,
   actualizarKilometrajeVehiculoSiMayor
 } = require('../db');
-const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { verificarToken, verificarAdmin, uploadLimiter } = require('../middleware/auth');
 const { uploadMiddleware, validarImagenReal } = require('../middleware/upload');
 const {
   obtenerFechaLocalISO,
   sumarDiasAFechaLocalISO,
+  esFechaISOSimple,
   esPublicIdEvidenciaValido,
   sanitizarRefaccionesLista,
   calcularCostoPiezasDesdeRefacciones,
@@ -63,14 +68,14 @@ router.get('/api/mecanicos/lista', verificarToken, async (req, res) => {
 });
 
 // Subida de evidencias fotográficas (con validación real de magic bytes)
-router.post('/api/evidencias/upload', verificarToken, (req, res) => {
+router.post('/api/evidencias/upload', verificarToken, uploadLimiter, (req, res) => {
   if (!uploadMiddleware) {
     return res.status(500).json({ error: 'Módulo de subida (multer) no instalado. Ejecuta npm install.' });
   }
 
   uploadMiddleware.single('imagen')(req, res, async (err) => {
     if (err) {
-      return res.status(400).json({ error: err.message || 'Error al procesar la imagen.' });
+      return res.status(400).json({ error: 'No se pudo procesar la imagen enviada (verifica formato y tamaño máximo 8 MB).' });
     }
     if (!req.file) {
       return res.status(400).json({ error: 'No se recibió ninguna imagen.' });
@@ -87,7 +92,7 @@ router.post('/api/evidencias/upload', verificarToken, (req, res) => {
     try {
       if (cloudinaryConfigurado) {
         const resultado = await subirBufferACloudinary(req.file.buffer, {
-          folder: 'tutallermecanicomx/evidencias',
+          folder: PREFIJO_EVIDENCIAS_CLOUDINARY.replace(/\/$/, ''),
           maxWidth: 1280
         });
 
@@ -123,7 +128,7 @@ router.post('/api/evidencias/upload', verificarToken, (req, res) => {
   });
 });
 
-// Eliminación controlada de evidencia en Cloudinary
+// Eliminación controlada de evidencia en Cloudinary (bloquea IDOR sobre órdenes existentes/entregadas)
 router.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
   const publicId = String(req.body.public_id || '').trim();
   if (!publicId) {
@@ -132,49 +137,118 @@ router.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
   if (!esPublicIdEvidenciaValido(publicId)) {
     return res.status(400).json({ error: 'ID de evidencia no permitido.' });
   }
-  if (!cloudinaryConfigurado) {
-    return res.json({ message: 'Eliminación local lista.' });
+
+  try {
+    const patron = `%${escaparLike(publicId)}%`;
+    const refs = await queryDB(
+      `SELECT id, estado FROM servicios WHERE evidencias LIKE $1 ESCAPE '!' LIMIT 5`,
+      [patron]
+    );
+
+    if (refs.length > 0) {
+      const esAdmin = req.usuario?.rol === 'admin';
+      if (!esAdmin) {
+        return res.status(403).json({
+          error: 'Solo un administrador puede eliminar evidencias ya guardadas en una orden.'
+        });
+      }
+      if (refs.some((r) => r.estado === 'Entregado')) {
+        return res.status(409).json({
+          error: 'No se puede eliminar directamente la evidencia de una orden entregada.'
+        });
+      }
+    }
+
+    if (!cloudinaryConfigurado) {
+      return res.json({ message: 'Eliminación local lista.' });
+    }
+    const borrado = await destruirPublicIdSeguro(publicId, 'evidencia');
+    res.json({
+      message: borrado
+        ? 'Imagen eliminada de la nube.'
+        : 'No se pudo borrar en nube, pero se desvinculará de la orden.'
+    });
+  } catch (err) {
+    console.error('Error validando eliminación de evidencia:', err.message);
+    res.status(500).json({ error: 'No se pudo procesar la eliminación de la evidencia.' });
   }
-  const borrado = await destruirPublicIdSeguro(publicId, 'evidencia');
-  res.json({
-    message: borrado
-      ? 'Imagen eliminada de la nube.'
-      : 'No se pudo borrar en nube, pero se desvinculará de la orden.'
-  });
 });
 
-// Crear orden de servicio / cotización (transaccional + recálculo de costo_piezas + comisión + fecha_entrega)
+// Garantiza que usuarios no-admin usen el precio oficial del catálogo de inventario
+async function aplicarPreciosAutoritativosInventarioTx(tx, refaccionesLista, esAdmin) {
+  if (esAdmin || !Array.isArray(refaccionesLista) || refaccionesLista.length === 0) {
+    return refaccionesLista;
+  }
+
+  const invIds = [
+    ...new Set(
+      refaccionesLista
+        .map((item) => parseInt(item.producto_id, 10))
+        .filter((id) => !Number.isNaN(id) && id > 0)
+    )
+  ];
+  if (invIds.length === 0) return refaccionesLista;
+
+  const preciosMap = new Map();
+  for (const invId of invIds) {
+    const rows = await tx.query('SELECT id, precio FROM inventario WHERE id = $1', [invId]);
+    if (rows.length > 0) {
+      preciosMap.set(Number(rows[0].id), Number(rows[0].precio) || 0);
+    }
+  }
+
+  return refaccionesLista.map((item) => {
+    const invId = parseInt(item.producto_id, 10);
+    if (!Number.isNaN(invId) && preciosMap.has(invId)) {
+      const precioUnit = preciosMap.get(invId);
+      const cantidad = Math.max(1, parseInt(item.cantidad, 10) || 1);
+      return {
+        ...item,
+        precio_unitario: Number(precioUnit.toFixed(2)),
+        precio: Number((precioUnit * cantidad).toFixed(2))
+      };
+    }
+    return item;
+  });
+}
+
+// Crear orden de servicio / cotización (transaccional + recálculo de costo_piezas + RBAC + fecha_entrega)
 router.post('/api/servicios', verificarToken, async (req, res) => {
+  const esAdmin = req.usuario?.rol === 'admin';
   const vehiculo_id = parseInt(req.body.vehiculo_id, 10);
-  const fecha = String(req.body.fecha || obtenerFechaLocalISO()).trim().slice(0, 50);
-  const diagnostico = String(req.body.diagnostico || '').trim();
-  const trabajo_realizado = String(req.body.trabajo_realizado || '').trim();
-  const refaccionesLista = sanitizarRefaccionesLista(req.body.refacciones, 100);
-  const refacciones = JSON.stringify(refaccionesLista);
-  const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
+  const fechaRaw = String(req.body.fecha || '').trim();
+  const fecha = fechaRaw ? fechaRaw : obtenerFechaLocalISO();
+  const diagnostico = String(req.body.diagnostico || '').trim().slice(0, 1000);
+  const trabajo_realizado = String(req.body.trabajo_realizado || '').trim().slice(0, 2000);
+  const refaccionesEntrada = sanitizarRefaccionesLista(req.body.refacciones, 100);
   const costo_mano_obra = parseNumeroNoNegativo(req.body.costo_mano_obra, 0);
   const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
   const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
   const kilometraje_ingreso = parseEnteroNoNegativo(req.body.kilometraje_ingreso, 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
-  const porcentaje_comision = parseNumeroNoNegativo(req.body.porcentaje_comision, 0, 100);
+  const porcentaje_comision = esAdmin ? parseNumeroNoNegativo(req.body.porcentaje_comision, 0, 100) : 0;
   const inspeccion_dvi = req.body.inspeccion_dvi ? sanitizarInspeccionDVI(req.body.inspeccion_dvi) : '';
   const fecha_entrega = estado === 'Entregado' ? obtenerFechaLocalISO() : '';
   const creado_por = req.usuario?.username || 'usuario';
 
-  const proximo_servicio_fecha = String(req.body.proximo_servicio_fecha || '').trim().slice(0, 50);
+  const proximo_servicio_fecha = String(req.body.proximo_servicio_fecha || '').trim().slice(0, 20);
   const proximo_servicio_km = parseEnteroNoNegativo(req.body.proximo_servicio_km, 0);
-  const proximo_motivo = String(req.body.proximo_motivo || '').trim();
+  const proximo_motivo = String(req.body.proximo_motivo || '').trim().slice(0, 300);
 
   if (Number.isNaN(vehiculo_id)) {
     return res.status(400).json({ error: 'No se identificó el vehículo para esta orden.' });
+  }
+  if (!esFechaISOSimple(fecha)) {
+    return res.status(400).json({ error: 'La fecha de la orden no es válida (usa AAAA-MM-DD).' });
+  }
+  if (proximo_servicio_fecha && !esFechaISOSimple(proximo_servicio_fecha)) {
+    return res.status(400).json({ error: 'La fecha del próximo mantenimiento no es válida (usa AAAA-MM-DD).' });
   }
   if (!diagnostico) {
     return res.status(400).json({ error: 'El motivo de ingreso / falla es obligatorio.' });
   }
 
   const debeDescontar = ESTADOS_DESCUENTAN_STOCK.has(estado);
-  const mapaNuevo = debeDescontar ? extraerMapaCantidadesInventario(refaccionesLista) : new Map();
 
   try {
     const nuevaOrdenId = await withTransaction(async (tx) => {
@@ -184,6 +258,11 @@ router.post('/api/servicios', verificarToken, async (req, res) => {
         err.statusCode = 404;
         throw err;
       }
+
+      const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin);
+      const refacciones = JSON.stringify(refaccionesLista);
+      const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
+      const mapaNuevo = debeDescontar ? extraerMapaCantidadesInventario(refaccionesLista) : new Map();
 
       if (mapaNuevo.size > 0) {
         await ajustarStockInventarioTx(tx, new Map(), mapaNuevo);
@@ -226,43 +305,48 @@ router.post('/api/servicios', verificarToken, async (req, res) => {
       return res.status(err.statusCode).json({ error: err.message });
     }
     console.error('Error registrando orden:', err.message);
-    res.status(500).json({ error: `Error al guardar la orden (${err.code || 'DB'}).` });
+    res.status(500).json({ error: 'Error interno al guardar la orden de servicio.' });
   }
 });
 
-// Editar orden de servicio / cotización (transaccional + auto-pausa de cronómetro al completar/entregar)
+// Editar orden de servicio / cotización (transaccional + RBAC + protección contra sobrepago + limpieza Cloudinary)
 router.put('/api/servicios/:id', verificarToken, async (req, res) => {
+  const esAdmin = req.usuario?.rol === 'admin';
   const srvId = parseInt(req.params.id, 10);
-  const fecha = String(req.body.fecha || obtenerFechaLocalISO()).trim().slice(0, 50);
-  const diagnostico = String(req.body.diagnostico || '').trim();
-  const trabajo_realizado = String(req.body.trabajo_realizado || '').trim();
-  const refaccionesLista = sanitizarRefaccionesLista(req.body.refacciones, 100);
-  const refacciones = JSON.stringify(refaccionesLista);
-  const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
+  const fechaRaw = String(req.body.fecha || '').trim();
+  const fecha = fechaRaw ? fechaRaw : obtenerFechaLocalISO();
+  const diagnostico = String(req.body.diagnostico || '').trim().slice(0, 1000);
+  const trabajo_realizado = String(req.body.trabajo_realizado || '').trim().slice(0, 2000);
+  const refaccionesEntrada = sanitizarRefaccionesLista(req.body.refacciones, 100);
   const costo_mano_obra = parseNumeroNoNegativo(req.body.costo_mano_obra, 0);
   const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
   const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
   const kilometraje_ingreso = parseEnteroNoNegativo(req.body.kilometraje_ingreso, 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
-  const porcentaje_comision = parseNumeroNoNegativo(req.body.porcentaje_comision, 0, 100);
   const editado_por = req.usuario?.username || 'usuario';
 
-  const proximo_servicio_fecha = String(req.body.proximo_servicio_fecha || '').trim().slice(0, 50);
+  const proximo_servicio_fecha = String(req.body.proximo_servicio_fecha || '').trim().slice(0, 20);
   const proximo_servicio_km = parseEnteroNoNegativo(req.body.proximo_servicio_km, 0);
-  const proximo_motivo = String(req.body.proximo_motivo || '').trim();
+  const proximo_motivo = String(req.body.proximo_motivo || '').trim().slice(0, 300);
 
   if (Number.isNaN(srvId)) {
     return res.status(400).json({ error: 'ID de orden inválido.' });
+  }
+  if (!esFechaISOSimple(fecha)) {
+    return res.status(400).json({ error: 'La fecha de la orden no es válida (usa AAAA-MM-DD).' });
+  }
+  if (proximo_servicio_fecha && !esFechaISOSimple(proximo_servicio_fecha)) {
+    return res.status(400).json({ error: 'La fecha del próximo mantenimiento no es válida (usa AAAA-MM-DD).' });
   }
   if (!diagnostico) {
     return res.status(400).json({ error: 'El motivo de ingreso / falla es obligatorio.' });
   }
 
   try {
-    await withTransaction(async (tx) => {
+    const publicIdsRemovidos = await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, vehiculo_id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 FOR UPDATE'
-        : 'SELECT id, vehiculo_id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1';
+        ? 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega FROM servicios WHERE id = $1 FOR UPDATE'
+        : 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega FROM servicios WHERE id = $1';
 
       const existentes = await tx.query(selectSql, [srvId]);
       if (existentes.length === 0) {
@@ -272,6 +356,42 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
       }
 
       const ordenActual = existentes[0];
+
+      if (ordenActual.estado === 'Entregado' && !esAdmin) {
+        const err = new Error('Solo un administrador puede modificar o revertir una orden ya entregada.');
+        err.statusCode = 403;
+        throw err;
+      }
+
+      const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin);
+      const refacciones = JSON.stringify(refaccionesLista);
+      const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
+
+      // Verificar pagos ya registrados para impedir bajar el total por debajo de lo cobrado o volver a Cotización
+      const pagosSumRows = await tx.query(
+        'SELECT COALESCE(SUM(monto), 0) AS total_pagado FROM pagos_servicio WHERE servicio_id = $1',
+        [srvId]
+      );
+      const totalPagado = Number((Number(pagosSumRows[0]?.total_pagado) || 0).toFixed(2));
+      const nuevoTotal = Number((costo_piezas + costo_mano_obra).toFixed(2));
+
+      if (totalPagado > 0 && estado === 'Cotización') {
+        const err = new Error('No puedes cambiar a Cotización una orden que ya tiene pagos registrados.');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (totalPagado > 0 && nuevoTotal < totalPagado - 0.009) {
+        const err = new Error(
+          `El nuevo total ($${nuevoTotal.toFixed(2)}) no puede ser menor al importe ya pagado ($${totalPagado.toFixed(2)}). Ajusta o elimina primero los pagos.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const porcentaje_comision = esAdmin
+        ? parseNumeroNoNegativo(req.body.porcentaje_comision, 0, 100)
+        : Number(ordenActual.porcentaje_comision) || 0;
+
       const anteriorDescontado = Number(ordenActual.stock_descontado) === 1;
       const nuevoDescontado = ESTADOS_DESCUENTAN_STOCK.has(estado);
 
@@ -284,7 +404,6 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
 
       await ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo);
 
-      // Si pasa a Completado o Entregado con cronómetro activo, pausar automáticamente
       let tiempoInicioNuevo = String(ordenActual.tiempo_inicio || '').trim();
       let tiempoSegundosNuevo = Math.max(0, parseInt(ordenActual.tiempo_segundos, 10) || 0);
       if ((estado === 'Completado' || estado === 'Entregado') && tiempoInicioNuevo) {
@@ -293,8 +412,10 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
       }
 
       let fechaEntregaNueva = String(ordenActual.fecha_entrega || '').trim();
-      if (estado === 'Entregado' && !fechaEntregaNueva) {
-        fechaEntregaNueva = obtenerFechaLocalISO();
+      if (estado === 'Entregado') {
+        if (!fechaEntregaNueva) fechaEntregaNueva = obtenerFechaLocalISO();
+      } else {
+        fechaEntregaNueva = '';
       }
 
       await tx.exec(
@@ -330,7 +451,15 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
       );
 
       await actualizarKilometrajeVehiculoSiMayor(Number(ordenActual.vehiculo_id), kilometraje_ingreso, tx);
+
+      const idsAntes = extraerPublicIdsEvidencias(ordenActual.evidencias);
+      const idsDespues = new Set(extraerPublicIdsEvidencias(evidencias));
+      return idsAntes.filter((id) => !idsDespues.has(id));
     });
+
+    if (publicIdsRemovidos.length > 0) {
+      destruirEvidenciasEnLote(publicIdsRemovidos).catch(() => {});
+    }
 
     res.json({ message: 'Servicio actualizado.' });
   } catch (err) {
@@ -338,12 +467,13 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
       return res.status(err.statusCode).json({ error: err.message });
     }
     console.error('Error actualizando orden:', err.message);
-    res.status(500).json({ error: `Error al actualizar la orden (${err.code || 'DB'}).` });
+    res.status(500).json({ error: 'Error interno al actualizar la orden de servicio.' });
   }
 });
 
-// Cambio rápido de estado (transaccional + stock + auto-pausa cronómetro + fecha_entrega)
+// Cambio rápido de estado (transaccional + RBAC + stock + fecha_entrega)
 router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
+  const esAdmin = req.usuario?.rol === 'admin';
   const srvId = parseInt(req.params.id, 10);
   const estado = String(req.body.estado || '').trim();
   const editado_por = req.usuario?.username || 'usuario';
@@ -368,6 +498,24 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
       }
 
       const ordenActual = existentes[0];
+      if (ordenActual.estado === 'Entregado' && !esAdmin) {
+        const err = new Error('Solo un administrador puede cambiar el estado de una orden ya entregada.');
+        err.statusCode = 403;
+        throw err;
+      }
+
+      if (estado === 'Cotización') {
+        const pagosSumRows = await tx.query(
+          'SELECT COALESCE(SUM(monto), 0) AS total_pagado FROM pagos_servicio WHERE servicio_id = $1',
+          [srvId]
+        );
+        if ((Number(pagosSumRows[0]?.total_pagado) || 0) > 0) {
+          const err = new Error('No puedes regresar a Cotización una orden que ya tiene pagos registrados.');
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+
       const anteriorDescontado = Number(ordenActual.stock_descontado) === 1;
 
       if (anteriorDescontado !== nuevoDescontado) {
@@ -388,8 +536,10 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
       }
 
       let fechaEntregaNueva = String(ordenActual.fecha_entrega || '').trim();
-      if (estado === 'Entregado' && !fechaEntregaNueva) {
-        fechaEntregaNueva = obtenerFechaLocalISO();
+      if (estado === 'Entregado') {
+        if (!fechaEntregaNueva) fechaEntregaNueva = obtenerFechaLocalISO();
+      } else {
+        fechaEntregaNueva = '';
       }
 
       await tx.exec(
@@ -864,7 +1014,7 @@ router.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => 
       });
     }
 
-    const rows = await queryDB(baseSelect, params);
+    const rows = await queryDB(`${baseSelect} LIMIT 500`, params);
     res.json(mapearFilas(rows));
   } catch (err) {
     console.error('Error filtrando por estado:', err.message);

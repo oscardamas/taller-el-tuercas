@@ -31,16 +31,33 @@ function sumarDiasAFechaLocalISO(dias) {
 }
 
 function esFechaISOSimple(valor) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(valor || '').trim());
+  const txt = String(valor || '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(txt);
+  if (!match) return false;
+  const anio = Number(match[1]);
+  const mes = Number(match[2]);
+  const dia = Number(match[3]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+  const dt = new Date(Date.UTC(anio, mes - 1, dia));
+  return (
+    dt.getUTCFullYear() === anio &&
+    dt.getUTCMonth() === mes - 1 &&
+    dt.getUTCDate() === dia
+  );
 }
+
+const MAX_DATA_URL_CHARS = 700000;
 
 function esUrlImagenSegura(url) {
   if (!url) return true;
   const limpia = String(url).trim();
-  return (
-    /^https?:\/\/[^\s"'<>]+$/i.test(limpia) ||
-    /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(limpia)
-  );
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(limpia)) {
+    return limpia.length <= 2048;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(limpia)) {
+    return limpia.length <= MAX_DATA_URL_CHARS;
+  }
+  return false;
 }
 
 function esPublicIdEvidenciaValido(publicId) {
@@ -48,7 +65,8 @@ function esPublicIdEvidenciaValido(publicId) {
   if (!limpio || limpio.includes('..') || !limpio.startsWith(PREFIJO_EVIDENCIAS_CLOUDINARY)) {
     return false;
   }
-  return /^tutallermecanicomx\/evidencias\/[a-zA-Z0-9_/-]+$/.test(limpio);
+  const resto = limpio.slice(PREFIJO_EVIDENCIAS_CLOUDINARY.length);
+  return /^[a-zA-Z0-9_/-]+$/.test(resto);
 }
 
 function esPublicIdLogoValido(publicId) {
@@ -56,7 +74,8 @@ function esPublicIdLogoValido(publicId) {
   if (!limpio || limpio.includes('..') || !limpio.startsWith(PREFIJO_LOGOS_CLOUDINARY)) {
     return false;
   }
-  return /^tutallermecanicomx\/logos\/[a-zA-Z0-9_/-]+$/.test(limpio);
+  const resto = limpio.slice(PREFIJO_LOGOS_CLOUDINARY.length);
+  return /^[a-zA-Z0-9_/-]+$/.test(resto);
 }
 
 // Validación real por magic bytes para evitar suplantación de MIME type
@@ -222,16 +241,16 @@ function extraerPublicIdsEvidencias(raw) {
   return ids;
 }
 
-function parseEnteroNoNegativo(valor, defecto = 0) {
+function parseEnteroNoNegativo(valor, defecto = 0, maxVal = 2000000000) {
   if (valor === undefined || valor === null || String(valor).trim() === '') {
     return defecto;
   }
   const n = parseInt(valor, 10);
   if (Number.isNaN(n)) return defecto;
-  return Math.max(0, n);
+  return Math.min(maxVal, Math.max(0, n));
 }
 
-function parseNumeroNoNegativo(valor, defecto = 0, maxVal = Number.MAX_SAFE_INTEGER) {
+function parseNumeroNoNegativo(valor, defecto = 0, maxVal = 99999999.99) {
   if (valor === undefined || valor === null || String(valor).trim() === '') {
     return defecto;
   }

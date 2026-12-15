@@ -155,7 +155,12 @@ if (usePostgres) {
       `CREATE INDEX IF NOT EXISTS idx_gastos_vehiculo ON gastos_taller(vehiculo_id)`,
       `CREATE INDEX IF NOT EXISTS idx_citas_fecha ON citas(fecha)`,
       `CREATE INDEX IF NOT EXISTS idx_citas_estado ON citas(estado)`,
-      `CREATE INDEX IF NOT EXISTS idx_citas_cliente ON citas(cliente_id)`
+      `CREATE INDEX IF NOT EXISTS idx_citas_cliente ON citas(cliente_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_citas_vehiculo ON citas(vehiculo_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_citas_estado_fecha ON citas(estado, fecha, hora)`,
+      `CREATE INDEX IF NOT EXISTS idx_servicios_estado_fecha ON servicios(estado, fecha, id)`,
+      `CREATE INDEX IF NOT EXISTS idx_servicios_vehiculo_fecha ON servicios(vehiculo_id, fecha, id)`,
+      `CREATE INDEX IF NOT EXISTS idx_servicios_fecha_entrega ON servicios(fecha_entrega)`
     ];
 
     for (const sql of comandosInit) {
@@ -222,14 +227,22 @@ if (usePostgres) {
       }
     });
 
-  execDB = execSqlite;
+  let sqliteTxQueue = Promise.resolve();
+
+  // Serializa operaciones SQLite con las transacciones activas para evitar contaminación bajo concurrencia
+  const encolarSqlite = (fn) => {
+    const next = sqliteTxQueue.then(fn, fn);
+    sqliteTxQueue = next.catch(() => {});
+    return next;
+  };
+
+  execDB = (text, params = []) => encolarSqlite(() => execSqlite(text, params));
 
   queryDB = async (text, params = []) => {
-    const { rows } = await execSqlite(text, params);
+    const { rows } = await execDB(text, params);
     return rows;
   };
 
-  let sqliteTxQueue = Promise.resolve();
   withTransaction = (fn) => {
     const run = async () => {
       await runSqliteRaw('BEGIN IMMEDIATE');
@@ -252,9 +265,7 @@ if (usePostgres) {
         throw err;
       }
     };
-    const next = sqliteTxQueue.then(run, run);
-    sqliteTxQueue = next.catch(() => {});
-    return next;
+    return encolarSqlite(run);
   };
 
   inicializarBaseDatos = () => {
@@ -325,6 +336,11 @@ if (usePostgres) {
         db.run(`CREATE INDEX IF NOT EXISTS idx_citas_fecha ON citas(fecha)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_citas_estado ON citas(estado)`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_citas_cliente ON citas(cliente_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_citas_vehiculo ON citas(vehiculo_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_citas_estado_fecha ON citas(estado, fecha, hora)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_estado_fecha ON servicios(estado, fecha, id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_vehiculo_fecha ON servicios(vehiculo_id, fecha, id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_servicios_fecha_entrega ON servicios(fecha_entrega)`);
         db.run(`CREATE TABLE IF NOT EXISTS usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, rol TEXT DEFAULT 'empleado')`, (err) => {
           if (err) return reject(err);
           Promise.all([crearAdminPorDefecto(), inicializarConfiguracion()])

@@ -63,8 +63,15 @@ router.get('/api/gastos', verificarToken, async (req, res) => {
     return res.status(400).json({ error: 'Fecha "hasta" inválida. Usa formato AAAA-MM-DD.' });
   }
 
+  const esAdmin = req.usuario?.rol === 'admin';
   const condiciones = [];
   const params = [];
+
+  if (!esAdmin) {
+    params.push(req.usuario?.username || '');
+    condiciones.push(`g.registrado_por = $${params.length}`);
+    condiciones.push(`g.categoria NOT IN ('Nómina y Comisiones', 'Servicios y Renta')`);
+  }
 
   if (desde) {
     params.push(desde);
@@ -109,49 +116,55 @@ router.get('/api/gastos', verificarToken, async (req, res) => {
   const whereSQL = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 
   try {
-    const rows = await queryDB(
-      `SELECT g.id, g.fecha, g.categoria, g.concepto, g.motivo, g.monto, g.metodo_pago,
-              g.proveedor, g.comprobante, g.servicio_id, g.vehiculo_id, g.vehiculo_referencia,
-              g.responsable, g.registrado_por, g.editado_por, g.fecha_registro,
-              s.estado AS servicio_estado, s.diagnostico AS servicio_diagnostico,
-              v.marca AS vehiculo_marca, v.modelo AS vehiculo_modelo, v.anio AS vehiculo_anio, v.placas AS vehiculo_placas,
-              c.id AS cliente_id, c.nombre AS cliente_nombre
-       FROM gastos_taller g
-       LEFT JOIN servicios s ON g.servicio_id = s.id
-       LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id
-       LEFT JOIN clientes c ON v.cliente_id = c.id
-       ${whereSQL}
-       ORDER BY g.fecha DESC, g.id DESC
-       LIMIT 1000`,
-      params
-    );
-
-    let totalGastado = 0;
-    let totalVinculados = 0;
-    let cantidadVinculados = 0;
-    let totalGenerales = 0;
-    let cantidadGenerales = 0;
-    const porCategoriaMap = {};
+    const [rows, resumenRows, catRows] = await Promise.all([
+      queryDB(
+        `SELECT g.id, g.fecha, g.categoria, g.concepto, g.motivo, g.monto, g.metodo_pago,
+                g.proveedor, g.comprobante, g.servicio_id, g.vehiculo_id, g.vehiculo_referencia,
+                g.responsable, g.registrado_por, g.editado_por, g.fecha_registro,
+                s.estado AS servicio_estado, s.diagnostico AS servicio_diagnostico,
+                v.marca AS vehiculo_marca, v.modelo AS vehiculo_modelo, v.anio AS vehiculo_anio, v.placas AS vehiculo_placas,
+                c.id AS cliente_id, c.nombre AS cliente_nombre
+         FROM gastos_taller g
+         LEFT JOIN servicios s ON g.servicio_id = s.id
+         LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id
+         LEFT JOIN clientes c ON v.cliente_id = c.id
+         ${whereSQL}
+         ORDER BY g.fecha DESC, g.id DESC
+         LIMIT 1000`,
+        params
+      ),
+      queryDB(
+        `SELECT COUNT(*) AS cantidad,
+                COALESCE(SUM(g.monto), 0) AS total_gastado,
+                COALESCE(SUM(CASE WHEN g.servicio_id IS NOT NULL OR g.vehiculo_id IS NOT NULL OR TRIM(COALESCE(g.vehiculo_referencia, '')) != '' THEN g.monto ELSE 0 END), 0) AS total_vinculados,
+                COALESCE(SUM(CASE WHEN g.servicio_id IS NOT NULL OR g.vehiculo_id IS NOT NULL OR TRIM(COALESCE(g.vehiculo_referencia, '')) != '' THEN 1 ELSE 0 END), 0) AS cantidad_vinculados,
+                COALESCE(SUM(CASE WHEN g.servicio_id IS NULL AND g.vehiculo_id IS NULL AND TRIM(COALESCE(g.vehiculo_referencia, '')) = '' THEN g.monto ELSE 0 END), 0) AS total_generales,
+                COALESCE(SUM(CASE WHEN g.servicio_id IS NULL AND g.vehiculo_id IS NULL AND TRIM(COALESCE(g.vehiculo_referencia, '')) = '' THEN 1 ELSE 0 END), 0) AS cantidad_generales
+         FROM gastos_taller g
+         LEFT JOIN servicios s ON g.servicio_id = s.id
+         LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id
+         LEFT JOIN clientes c ON v.cliente_id = c.id
+         ${whereSQL}`,
+        params
+      ),
+      queryDB(
+        `SELECT COALESCE(NULLIF(TRIM(g.categoria), ''), 'Administrativo y Otros') AS categoria,
+                COUNT(*) AS cantidad,
+                COALESCE(SUM(g.monto), 0) AS total
+         FROM gastos_taller g
+         LEFT JOIN servicios s ON g.servicio_id = s.id
+         LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id
+         LEFT JOIN clientes c ON v.cliente_id = c.id
+         ${whereSQL}
+         GROUP BY COALESCE(NULLIF(TRIM(g.categoria), ''), 'Administrativo y Otros')
+         ORDER BY total DESC`,
+        params
+      )
+    ]);
 
     const items = rows.map(r => {
       const monto = Number((Number(r.monto) || 0).toFixed(2));
       const esVinculado = Boolean(r.servicio_id || r.vehiculo_id || String(r.vehiculo_referencia || '').trim());
-      totalGastado += monto;
-      if (esVinculado) {
-        totalVinculados += monto;
-        cantidadVinculados += 1;
-      } else {
-        totalGenerales += monto;
-        cantidadGenerales += 1;
-      }
-
-      const cat = r.categoria || 'Administrativo y Otros';
-      if (!porCategoriaMap[cat]) {
-        porCategoriaMap[cat] = { categoria: cat, cantidad: 0, total: 0 };
-      }
-      porCategoriaMap[cat].cantidad += 1;
-      porCategoriaMap[cat].total += monto;
-
       return {
         ...r,
         monto,
@@ -159,23 +172,28 @@ router.get('/api/gastos', verificarToken, async (req, res) => {
       };
     });
 
-    const cantidad = items.length;
-    const ticketPromedio = cantidad > 0 ? totalGastado / cantidad : 0;
+    const agg = resumenRows[0] || {};
+    const cantidadTotal = Number(agg.cantidad) || 0;
+    const totalGastado = Number((Number(agg.total_gastado) || 0).toFixed(2));
+    const ticketPromedio = cantidadTotal > 0 ? totalGastado / cantidadTotal : 0;
 
     res.json({
       items,
+      truncado: cantidadTotal > items.length,
       resumen: {
-        total_gastado: Number(totalGastado.toFixed(2)),
-        cantidad,
+        total_gastado: totalGastado,
+        cantidad: cantidadTotal,
         ticket_promedio: Number(ticketPromedio.toFixed(2)),
-        total_vinculados: Number(totalVinculados.toFixed(2)),
-        cantidad_vinculados: cantidadVinculados,
-        total_generales: Number(totalGenerales.toFixed(2)),
-        cantidad_generales: cantidadGenerales
+        total_vinculados: Number((Number(agg.total_vinculados) || 0).toFixed(2)),
+        cantidad_vinculados: Number(agg.cantidad_vinculados) || 0,
+        total_generales: Number((Number(agg.total_generales) || 0).toFixed(2)),
+        cantidad_generales: Number(agg.cantidad_generales) || 0
       },
-      por_categoria: Object.values(porCategoriaMap)
-        .sort((a, b) => b.total - a.total)
-        .map(c => ({ ...c, total: Number(c.total.toFixed(2)) }))
+      por_categoria: catRows.map(c => ({
+        categoria: c.categoria,
+        cantidad: Number(c.cantidad) || 0,
+        total: Number((Number(c.total) || 0).toFixed(2))
+      }))
     });
   } catch (err) {
     console.error('Error listando gastos del taller:', err.message);
@@ -241,8 +259,12 @@ async function validarYNormalizarGasto(body) {
     if (srvRows.length === 0) {
       return { error: `La orden de servicio #${servicio_id} no existe.` };
     }
-    if (!vehiculo_id && srvRows[0].vehiculo_id) {
-      vehiculo_id = Number(srvRows[0].vehiculo_id);
+    if (srvRows[0].vehiculo_id) {
+      const vehOrden = Number(srvRows[0].vehiculo_id);
+      if (vehiculo_id && vehiculo_id !== vehOrden) {
+        return { error: `El vehículo seleccionado no corresponde a la orden #${servicio_id}.` };
+      }
+      vehiculo_id = vehOrden;
     }
   }
 

@@ -16,7 +16,15 @@ async function cerrarServidorOrdenadamente(senal) {
   const cerrarHttp = () =>
     new Promise((resolve) => {
       if (!server) return resolve();
-      server.close(() => resolve());
+      const timer = setTimeout(resolve, 8000);
+      timer.unref();
+      server.close(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+      if (typeof server.closeIdleConnections === 'function') {
+        server.closeIdleConnections();
+      }
     });
 
   try {
@@ -32,6 +40,9 @@ async function cerrarServidorOrdenadamente(senal) {
 
 process.on('SIGTERM', () => cerrarServidorOrdenadamente('SIGTERM'));
 process.on('SIGINT', () => cerrarServidorOrdenadamente('SIGINT'));
+process.on('unhandledRejection', (reason) => {
+  console.error('Promesa rechazada no controlada:', reason);
+});
 
 inicializarBaseDatos()
   .then(() => {

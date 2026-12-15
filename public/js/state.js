@@ -137,6 +137,10 @@ export function resetearEstadoSesion() {
   state.pagosOrdenActual = null;
   state.dviActual = null;
   state.reporteActualGlobal = null;
+  state.listaMecanicosGlobal = [];
+  state.estadoFiltroPagina = 1;
+  state.reporteOrdenesPagina = 1;
+  state.reporteOrdenesLimite = 25;
   state.reporteRangoActivo = null;
   state.reporteTabActiva = 'resumen';
   state.reporteBusquedaTexto = '';
@@ -145,6 +149,8 @@ export function resetearEstadoSesion() {
   state.patioActivosGlobal = [];
   state.patioConteosGlobal = {};
   state.patioMontosGlobal = {};
+  state.patioDragServicioId = null;
+  state.patioDragEstadoOrigen = null;
   state.inventarioGlobal = [];
   state.servicioEditandoStockOriginal = new Map();
   state.vistaActual = 'vista-menu';

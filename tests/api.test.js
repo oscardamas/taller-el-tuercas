@@ -917,6 +917,200 @@ test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con v
   assert.equal(delCita.status, 200);
 });
 
+test('Integridad Comercial P0/P1: RBAC financiero, flujo de caja real por fecha de pago, validación pagos/$0, fechas y citas', async () => {
+  // 1. Crear empleado temporal
+  const crearEmp = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: adminToken,
+    body: { username: 'emp_rbac_test', password: 'EmpPassword2026!', rol: 'empleado' }
+  });
+  assert.equal(crearEmp.status, 200);
+  const loginEmp = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'emp_rbac_test', password: 'EmpPassword2026!' }
+  });
+  assert.equal(loginEmp.status, 200);
+  const empToken = loginEmp.data.token;
+
+  // 2. Config pública no expone comision_mecanico_default ni logo_public_id; /api/config/taller es solo admin
+  const cfgPub = await reqJson('/api/config/publica');
+  assert.equal(cfgPub.status, 200);
+  assert.equal(cfgPub.data.comision_mecanico_default, undefined);
+  assert.equal(cfgPub.data.logo_public_id, undefined);
+  const cfgEmp = await reqJson('/api/config/taller', { token: empToken });
+  assert.equal(cfgEmp.status, 403);
+  const cfgAdmin = await reqJson('/api/config/taller', { token: adminToken });
+  assert.equal(cfgAdmin.status, 200);
+  assert.equal(typeof cfgAdmin.data.comision_mecanico_default, 'number');
+
+  // 3. Empleado no puede activar flotilla ni otorgar límite de crédito
+  const cliEmp = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: empToken,
+    body: {
+      nombre: 'Cliente Creado Por Empleado',
+      telefono: '9846060606',
+      es_flotilla: true,
+      limite_credito: 50000,
+      dias_credito: 30
+    }
+  });
+  assert.equal(cliEmp.status, 200);
+  const expCli = await reqJson(`/api/clientes/${cliEmp.data.id}/completo`, { token: adminToken });
+  assert.equal(expCli.data.es_flotilla, 0);
+  assert.equal(expCli.data.limite_credito, 0);
+  assert.equal(expCli.data.dias_credito, 0);
+
+  // 4. Empleado no puede manipular precio de catálogo ni inflar su comisión ni usar fecha imposible (2026-02-31)
+  const prod = await reqJson('/api/inventario', {
+    method: 'POST',
+    token: adminToken,
+    body: { codigo: 'RBAC-01', nombre: 'Bujía Iridium RBAC', precio: 250, cantidad: 10, stock_minimo: 2 }
+  });
+  assert.equal(prod.status, 200);
+  const veh = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: empToken,
+    body: { cliente_id: cliEmp.data.id, marca: 'VW', modelo: 'Jetta', anio: 2021, placas: 'RBC-101', kilometraje: 40000 }
+  });
+  assert.equal(veh.status, 200);
+
+  const fechaMala = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: empToken,
+    body: { vehiculo_id: veh.data.id, fecha: '2026-02-31', diagnostico: 'Fecha imposible', costo_mano_obra: 500 }
+  });
+  assert.equal(fechaMala.status, 400);
+
+  const srvEmp = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: empToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      fecha: '2026-10-28',
+      diagnostico: 'Servicio con intento de precio/comisión alterados',
+      estado: 'En Proceso',
+      costo_mano_obra: 500,
+      porcentaje_comision: 95,
+      mecanico_asignado: 'emp_rbac_test',
+      refacciones: [{ producto_id: prod.data.id, descripcion: 'Bujía Iridium RBAC', cantidad: 2, precio: 10 }],
+      evidencias: [{ url: 'https://res.cloudinary.com/demo/image/upload/v1/tutallermecanicomx/evidencias/foto_lock.jpg', public_id: 'tutallermecanicomx/evidencias/foto_lock', tipo: 'Recepción' }]
+    }
+  });
+  assert.equal(srvEmp.status, 200);
+
+  // Verificar precio oficial de inventario (2 x 250 = 500, NO 10) y comisión = 0 (NO 95)
+  const expDespues = await reqJson(`/api/clientes/${cliEmp.data.id}/completo`, { token: adminToken });
+  const srvRow = expDespues.data.vehiculos[0].servicios.find((s) => s.id === srvEmp.data.id);
+  assert.equal(Number(srvRow.costo_piezas), 500);
+  assert.equal(Number(srvRow.porcentaje_comision), 0);
+
+  // Empleado no puede borrar evidencia guardada en la orden (IDOR bloqueado -> 403)
+  const delEviEmp = await reqJson('/api/evidencias/eliminar', {
+    method: 'POST',
+    token: empToken,
+    body: { public_id: 'tutallermecanicomx/evidencias/foto_lock' }
+  });
+  assert.equal(delEviEmp.status, 403);
+
+  // 5. Pago en orden $0 rechazado; pago en fecha distinta (noviembre) reflejado en reporte de noviembre; rebajar total debajo de pagado rechazado
+  const srvCero = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: veh.data.id, fecha: '2026-11-05', diagnostico: 'Revisión cortesía $0', estado: 'En Proceso', costo_mano_obra: 0 }
+  });
+  const pagoCero = await reqJson(`/api/servicios/${srvCero.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 100, metodo_pago: 'Efectivo', fecha: '2026-11-05' }
+  });
+  assert.equal(pagoCero.status, 400);
+
+  const pagoNov = await reqJson(`/api/servicios/${srvEmp.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 600, metodo_pago: 'Transferencia', fecha: '2026-11-05' }
+  });
+  assert.equal(pagoNov.status, 200);
+
+  // Reporte de noviembre debe mostrar los $600 cobrados en noviembre aunque la orden se abrió el 28 de octubre
+  const repNov = await reqJson('/api/reportes/financiero?desde=2026-11-01&hasta=2026-11-30', { token: adminToken });
+  assert.equal(repNov.status, 200);
+  const sumaMetodos = repNov.data.por_metodo_pago.reduce((acc, m) => acc + m.total, 0);
+  assert.equal(Number(sumaMetodos.toFixed(2)), repNov.data.resumen.total_cobrado);
+  assert.ok(repNov.data.resumen.total_cobrado >= 600);
+
+  // No se puede rebajar el total debajo de $600 ya pagados ni regresar a Cotización
+  const rebajaMal = await reqJson(`/api/servicios/${srvEmp.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { fecha: '2026-10-28', diagnostico: 'Intento rebaja', estado: 'En Proceso', costo_mano_obra: 100, refacciones: [] }
+  });
+  assert.equal(rebajaMal.status, 400);
+
+  const revertCotMal = await reqJson(`/api/servicios/${srvEmp.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Cotización' }
+  });
+  assert.equal(revertCotMal.status, 400);
+
+  // Admin marca Entregado; empleado NO puede modificar ni revertir una orden ya Entregado (403)
+  const marcarEnt = await reqJson(`/api/servicios/${srvEmp.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Entregado' }
+  });
+  assert.equal(marcarEnt.status, 200);
+  const empEditEnt = await reqJson(`/api/servicios/${srvEmp.data.id}/estado`, {
+    method: 'PUT',
+    token: empToken,
+    body: { estado: 'En Proceso' }
+  });
+  assert.equal(empEditEnt.status, 403);
+
+  // 6. Gastos RBAC: empleado no ve nómina/renta registrados por admin
+  const gastoNomina = await reqJson('/api/gastos', {
+    method: 'POST',
+    token: adminToken,
+    body: { fecha: '2026-11-05', categoria: 'Nómina y Comisiones', concepto: 'Nómina confidencial', motivo: 'Pago quincenal', monto: 8000 }
+  });
+  assert.equal(gastoNomina.status, 200);
+  const gastosEmpView = await reqJson('/api/gastos?desde=2026-11-01&hasta=2026-11-30', { token: empToken });
+  assert.equal(gastosEmpView.status, 200);
+  assert.equal(gastosEmpView.data.items.some((g) => g.id === gastoNomina.data.id), false);
+
+  // 7. Edición manual de vehículo/placas en cita existente se respeta y vehiculo_id ajeno se rechaza (400)
+  const citaEd = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: { tipo_cliente: 'existente', cliente_id: cliEmp.data.id, vehiculo_id: veh.data.id, fecha: '2026-12-26', hora: '09:00', motivo: 'Revisión general' }
+  });
+  assert.equal(citaEd.status, 201);
+
+  const editManual = await reqJson(`/api/citas/${citaEd.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { fecha: '2026-12-26', hora: '09:30', motivo: 'Revisión general', vehiculo_desc: 'Vehículo alterno editado', placas: 'ALT-999' }
+  });
+  assert.equal(editManual.status, 200);
+  const verCita = await reqJson('/api/citas?q=ALT-999', { token: adminToken });
+  assert.equal(verCita.data.items.some((x) => x.id === citaEd.data.id && x.placas === 'ALT-999'), true);
+
+  // Vehículo ajeno rechazado en PUT /api/citas/:id
+  const editAjeno = await reqJson(`/api/citas/${citaEd.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { vehiculo_id: 1, fecha: '2026-12-26', hora: '09:30', motivo: 'Intento ajeno' }
+  });
+  assert.equal(editAjeno.status, 400);
+
+  // Limpiar empleado temporal
+  const listaU = await reqJson('/api/usuarios', { token: adminToken });
+  const empRow = listaU.data.find((u) => u.username === 'emp_rbac_test');
+  await reqJson(`/api/usuarios/${empRow.id}`, { method: 'DELETE', token: adminToken });
+});
+
 test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {
   for (let i = 0; i < 6; i++) {
     const ok = await reqJson('/api/login', {

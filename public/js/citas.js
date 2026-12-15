@@ -12,6 +12,9 @@ import {
 } from './utils.js';
 import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
 
+let citasListSeq = 0;
+let citasSearchSeq = 0;
+
 function sumarDiasFechaISO(fechaIso, dias) {
   const [y, m, d] = fechaIso.split('-').map(Number);
   const dt = new Date(y, m - 1, d + dias);
@@ -94,7 +97,8 @@ function actualizarBadgesCitas(conteos) {
     'cita-kpi-cumplidas': Number(c.cumplidas) || 0,
     'cita-kpi-no-llego': Number(c.no_llego) || 0,
     'cita-tab-count-todas': Number(c.total) || 0,
-    'cita-tab-count-activas': activas,
+    'cita-tab-count-programadas': Number(c.programadas) || 0,
+    'cita-tab-count-aprobadas': Number(c.aprobadas) || 0,
     'cita-tab-count-cumplidas': Number(c.cumplidas) || 0,
     'cita-tab-count-no-llego': Number(c.no_llego) || 0,
     'cita-tab-count-canceladas': Number(c.canceladas) || 0
@@ -157,6 +161,7 @@ export function cambiarEstadoTabCitas(estado) {
 }
 
 export async function cargarCitas(mostrarLoading = true) {
+  const seq = ++citasListSeq;
   const cont = document.getElementById('citas-lista-contenedor');
   if (mostrarLoading && cont) {
     cont.innerHTML = '<p style="color: var(--text-muted); padding: 14px 0;">Cargando agenda de citas...</p>';
@@ -176,22 +181,25 @@ export async function cargarCitas(mostrarLoading = true) {
     if (q) params.set('q', q);
 
     const res = await fetchSeguro(`/api/citas?${params.toString()}`);
+    if (seq !== citasListSeq) return;
     if (!res.ok) {
       const err = await leerJsonSeguro(res);
-      if (cont) cont.innerHTML = `<p style="color: #f87171;">${escapeHtml(err.error || 'Error cargando citas.')}</p>`;
+      if (cont) cont.innerHTML = `<p style="color: var(--kpi-red);">${escapeHtml(err.error || 'Error cargando citas.')}</p>`;
       return;
     }
 
     const data = await leerJsonSeguro(res);
+    if (seq !== citasListSeq) return;
     state.citasGlobal = Array.isArray(data.items) ? data.items : [];
     state.citasConteosGlobal = data.conteos || {};
     actualizarBadgesCitas(state.citasConteosGlobal);
     actualizarTabsEstadoCitas(state.citasEstadoTab || 'todas');
     renderizarListadoCitas();
   } catch (err) {
+    if (seq !== citasListSeq) return;
     if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
       console.error('Error cargando citas:', err);
-      if (cont) cont.innerHTML = '<p style="color: #f87171;">Error de conexión al cargar la agenda de citas.</p>';
+      if (cont) cont.innerHTML = '<p style="color: var(--kpi-red);">Error de conexión al cargar la agenda de citas.</p>';
     }
   }
 }
@@ -209,9 +217,13 @@ function renderizarListadoCitas() {
         ? 'citas cumplidas'
         : state.citasEstadoTab === 'No llegó'
           ? 'citas donde el cliente no llegó'
-          : state.citasEstadoTab === 'activas'
-            ? 'citas pendientes o aprobadas'
-            : 'citas registradas';
+          : state.citasEstadoTab === 'Programada'
+            ? 'citas programadas pendientes de confirmar'
+            : state.citasEstadoTab === 'Aprobada'
+              ? 'citas aprobadas'
+              : state.citasEstadoTab === 'Cancelada'
+                ? 'citas canceladas'
+                : 'citas registradas';
     cont.innerHTML = `
       <div class="cita-empty-state">
         <p style="margin: 0 0 8px 0; font-weight: 600; color: var(--text-strong);">No hay ${etiquetaEstado} para los filtros seleccionados.</p>
@@ -320,6 +332,7 @@ export function cambiarTipoClienteCita(tipo) {
 
   document.getElementById('cita-bloque-existente')?.classList.toggle('hidden', modo !== 'existente');
   document.getElementById('cita-bloque-nuevo')?.classList.toggle('hidden', modo !== 'nuevo');
+  document.getElementById('cita-vehiculo-manual-row')?.classList.toggle('hidden', modo === 'nuevo');
 
   const inputNombre = document.getElementById('cita-nuevo-nombre');
   const inputTel = document.getElementById('cita-nuevo-telefono');
@@ -367,6 +380,7 @@ export function abrirModalCita(citaEditar = null) {
     tipoWrap?.classList.add('hidden');
     bloqueExistente?.classList.add('hidden');
     bloqueNuevo?.classList.add('hidden');
+    document.getElementById('cita-vehiculo-manual-row')?.classList.remove('hidden');
     if (bloqueEditarCli) {
       bloqueEditarCli.classList.remove('hidden');
       bloqueEditarCli.innerHTML = `
@@ -402,10 +416,14 @@ export function abrirModalCita(citaEditar = null) {
     cambiarTipoClienteCita('existente');
   }
 
-  document.getElementById('modal-cita')?.classList.remove('hidden');
+  const modal = document.getElementById('modal-cita');
+  modal?.classList.remove('hidden');
+  const content = modal?.querySelector('.modal-content');
+  if (content) content.scrollTop = 0;
 }
 
 async function ejecutarBusquedaClientesCita() {
+  const seq = ++citasSearchSeq;
   const q = getValorElemento('cita-buscar-cliente').trim();
   const cont = document.getElementById('cita-resultados-clientes');
   if (!cont) return;
@@ -419,11 +437,13 @@ async function ejecutarBusquedaClientesCita() {
   cont.innerHTML = '<div class="cita-search-hint">Buscando clientes...</div>';
   try {
     const res = await fetchSeguro(`/api/clientes/buscar?q=${encodeURIComponent(q)}`);
+    if (seq !== citasSearchSeq || state.citaClienteSeleccionado) return;
     if (!res.ok) {
       cont.innerHTML = '';
       return;
     }
     const clientes = await leerJsonSeguro(res);
+    if (seq !== citasSearchSeq || state.citaClienteSeleccionado) return;
     state.citaBusquedaResultados = Array.isArray(clientes) ? clientes : [];
 
     if (state.citaBusquedaResultados.length === 0) {
@@ -513,6 +533,9 @@ export function sincronizarVehiculoCitaSelect() {
   if (opt && opt.value) {
     setValorElemento('cita-vehiculo-desc', opt.dataset.desc || '');
     setValorElemento('cita-placas', opt.dataset.placas || '');
+  } else {
+    setValorElemento('cita-vehiculo-desc', '');
+    setValorElemento('cita-placas', '');
   }
 }
 

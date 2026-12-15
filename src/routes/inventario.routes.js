@@ -1,7 +1,7 @@
 const express = require('express');
-const { queryDB, execDB } = require('../db');
+const { queryDB, execDB, withTransaction } = require('../db');
 const { verificarToken, verificarAdmin } = require('../middleware/auth');
-const { parseEnteroNoNegativo } = require('../utils/validators');
+const { parseEnteroNoNegativo, parseNumeroNoNegativo } = require('../utils/validators');
 
 const router = express.Router();
 
@@ -65,7 +65,7 @@ router.put('/api/inventario/:id', verificarToken, verificarAdmin, async (req, re
   const codigo = String(req.body.codigo || '').trim().toUpperCase().slice(0, 60);
   const nombre = String(req.body.nombre || '').trim().slice(0, 180);
   const categoria = String(req.body.categoria || 'General').trim().slice(0, 80) || 'General';
-  const precio = Math.max(0, Number((parseFloat(req.body.precio) || 0).toFixed(2)));
+  const precio = parseNumeroNoNegativo(req.body.precio, 0);
   const cantidad = parseEnteroNoNegativo(req.body.cantidad, 0);
   const stock_minimo = parseEnteroNoNegativo(req.body.stock_minimo, 3);
 
@@ -74,36 +74,46 @@ router.put('/api/inventario/:id', verificarToken, verificarAdmin, async (req, re
   }
 
   try {
-    const existe = await queryDB('SELECT id FROM inventario WHERE id = $1', [prodId]);
-    if (existe.length === 0) {
-      return res.status(404).json({ error: 'Producto no encontrado.' });
-    }
-    if (codigo) {
-      const dup = await queryDB(
-        'SELECT id FROM inventario WHERE LOWER(codigo) = LOWER($1) AND id != $2 LIMIT 1',
-        [codigo, prodId]
-      );
-      if (dup.length > 0) {
-        return res.status(400).json({ error: `El código "${codigo}" ya pertenece a otro producto.` });
+    await withTransaction(async (tx) => {
+      const selSql = tx.usePostgres
+        ? 'SELECT id FROM inventario WHERE id = $1 FOR UPDATE'
+        : 'SELECT id FROM inventario WHERE id = $1';
+      const existe = await tx.query(selSql, [prodId]);
+      if (existe.length === 0) {
+        const err = new Error('Producto no encontrado.');
+        err.statusCode = 404;
+        throw err;
       }
-    }
+      if (codigo) {
+        const dup = await tx.query(
+          'SELECT id FROM inventario WHERE LOWER(codigo) = LOWER($1) AND id != $2 LIMIT 1',
+          [codigo, prodId]
+        );
+        if (dup.length > 0) {
+          const err = new Error(`El código "${codigo}" ya pertenece a otro producto.`);
+          err.statusCode = 400;
+          throw err;
+        }
+      }
 
-    await queryDB(
-      `UPDATE inventario
-       SET codigo = $1, nombre = $2, categoria = $3, precio = $4, cantidad = $5,
-           stock_minimo = $6, fecha_actualizacion = CURRENT_TIMESTAMP
-       WHERE id = $7`,
-      [codigo, nombre, categoria, precio, cantidad, stock_minimo, prodId]
-    );
+      await tx.exec(
+        `UPDATE inventario
+         SET codigo = $1, nombre = $2, categoria = $3, precio = $4, cantidad = $5,
+             stock_minimo = $6, fecha_actualizacion = CURRENT_TIMESTAMP
+         WHERE id = $7`,
+        [codigo, nombre, categoria, precio, cantidad, stock_minimo, prodId]
+      );
+    });
     console.log(`[AUDIT] Inventario editado #${prodId} ("${nombre}", cant: ${cantidad}, precio: ${precio}) por ${req.usuario.username}.`);
     res.json({ message: 'Producto actualizado correctamente.' });
   } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error('Error en PUT /api/inventario/:id:', err.message);
     res.status(500).json({ error: 'Error al actualizar el producto.' });
   }
 });
 
-// Ajuste atómico de stock relativo (+/- delta, solo admin) — evita sobreescrituras por clics concurrentes
+// Ajuste atómico de stock relativo (+/- delta, solo admin) — transaccional
 router.patch('/api/inventario/:id/stock', verificarToken, verificarAdmin, async (req, res) => {
   const prodId = parseInt(req.params.id, 10);
   const delta = parseInt(req.body.delta, 10);
@@ -113,18 +123,22 @@ router.patch('/api/inventario/:id/stock', verificarToken, verificarAdmin, async 
   }
 
   try {
-    const upd = await execDB(
-      `UPDATE inventario
-       SET cantidad = CASE WHEN cantidad + $1 < 0 THEN 0 ELSE cantidad + $1 END,
-           fecha_actualizacion = CURRENT_TIMESTAMP
-       WHERE id = $2`,
-      [delta, prodId]
-    );
-    if (upd.rowCount === 0) {
-      return res.status(404).json({ error: 'Producto no encontrado.' });
-    }
-    const rows = await queryDB('SELECT id, nombre, cantidad FROM inventario WHERE id = $1', [prodId]);
-    const prod = rows[0];
+    const prod = await withTransaction(async (tx) => {
+      const upd = await tx.exec(
+        `UPDATE inventario
+         SET cantidad = CASE WHEN cantidad + $1 < 0 THEN 0 ELSE cantidad + $1 END,
+             fecha_actualizacion = CURRENT_TIMESTAMP
+         WHERE id = $2`,
+        [delta, prodId]
+      );
+      if (upd.rowCount === 0) {
+        const err = new Error('Producto no encontrado.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const rows = await tx.query('SELECT id, nombre, cantidad FROM inventario WHERE id = $1', [prodId]);
+      return rows[0];
+    });
     console.log(`[AUDIT] Stock producto #${prodId} ("${prod?.nombre}") ajustado delta ${delta} -> ${prod?.cantidad} por ${req.usuario.username}.`);
     res.json({
       id: prodId,
@@ -132,6 +146,7 @@ router.patch('/api/inventario/:id/stock', verificarToken, verificarAdmin, async 
       message: 'Existencia actualizada.'
     });
   } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error('Error en PATCH /api/inventario/:id/stock:', err.message);
     res.status(500).json({ error: 'Error al ajustar el stock del producto.' });
   }

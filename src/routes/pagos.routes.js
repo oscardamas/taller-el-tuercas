@@ -2,7 +2,7 @@ const express = require('express');
 const { METODOS_PAGO_VALIDOS } = require('../config/env');
 const { queryDB, execDB, withTransaction } = require('../db');
 const { verificarToken, verificarAdmin } = require('../middleware/auth');
-const { obtenerFechaLocalISO, parseNumeroNoNegativo } = require('../utils/validators');
+const { obtenerFechaLocalISO, esFechaISOSimple, parseNumeroNoNegativo } = require('../utils/validators');
 
 const router = express.Router();
 
@@ -63,13 +63,17 @@ router.post('/api/servicios/:id/pagos', verificarToken, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   const monto = parseNumeroNoNegativo(req.body.monto, 0);
   const metodo_pago = METODOS_PAGO_VALIDOS.includes(req.body.metodo_pago) ? req.body.metodo_pago : 'Efectivo';
-  const fecha = String(req.body.fecha || obtenerFechaLocalISO()).trim().slice(0, 50);
+  const fechaRaw = String(req.body.fecha || '').trim();
+  const fecha = fechaRaw ? fechaRaw : obtenerFechaLocalISO();
   const referencia = String(req.body.referencia || '').trim().slice(0, 120);
   const notas = String(req.body.notas || '').trim().slice(0, 400);
   const registrado_por = req.usuario?.username || 'usuario';
 
   if (Number.isNaN(srvId)) {
     return res.status(400).json({ error: 'ID de orden inválido.' });
+  }
+  if (!esFechaISOSimple(fecha)) {
+    return res.status(400).json({ error: 'La fecha del pago no es válida (usa AAAA-MM-DD).' });
   }
   if (monto <= 0) {
     return res.status(400).json({ error: 'El monto del pago debe ser mayor a $0.00.' });
@@ -91,7 +95,12 @@ router.post('/api/servicios/:id/pagos', verificarToken, async (req, res) => {
       const pagosPrev = await tx.query('SELECT monto FROM pagos_servicio WHERE servicio_id = $1', [srvId]);
       const resumenPrev = calcularResumenPagos(srvs[0], pagosPrev);
 
-      if (resumenPrev.total_orden > 0 && monto > resumenPrev.saldo_pendiente + 0.01) {
+      if (resumenPrev.total_orden <= 0) {
+        const err = new Error('No se pueden registrar pagos en una orden con total $0.00.');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (monto > resumenPrev.saldo_pendiente + 0.001) {
         const err = new Error(
           `El monto ($${monto.toFixed(2)}) supera el saldo pendiente actual ($${resumenPrev.saldo_pendiente.toFixed(2)}).`
         );

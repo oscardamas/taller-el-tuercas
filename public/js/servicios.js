@@ -126,6 +126,7 @@ export async function subirEvidenciasSeleccionadas() {
 
   try {
     const archivos = Array.from(inputFile.files);
+    let subidasExitosas = 0;
     for (let i = 0; i < archivos.length; i++) {
       estadoEl.innerText = `Subiendo foto ${i + 1} de ${archivos.length}...`;
       const maxAncho = state.infraConfigGlobal.cloudinaryActivo ? 1280 : 900;
@@ -148,6 +149,7 @@ export async function subirEvidenciasSeleccionadas() {
         continue;
       }
 
+      subidasExitosas += 1;
       const publicId = data.public_id || null;
       if (publicId) {
         state.evidenciasSubidasEnSesion.push(publicId);
@@ -164,9 +166,13 @@ export async function subirEvidenciasSeleccionadas() {
 
     inputFile.value = '';
     setValorElemento('evi-descripcion', '');
-    estadoEl.innerText = state.infraConfigGlobal.cloudinaryActivo
-      ? '✔ Subido a Cloudinary (recuerda guardar la orden)'
-      : '✔ Guardado (modo temporal)';
+    if (subidasExitosas > 0) {
+      estadoEl.innerText = state.infraConfigGlobal.cloudinaryActivo
+        ? `✔ ${subidasExitosas} foto(s) subida(s) a Cloudinary (recuerda guardar la orden)`
+        : `✔ ${subidasExitosas} foto(s) guardada(s) (modo temporal)`;
+    } else {
+      estadoEl.innerText = '❌ No se pudo subir ninguna fotografía.';
+    }
     renderizarEvidenciasFormulario();
   } catch (err) {
     console.error('Error en subida de evidencia:', err);
@@ -480,6 +486,9 @@ export async function guardarServicio(e) {
       if (callbacksServicio.recargarClienteActual) {
         await callbacksServicio.recargarClienteActual();
       }
+      if (callbacksServicio.recargarPatio) {
+        callbacksServicio.recargarPatio();
+      }
       cargarAlertasMantenimiento();
       cargarPostServicio();
       cargarListaMecanicos();
@@ -522,8 +531,13 @@ export async function aprobarCotizacion(servicioId, recargarEstadoVista = false)
     mostrarToast(data.message || 'Cotización aprobada y pasada a En Proceso.', 'success');
     if (recargarEstadoVista && callbacksServicio.recargarPatio) {
       await callbacksServicio.recargarPatio();
-    } else if (callbacksServicio.recargarClienteActual) {
-      await callbacksServicio.recargarClienteActual();
+    } else {
+      if (callbacksServicio.recargarClienteActual) {
+        await callbacksServicio.recargarClienteActual();
+      }
+      if (callbacksServicio.recargarPatio) {
+        callbacksServicio.recargarPatio();
+      }
     }
     cargarInventario(false);
   } catch (err) {
@@ -553,6 +567,9 @@ export async function eliminarServicioPorId(servicioId) {
     mostrarToast(data.message || 'Orden eliminada.', 'success');
     if (callbacksServicio.recargarClienteActual) {
       await callbacksServicio.recargarClienteActual();
+    }
+    if (callbacksServicio.recargarPatio) {
+      callbacksServicio.recargarPatio();
     }
     cargarAlertasMantenimiento();
     cargarPostServicio();

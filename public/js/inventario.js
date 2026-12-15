@@ -88,7 +88,7 @@ export function renderizarVistaInventario() {
       </div>
       <div class="kpi-card" style="border-top-color: ${agotados > 0 ? '#ef4444' : '#f59e0b'};">
         <div class="kpi-label">Alertas de Stock</div>
-        <div class="kpi-value" style="color: ${agotados > 0 ? '#f87171' : '#fbbf24'};">${stockBajo + agotados}</div>
+        <div class="kpi-value" style="color: ${agotados > 0 ? 'var(--kpi-red)' : 'var(--kpi-amber)'};">${stockBajo + agotados}</div>
         <div class="kpi-sub">${agotados} agotado(s) · ${stockBajo} bajo mínimo</div>
       </div>
     `;

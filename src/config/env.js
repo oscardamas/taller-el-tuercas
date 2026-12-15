@@ -55,8 +55,12 @@ const PORT = Number(process.env.PORT) || 3000;
 const ES_PRODUCCION = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
 const ZONA_HORARIA_TALLER = process.env.TZ_TALLER || 'America/Mexico_City';
 const CODIGO_PAIS_WHATSAPP = String(process.env.WHATSAPP_COUNTRY_CODE || '52').replace(/\D/g, '') || '52';
-const PREFIJO_EVIDENCIAS_CLOUDINARY = 'tutallermecanicomx/evidencias/';
-const PREFIJO_LOGOS_CLOUDINARY = 'tutallermecanicomx/logos/';
+const CLOUDINARY_FOLDER_PREFIX =
+  String(process.env.CLOUDINARY_FOLDER_PREFIX || 'tutallermecanicomx')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '') || 'tutallermecanicomx';
+const PREFIJO_EVIDENCIAS_CLOUDINARY = `${CLOUDINARY_FOLDER_PREFIX}/evidencias/`;
+const PREFIJO_LOGOS_CLOUDINARY = `${CLOUDINARY_FOLDER_PREFIX}/logos/`;
 
 const SECRET_KEY_ENV = String(process.env.SECRET_KEY || '').trim();
 const SECRET_KEYS_PROHIBIDOS = new Set([
@@ -122,6 +126,7 @@ module.exports = {
   ES_PRODUCCION,
   ZONA_HORARIA_TALLER,
   CODIGO_PAIS_WHATSAPP,
+  CLOUDINARY_FOLDER_PREFIX,
   PREFIJO_EVIDENCIAS_CLOUDINARY,
   PREFIJO_LOGOS_CLOUDINARY,
   SECRET_KEY,

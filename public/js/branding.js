@@ -122,8 +122,16 @@ export function limpiarLogoTemporalSiNoGuardado() {
   }
 }
 
-export function abrirModalConfigTaller() {
+export async function abrirModalConfigTaller() {
   state.logoSubidoEnSesionPublicId = '';
+  try {
+    const res = await fetchSeguro('/api/config/taller');
+    if (res.ok) {
+      const cfg = await leerJsonSeguro(res);
+      aplicarBrandingTaller(cfg);
+    }
+  } catch (e) {}
+
   setValorElemento('cfg-nombre', state.configTallerGlobal.nombre_taller || '');
   setValorElemento('cfg-subtitulo', state.configTallerGlobal.subtitulo || '');
   setValorElemento('cfg-telefono', state.configTallerGlobal.telefono || '');
@@ -138,7 +146,10 @@ export function abrirModalConfigTaller() {
   const estado = document.getElementById('cfg-logo-estado');
   if (estado) estado.innerText = '';
   actualizarPreviewLogoFormulario(state.configTallerGlobal.logo_url || '');
-  document.getElementById('modal-config-taller')?.classList.remove('hidden');
+  const modal = document.getElementById('modal-config-taller');
+  modal?.classList.remove('hidden');
+  const content = modal?.querySelector('.modal-content');
+  if (content) content.scrollTop = 0;
 }
 
 export function quitarLogoFormulario() {

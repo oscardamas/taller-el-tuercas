@@ -3,6 +3,7 @@ import { leerJsonSeguro } from './utils.js';
 import { mostrarToast } from './ui.js';
 
 let onUnauthorizedCallback = null;
+let ultimoAviso401Ms = 0;
 
 export function registrarOnUnauthorized(fn) {
   onUnauthorizedCallback = fn;
@@ -26,7 +27,11 @@ export async function fetchSeguro(url, options = {}) {
   if (res.status === 401) {
     const errData = await leerJsonSeguro(res);
     if (onUnauthorizedCallback) onUnauthorizedCallback();
-    mostrarToast(errData.error || 'Tu sesión ha expirado. Inicia sesión nuevamente.', 'warning', 5000);
+    const ahora = Date.now();
+    if (ahora - ultimoAviso401Ms > 3000) {
+      ultimoAviso401Ms = ahora;
+      mostrarToast(errData.error || 'Tu sesión ha expirado. Inicia sesión nuevamente.', 'warning', 5000);
+    }
     throw new Error('No autorizado');
   }
   if (res.status === 403) {

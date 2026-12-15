@@ -1,6 +1,6 @@
 const express = require('express');
 const { queryDB, execDB, withTransaction } = require('../db');
-const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { verificarToken, verificarAdmin, vinLimiter } = require('../middleware/auth');
 const {
   extraerMapaCantidadesInventario,
   combinarMapasInventario,
@@ -14,7 +14,7 @@ const { destruirEvidenciasEnLote } = require('../services/cloudinary.service');
 const router = express.Router();
 
 // Decodificador automático de VIN vía API pública gratuita de NHTSA
-router.get('/api/vehiculos/decodificar-vin/:vin', verificarToken, async (req, res) => {
+router.get('/api/vehiculos/decodificar-vin/:vin', verificarToken, vinLimiter, async (req, res) => {
   const vin = String(req.params.vin || '').trim().toUpperCase();
   if (!vin || vin.length !== 17 || !esVinValido(vin)) {
     return res.status(400).json({

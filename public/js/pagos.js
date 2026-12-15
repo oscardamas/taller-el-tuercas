@@ -11,6 +11,7 @@ import {
 import { confirmarAccion, mostrarToast } from './ui.js';
 
 let onPagosActualizadosCb = null;
+let pagosReqSeq = 0;
 
 export function registrarOnPagosActualizados(fn) {
   onPagosActualizadosCb = fn;
@@ -20,6 +21,7 @@ export async function abrirModalPagos(servicioId) {
   const id = Number(servicioId);
   if (!id) return;
 
+  state.pagosOrdenActual = null;
   document.getElementById('modal-pagos-titulo').innerText = `💳 Pagos y Anticipos — Orden #${id}`;
   setValorElemento('pago-servicio-id', id);
   setValorElemento('pago-fecha', obtenerFechaLocalISO());
@@ -28,23 +30,40 @@ export async function abrirModalPagos(servicioId) {
   setValorElemento('pago-referencia', '');
   setValorElemento('pago-notas', '');
 
-  document.getElementById('modal-pagos')?.classList.remove('hidden');
+  const kpiEl = document.getElementById('pagos-resumen-kpi');
+  if (kpiEl) {
+    kpiEl.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem; grid-column: 1 / -1;">Cargando saldo actual...</p>';
+  }
+  const btnLiquidar = document.getElementById('btn-pago-liquidar');
+  const btnGuardar = document.getElementById('btn-guardar-pago');
+  if (btnLiquidar) btnLiquidar.disabled = true;
+  if (btnGuardar) btnGuardar.disabled = true;
+
+  const modal = document.getElementById('modal-pagos');
+  modal?.classList.remove('hidden');
+  const content = modal?.querySelector('.modal-content');
+  if (content) content.scrollTop = 0;
+
   await cargarPagosDeOrden(id);
 }
 
 async function cargarPagosDeOrden(servicioId) {
+  const seq = ++pagosReqSeq;
   const listaEl = document.getElementById('lista-pagos-orden');
+  const btnGuardar = document.getElementById('btn-guardar-pago');
   if (listaEl) listaEl.innerHTML = '<p style="color: var(--text-muted);">Cargando pagos...</p>';
 
   try {
     const res = await fetchSeguro(`/api/servicios/${Number(servicioId)}/pagos`);
     const data = await leerJsonSeguro(res);
+    if (seq !== pagosReqSeq) return;
     if (!res.ok) {
       mostrarToast(data.error || 'No se pudieron cargar los pagos.', 'error');
       return;
     }
     state.pagosOrdenActual = data;
     renderizarModalPagos(data);
+    if (btnGuardar) btnGuardar.disabled = false;
   } catch (err) {
     console.error('Error cargando pagos:', err);
   }
@@ -72,7 +91,7 @@ function renderizarModalPagos(data) {
       </div>
       <div class="kpi-card" style="border-top-color: ${saldo > 0 ? '#f59e0b' : '#10b981'};">
         <div class="kpi-label">Saldo Pendiente</div>
-        <div class="kpi-value" style="color: ${saldo > 0 ? '#fbbf24' : 'var(--kpi-green)'};">${formatearMoneda(saldo)}</div>
+        <div class="kpi-value" style="color: ${saldo > 0 ? 'var(--kpi-amber)' : 'var(--kpi-green)'};">${formatearMoneda(saldo)}</div>
       </div>
     `;
   }

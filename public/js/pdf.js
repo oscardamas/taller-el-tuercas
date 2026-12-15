@@ -13,8 +13,28 @@ import {
 } from './utils.js';
 import { mostrarToast } from './ui.js';
 
-function cargarImagenParaPDF(url) {
+// Limpia caracteres fuera de ISO-8859-1 (em-dash, emojis) que jsPDF Helvetica no puede renderizar
+function limpiarTextoPDF(valor) {
+  return String(valor ?? '')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2026/g, '...')
+    .replace(/[^\x20-\x7E\xA0-\xFF\n]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function cargarImagenParaPDF(url, timeoutMs = 10000) {
   return new Promise((resolve) => {
+    let finalizado = false;
+    const done = (val) => {
+      if (finalizado) return;
+      finalizado = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => done(null), timeoutMs);
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -33,12 +53,12 @@ function cargarImagenParaPDF(url) {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.8), ratio: w / (h || 1) });
+        done({ dataUrl: canvas.toDataURL('image/jpeg', 0.8), ratio: w / (h || 1) });
       } catch (e) {
-        resolve(null);
+        done(null);
       }
     };
-    img.onerror = () => resolve(null);
+    img.onerror = () => done(null);
     img.src = url;
   });
 }
@@ -240,45 +260,64 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
 
   const evidencias = parseEvidencias(servicio.evidencias);
   if (evidencias.length > 0) {
-    doc.addPage();
-    doc.setFillColor(255, 69, 0);
-    doc.rect(0, 0, 216, 4, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
-    doc.setTextColor(15, 23, 42);
-    doc.text(`EVIDENCIA FOTOGRAFICA — ORDEN #${Number(servicio.id)}`, 14, 16);
-
-    let xPos = 14;
-    let yPos = 24;
-    const boxW = 90;
-    const boxH = 62;
-
+    const evidenciasCargadas = [];
     for (let i = 0; i < evidencias.length; i++) {
       const evi = evidencias[i];
       const loaded = await cargarImagenParaPDF(evi.url);
-      if (!loaded) continue;
+      if (loaded) evidenciasCargadas.push({ evi, loaded });
+    }
 
-      if (yPos + boxH + 15 > 265) {
-        doc.addPage();
-        xPos = 14;
-        yPos = 20;
-      }
-
-      doc.setDrawColor(203, 213, 225);
-      doc.roundedRect(xPos, yPos, boxW, boxH + 10, 2, 2, 'D');
-      doc.addImage(loaded.dataUrl, 'JPEG', xPos + 2, yPos + 2, boxW - 4, boxH - 4);
-      doc.setFontSize(7.5);
-      doc.setTextColor(51, 65, 85);
+    if (evidenciasCargadas.length > 0) {
+      doc.addPage();
+      doc.setFillColor(255, 69, 0);
+      doc.rect(0, 0, 216, 4, 'F');
       doc.setFont('helvetica', 'bold');
-      doc.text(`${evi.tipo || 'Evidencia'}`, xPos + 3, yPos + boxH + 3);
-      doc.setFont('helvetica', 'normal');
-      doc.text(String(evi.descripcion || evi.fecha || '').slice(0, 44), xPos + 3, yPos + boxH + 7.5);
+      doc.setFontSize(13);
+      doc.setTextColor(15, 23, 42);
+      doc.text(limpiarTextoPDF(`EVIDENCIA FOTOGRAFICA - ORDEN #${Number(servicio.id)}`), 14, 16);
 
-      if (xPos === 14) {
-        xPos = 112;
-      } else {
-        xPos = 14;
-        yPos += boxH + 16;
+      let xPos = 14;
+      let yPos = 24;
+      const boxW = 90;
+      const boxH = 62;
+      const innerW = boxW - 4;
+      const innerH = boxH - 4;
+
+      for (const { evi, loaded } of evidenciasCargadas) {
+        if (yPos + boxH + 15 > 265) {
+          doc.addPage();
+          xPos = 14;
+          yPos = 20;
+        }
+
+        doc.setDrawColor(203, 213, 225);
+        doc.roundedRect(xPos, yPos, boxW, boxH + 10, 2, 2, 'D');
+
+        // Preserva relación de aspecto sin distorsionar fotos verticales de celular
+        const ratio = loaded.ratio || 1;
+        let drawW = innerW;
+        let drawH = drawW / ratio;
+        if (drawH > innerH) {
+          drawH = innerH;
+          drawW = drawH * ratio;
+        }
+        const offsetX = xPos + 2 + (innerW - drawW) / 2;
+        const offsetY = yPos + 2 + (innerH - drawH) / 2;
+        doc.addImage(loaded.dataUrl, 'JPEG', offsetX, offsetY, drawW, drawH);
+
+        doc.setFontSize(7.5);
+        doc.setTextColor(51, 65, 85);
+        doc.setFont('helvetica', 'bold');
+        doc.text(limpiarTextoPDF(evi.tipo || 'Evidencia'), xPos + 3, yPos + boxH + 3);
+        doc.setFont('helvetica', 'normal');
+        doc.text(limpiarTextoPDF(evi.descripcion || evi.fecha || '').slice(0, 44), xPos + 3, yPos + boxH + 7.5);
+
+        if (xPos === 14) {
+          xPos = 112;
+        } else {
+          xPos = 14;
+          yPos += boxH + 16;
+        }
       }
     }
   }
@@ -365,7 +404,11 @@ export async function descargarHistorialVehiculoPDF(vehiculo) {
     margin: { left: 14, right: 14 }
   });
 
-  const yFin = doc.lastAutoTable.finalY + 8;
+  let yFin = doc.lastAutoTable.finalY + 8;
+  if (yFin > 262) {
+    doc.addPage();
+    yFin = 20;
+  }
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(255, 69, 0);
@@ -491,11 +534,39 @@ export function imprimirNotaClasica(servicio) {
   ventanaImpresion.document.write(contenidoHTML);
   ventanaImpresion.document.close();
   ventanaImpresion.focus();
-  setTimeout(() => {
+
+  const dispararImpresion = () => {
     try {
       ventanaImpresion.print();
     } catch (e) {}
-  }, 300);
+  };
+  const imgs = Array.from(ventanaImpresion.document.images || []);
+  if (imgs.length === 0) {
+    setTimeout(dispararImpresion, 200);
+  } else {
+    let pendientes = imgs.length;
+    let impreso = false;
+    const terminarUno = () => {
+      pendientes -= 1;
+      if (pendientes <= 0 && !impreso) {
+        impreso = true;
+        dispararImpresion();
+      }
+    };
+    imgs.forEach((im) => {
+      if (im.complete) terminarUno();
+      else {
+        im.addEventListener('load', terminarUno, { once: true });
+        im.addEventListener('error', terminarUno, { once: true });
+      }
+    });
+    setTimeout(() => {
+      if (!impreso) {
+        impreso = true;
+        dispararImpresion();
+      }
+    }, 2500);
+  }
 }
 
 export async function descargarReporteFinancieroPDF() {
@@ -537,58 +608,138 @@ export async function descargarReporteFinancieroPDF() {
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.setTextColor(255, 69, 0);
-  doc.text(`REPORTE FINANCIERO Y OPERATIVO — ${nombreTaller}`, textoInicioX, 14.5);
+  doc.setTextColor(37, 99, 235);
+  doc.text(limpiarTextoPDF(`REPORTE FINANCIERO Y OPERATIVO - ${nombreTaller}`), textoInicioX, 14.5);
 
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
   doc.text(
-    `Periodo: ${f.desde || 'Inicio'} a ${f.hasta || 'Hoy'}  |  Estado: ${f.estado || 'Todos'}  |  Mecanico: ${mecLabel}${contactoTaller ? '  |  ' + contactoTaller : ''}`,
+    limpiarTextoPDF(
+      `Periodo: ${f.desde || 'Inicio'} a ${f.hasta || 'Hoy'}  |  Estado: ${f.estado || 'Todos'}  |  Mecanico: ${mecLabel}${contactoTaller ? '  |  ' + contactoTaller : ''}`
+    ),
     textoInicioX,
     20.5
   );
 
+  // Resumen completo de los 8 KPIs financieros
   doc.autoTable({
     startY: 26,
-    head: [['Ingresos Totales', 'Mano de Obra', 'Refacciones', 'Ordenes', 'Ticket Promedio', 'Cotizaciones Abiertas']],
+    head: [
+      [
+        'Ingresos Facturados',
+        'Cobrado en Caja',
+        'Saldo por Cobrar',
+        'Mano de Obra',
+        'Refacciones',
+        'Comisiones Mecanicos',
+        'Gastos del Taller',
+        'Utilidad Neta (Caja)'
+      ]
+    ],
     body: [
       [
-        formatearMoneda(r.total_ingresos),
+        `${formatearMoneda(r.total_ingresos)} (${r.total_ordenes || 0} ord.)`,
+        formatearMoneda(r.total_cobrado),
+        formatearMoneda(r.saldo_por_cobrar),
         formatearMoneda(r.total_mano_obra),
         formatearMoneda(r.total_piezas),
-        String(r.total_ordenes || 0),
-        formatearMoneda(r.ticket_promedio),
-        `${r.cotizaciones_cantidad || 0} (${formatearMoneda(r.cotizaciones_monto)})`
+        formatearMoneda(r.total_comisiones),
+        `${formatearMoneda(r.total_gastos)} (${r.cantidad_gastos || 0})`,
+        formatearMoneda(r.utilidad_neta_caja)
       ]
     ],
     theme: 'grid',
-    headStyles: { fillColor: [15, 23, 42], fontSize: 9 },
-    bodyStyles: { fontSize: 9.5, fontStyle: 'bold' },
+    headStyles: { fillColor: [15, 23, 42], fontSize: 7.5 },
+    bodyStyles: { fontSize: 8, fontStyle: 'bold' },
     margin: { left: 14, right: 14 }
   });
+
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    limpiarTextoPDF(
+      `Ticket Promedio: ${formatearMoneda(r.ticket_promedio)}   |   Cotizaciones Abiertas: ${r.cotizaciones_cantidad || 0} (${formatearMoneda(r.cotizaciones_monto)})   |   Utilidad Operativa (Facturado - Gastos - Comisiones): ${formatearMoneda(r.utilidad_operativa)}`
+    ),
+    14,
+    doc.lastAutoTable.finalY + 5.5
+  );
+
+  // Tabla compacta: Cobros por Método de Pago (Corte de Caja) y Comisiones por Mecánico
+  const metodos = (state.reporteActualGlobal.por_metodo_pago || []).filter((m) => Number(m.total) > 0 || Number(m.cantidad) > 0);
+  const mecanicos = state.reporteActualGlobal.por_mecanico || [];
+  let yDespuesResumen = doc.lastAutoTable.finalY + 9;
+
+  if (metodos.length > 0) {
+    doc.autoTable({
+      startY: yDespuesResumen,
+      head: [['Corte de Caja - Metodo de Pago', 'Cantidad de Pagos', 'Total Cobrado']],
+      body: metodos.map((m) => [limpiarTextoPDF(m.metodo_pago), String(m.cantidad || 0), formatearMoneda(m.total)]),
+      theme: 'striped',
+      headStyles: { fillColor: [5, 150, 105], fontSize: 8 },
+      bodyStyles: { fontSize: 7.8 },
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right', fontStyle: 'bold' } },
+      margin: { left: 14, right: 150 }
+    });
+    yDespuesResumen = doc.lastAutoTable.finalY + 6;
+  }
+
+  if (mecanicos.length > 0) {
+    doc.autoTable({
+      startY: yDespuesResumen,
+      head: [['Mecanico', 'Ordenes', 'Mano de Obra', 'Refacciones', 'Comision', 'Total Generado']],
+      body: mecanicos.map((m) => [
+        limpiarTextoPDF(m.mecanico),
+        String(m.ordenes || 0),
+        formatearMoneda(m.mano_obra),
+        formatearMoneda(m.piezas),
+        formatearMoneda(m.comision_total),
+        formatearMoneda(m.total)
+      ]),
+      theme: 'striped',
+      headStyles: { fillColor: [67, 56, 202], fontSize: 8 },
+      bodyStyles: { fontSize: 7.8 },
+      columnStyles: {
+        1: { halign: 'right' },
+        2: { halign: 'right' },
+        3: { halign: 'right' },
+        4: { halign: 'right', fontStyle: 'bold' },
+        5: { halign: 'right', fontStyle: 'bold' }
+      },
+      margin: { left: 14, right: 14 }
+    });
+    yDespuesResumen = doc.lastAutoTable.finalY + 7;
+  }
 
   const filas = (state.reporteActualGlobal.ordenes || []).map(o => [
     o.fecha,
     `#${o.servicio_id}`,
-    o.estado,
-    o.cliente_nombre,
-    `${o.vehiculo} (${o.placas})`,
-    o.mecanico_asignado || 'Sin asignar',
-    String(o.diagnostico || '').slice(0, 38),
+    limpiarTextoPDF(o.estado),
+    limpiarTextoPDF(o.cliente_nombre),
+    limpiarTextoPDF(`${o.vehiculo} (${o.placas})`),
+    limpiarTextoPDF(o.mecanico_asignado || 'Sin asignar'),
     formatearMoneda(o.costo_piezas),
     formatearMoneda(o.costo_mano_obra),
-    formatearMoneda(o.total)
+    formatearMoneda(o.total),
+    formatearMoneda(o.total_pagado || 0),
+    formatearMoneda(o.saldo_pendiente || 0)
   ]);
 
   doc.autoTable({
-    startY: doc.lastAutoTable.finalY + 8,
-    head: [['Fecha', 'Folio', 'Estado', 'Cliente', 'Vehiculo', 'Mecanico', 'Motivo', 'Piezas', 'M. Obra', 'Total']],
-    body: filas.length > 0 ? filas : [['-', '-', '-', '-', '-', '-', 'Sin datos', '$0.00', '$0.00', '$0.00']],
+    startY: yDespuesResumen,
+    head: [['Fecha', 'Folio', 'Estado', 'Cliente', 'Vehiculo', 'Mecanico', 'Piezas', 'M. Obra', 'Total', 'Pagado', 'Saldo']],
+    body: filas.length > 0 ? filas : [['-', '-', '-', '-', '-', '-', '$0.00', '$0.00', '$0.00', '$0.00', '$0.00']],
     theme: 'striped',
-    headStyles: { fillColor: [30, 41, 59], fontSize: 8 },
-    bodyStyles: { fontSize: 7.5 },
-    columnStyles: { 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right', fontStyle: 'bold' } },
+    headStyles: { fillColor: [30, 41, 59], fontSize: 7.8 },
+    bodyStyles: { fontSize: 7.3 },
+    columnStyles: {
+      6: { halign: 'right' },
+      7: { halign: 'right' },
+      8: { halign: 'right', fontStyle: 'bold' },
+      9: { halign: 'right' },
+      10: { halign: 'right' }
+    },
     margin: { left: 14, right: 14 }
   });
 
@@ -625,7 +776,7 @@ export async function descargarEstadoCuentaClientePDF(cliente) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(79, 70, 229);
-  doc.text(`ESTADO DE CUENTA ${Number(cliente.es_flotilla) === 1 ? 'DE FLOTILLA ' : ''}— ${nombreTaller}`, textoInicioX, 14.5);
+  doc.text(limpiarTextoPDF(`ESTADO DE CUENTA ${Number(cliente.es_flotilla) === 1 ? 'DE FLOTILLA ' : ''}- ${nombreTaller}`), textoInicioX, 14.5);
 
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
@@ -747,11 +898,14 @@ export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo
     29
   );
   doc.setFont('helvetica', 'normal');
-  doc.text(
-    `Cliente: ${cliente?.nombre || ''} (${cliente?.telefono || ''})  |  Combustible: ${dvi.nivel_combustible || 'N/A'}  |  Testigos: ${dvi.testigos_tablero || 'Ninguno'}`,
-    14,
-    34.5
+  const lineaClienteDvi = doc.splitTextToSize(
+    limpiarTextoPDF(
+      `Cliente: ${cliente?.nombre || ''} (${cliente?.telefono || ''})  |  Combustible: ${dvi.nivel_combustible || 'N/A'}  |  Testigos: ${dvi.testigos_tablero || 'Ninguno'}`
+    ),
+    188
   );
+  doc.text(lineaClienteDvi, 14, 34.5);
+  let yAcc = 34.5 + lineaClienteDvi.length * 4.2 + 1.2;
 
   const acc = dvi.accesorios || {};
   const listaAcc = [];
@@ -761,7 +915,12 @@ export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo
   if (acc.tapetes) listaAcc.push('Tapetes');
   if (acc.estereo_pantalla) listaAcc.push('Estereo');
   if (acc.tarjeta_circulacion) listaAcc.push('Tarjeta circulacion');
-  doc.text(`Accesorios recibidos: ${listaAcc.length > 0 ? listaAcc.join(', ') : 'Sin marcar'}`, 14, 40);
+  const lineaAcc = doc.splitTextToSize(
+    `Accesorios recibidos: ${listaAcc.length > 0 ? listaAcc.join(', ') : 'Sin marcar'}`,
+    188
+  );
+  doc.text(lineaAcc, 14, yAcc);
+  const yTablaDvi = yAcc + lineaAcc.length * 4.2 + 2;
 
   const etiquetasEstado = {
     verde: 'BIEN (OK)',
@@ -778,7 +937,7 @@ export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo
   ]);
 
   doc.autoTable({
-    startY: 45,
+    startY: yTablaDvi,
     head: [['Sistema', 'Punto Revisado', 'Estado', 'Observaciones']],
     body: filas,
     theme: 'grid',
@@ -803,12 +962,16 @@ export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo
   });
 
   if (dvi.observaciones_generales) {
-    const yObs = doc.lastAutoTable.finalY + 8;
+    const lines = doc.splitTextToSize(limpiarTextoPDF(dvi.observaciones_generales), 188);
+    let yObs = doc.lastAutoTable.finalY + 8;
+    if (yObs + lines.length * 4.5 + 8 > 265) {
+      doc.addPage();
+      yObs = 20;
+    }
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.text('Observaciones Generales / Trabajos Recomendados:', 14, yObs);
     doc.setFont('helvetica', 'normal');
-    const lines = doc.splitTextToSize(dvi.observaciones_generales, 188);
     doc.text(lines, 14, yObs + 5);
   }
 
