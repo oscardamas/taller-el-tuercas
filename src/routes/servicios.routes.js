@@ -10,7 +10,7 @@ const {
   withTransaction,
   actualizarKilometrajeVehiculoSiMayor
 } = require('../db');
-const { verificarToken, verificarAdmin, uploadLimiter } = require('../middleware/auth');
+const { verificarToken, verificarTaller, verificarAdmin, uploadLimiter } = require('../middleware/auth');
 const { uploadMiddleware, validarImagenReal } = require('../middleware/upload');
 const {
   obtenerFechaLocalISO,
@@ -41,21 +41,29 @@ const router = express.Router();
 
 // Expresión SQL segura (PostgreSQL y SQLite) para contar evidencias sin transferir blobs Base64
 const SQL_EVIDENCIAS_COUNT = `(LENGTH(COALESCE(s.evidencias, '')) - LENGTH(REPLACE(COALESCE(s.evidencias, ''), '"url":"', ''))) / 7`;
-const SQL_TOTAL_PAGADO = `COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0)`;
+const SQL_TOTAL_PAGADO = `COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0)`;
 const SQL_TIENE_DVI = `CASE WHEN s.inspeccion_dvi IS NOT NULL AND TRIM(s.inspeccion_dvi) != '' THEN 1 ELSE 0 END`;
 
-// Sugerencias de mecánicos (autocompletado en órdenes y filtros)
-router.get('/api/mecanicos/lista', verificarToken, async (req, res) => {
+// Sugerencias de mecánicos del taller actual (catálogo mecanicos + órdenes + usuarios del taller)
+router.get('/api/mecanicos/lista', verificarToken, verificarTaller, async (req, res) => {
   try {
-    const [mecsSrv, users] = await Promise.all([
+    const [mecsCat, mecsSrv, users] = await Promise.all([
       queryDB(
-        `SELECT DISTINCT mecanico_asignado AS nombre FROM servicios WHERE mecanico_asignado IS NOT NULL AND TRIM(mecanico_asignado) != '' ORDER BY mecanico_asignado ASC`
+        `SELECT nombre FROM mecanicos WHERE taller_id = $1 AND activo = 1 ORDER BY nombre ASC`,
+        [req.tallerId]
       ),
-      queryDB(`SELECT username AS nombre FROM usuarios ORDER BY username ASC`)
+      queryDB(
+        `SELECT DISTINCT mecanico_asignado AS nombre FROM servicios WHERE taller_id = $1 AND mecanico_asignado IS NOT NULL AND TRIM(mecanico_asignado) != '' ORDER BY mecanico_asignado ASC`,
+        [req.tallerId]
+      ),
+      queryDB(
+        `SELECT username AS nombre FROM usuarios WHERE taller_id = $1 AND rol != 'superadmin' ORDER BY username ASC`,
+        [req.tallerId]
+      )
     ]);
 
     const mapa = new Map();
-    [...mecsSrv, ...users].forEach(item => {
+    [...mecsCat, ...mecsSrv, ...users].forEach(item => {
       const n = String(item.nombre || '').trim();
       if (n && !mapa.has(n.toLowerCase())) {
         mapa.set(n.toLowerCase(), n);
@@ -68,8 +76,8 @@ router.get('/api/mecanicos/lista', verificarToken, async (req, res) => {
   }
 });
 
-// Subida de evidencias fotográficas (con validación real de magic bytes)
-router.post('/api/evidencias/upload', verificarToken, uploadLimiter, (req, res) => {
+// Subida de evidencias fotográficas (aisladas por carpeta taller_id)
+router.post('/api/evidencias/upload', verificarToken, verificarTaller, uploadLimiter, (req, res) => {
   if (!uploadMiddleware) {
     return res.status(500).json({ error: 'Módulo de subida (multer) no instalado. Ejecuta npm install.' });
   }
@@ -93,7 +101,7 @@ router.post('/api/evidencias/upload', verificarToken, uploadLimiter, (req, res) 
     try {
       if (cloudinaryConfigurado) {
         const resultado = await subirBufferACloudinary(req.file.buffer, {
-          folder: PREFIJO_EVIDENCIAS_CLOUDINARY.replace(/\/$/, ''),
+          folder: `${PREFIJO_EVIDENCIAS_CLOUDINARY.replace(/\/$/, '')}/taller_${req.tallerId}`,
           maxWidth: 1280
         });
 
@@ -129,8 +137,8 @@ router.post('/api/evidencias/upload', verificarToken, uploadLimiter, (req, res) 
   });
 });
 
-// Eliminación controlada de evidencia en Cloudinary (bloquea IDOR sobre órdenes existentes/entregadas)
-router.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
+// Eliminación controlada de evidencia en Cloudinary (bloquea IDOR entre talleres y sobre órdenes entregadas)
+router.post('/api/evidencias/eliminar', verificarToken, verificarTaller, async (req, res) => {
   const publicId = String(req.body.public_id || '').trim();
   if (!publicId) {
     return res.json({ message: 'Eliminación local lista.' });
@@ -142,11 +150,14 @@ router.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
   try {
     const patron = `%${escaparLike(publicId)}%`;
     const refs = await queryDB(
-      `SELECT id, estado FROM servicios WHERE evidencias LIKE $1 ESCAPE '!' LIMIT 5`,
+      `SELECT id, taller_id, estado FROM servicios WHERE evidencias LIKE $1 ESCAPE '!' LIMIT 5`,
       [patron]
     );
 
     if (refs.length > 0) {
+      if (refs.some((r) => Number(r.taller_id) !== Number(req.tallerId))) {
+        return res.status(403).json({ error: 'No tienes permiso sobre esta evidencia.' });
+      }
       const esAdmin = req.usuario?.rol === 'admin';
       if (!esAdmin) {
         return res.status(403).json({
@@ -175,8 +186,8 @@ router.post('/api/evidencias/eliminar', verificarToken, async (req, res) => {
   }
 });
 
-// Garantiza que usuarios no-admin usen el precio oficial del catálogo de inventario
-async function aplicarPreciosAutoritativosInventarioTx(tx, refaccionesLista, esAdmin) {
+// Garantiza que usuarios no-admin usen el precio oficial del catálogo de inventario de su taller
+async function aplicarPreciosAutoritativosInventarioTx(tx, refaccionesLista, esAdmin, tallerId) {
   if (esAdmin || !Array.isArray(refaccionesLista) || refaccionesLista.length === 0) {
     return refaccionesLista;
   }
@@ -192,7 +203,10 @@ async function aplicarPreciosAutoritativosInventarioTx(tx, refaccionesLista, esA
 
   const preciosMap = new Map();
   for (const invId of invIds) {
-    const rows = await tx.query('SELECT id, precio FROM inventario WHERE id = $1', [invId]);
+    const rows = await tx.query('SELECT id, precio FROM inventario WHERE id = $1 AND taller_id = $2', [
+      invId,
+      tallerId
+    ]);
     if (rows.length > 0) {
       preciosMap.set(Number(rows[0].id), Number(rows[0].precio) || 0);
     }
@@ -213,8 +227,8 @@ async function aplicarPreciosAutoritativosInventarioTx(tx, refaccionesLista, esA
   });
 }
 
-// Crear orden de servicio / cotización (transaccional + recálculo de costo_piezas + RBAC + fecha_entrega)
-router.post('/api/servicios', verificarToken, async (req, res) => {
+// Crear orden de servicio / cotización (transaccional + aislado a req.tallerId)
+router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) => {
   const esAdmin = req.usuario?.rol === 'admin';
   const vehiculo_id = parseInt(req.body.vehiculo_id, 10);
   const fechaRaw = String(req.body.fecha || '').trim();
@@ -253,27 +267,31 @@ router.post('/api/servicios', verificarToken, async (req, res) => {
 
   try {
     const nuevaOrdenId = await withTransaction(async (tx) => {
-      const vehs = await tx.query('SELECT id FROM vehiculos WHERE id = $1', [vehiculo_id]);
+      const vehs = await tx.query('SELECT id FROM vehiculos WHERE id = $1 AND taller_id = $2', [
+        vehiculo_id,
+        req.tallerId
+      ]);
       if (vehs.length === 0) {
-        const err = new Error('El vehículo seleccionado no existe.');
+        const err = new Error('El vehículo seleccionado no existe en tu taller.');
         err.statusCode = 404;
         throw err;
       }
 
-      const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin);
+      const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin, req.tallerId);
       const refacciones = JSON.stringify(refaccionesLista);
       const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
       const mapaNuevo = debeDescontar ? extraerMapaCantidadesInventario(refaccionesLista) : new Map();
 
       if (mapaNuevo.size > 0) {
-        await ajustarStockInventarioTx(tx, new Map(), mapaNuevo);
+        await ajustarStockInventarioTx(tx, new Map(), mapaNuevo, req.tallerId);
       }
 
       const stock_descontado = debeDescontar ? 1 : 0;
       const rows = await tx.query(
-        `INSERT INTO servicios (vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias, mecanico_asignado, stock_descontado, inspeccion_dvi, porcentaje_comision, fecha_entrega, seguimiento_enviado)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $13, $14, $15, $16, $17, $18, $19, 0)`,
+        `INSERT INTO servicios (taller_id, vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias, mecanico_asignado, stock_descontado, inspeccion_dvi, porcentaje_comision, fecha_entrega, seguimiento_enviado)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, $14, $15, $16, $17, $18, $19, $20, 0)`,
         [
+          req.tallerId,
           vehiculo_id,
           fecha,
           diagnostico,
@@ -296,7 +314,7 @@ router.post('/api/servicios', verificarToken, async (req, res) => {
         ]
       );
 
-      await actualizarKilometrajeVehiculoSiMayor(vehiculo_id, kilometraje_ingreso, tx);
+      await actualizarKilometrajeVehiculoSiMayor(vehiculo_id, kilometraje_ingreso, tx, req.tallerId);
       return rows[0]?.id;
     });
 
@@ -310,8 +328,8 @@ router.post('/api/servicios', verificarToken, async (req, res) => {
   }
 });
 
-// Editar orden de servicio / cotización (transaccional + RBAC + protección contra sobrepago + limpieza Cloudinary)
-router.put('/api/servicios/:id', verificarToken, async (req, res) => {
+// Editar orden de servicio / cotización (aislado a req.tallerId)
+router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, res) => {
   const esAdmin = req.usuario?.rol === 'admin';
   const srvId = parseInt(req.params.id, 10);
   const fechaRaw = String(req.body.fecha || '').trim();
@@ -346,10 +364,10 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
   try {
     const publicIdsRemovidos = await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega FROM servicios WHERE id = $1 FOR UPDATE'
-        : 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega FROM servicios WHERE id = $1';
+        ? 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+        : 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2';
 
-      const existentes = await tx.query(selectSql, [srvId]);
+      const existentes = await tx.query(selectSql, [srvId, req.tallerId]);
       if (existentes.length === 0) {
         const err = new Error('Orden de servicio no encontrada.');
         err.statusCode = 404;
@@ -364,14 +382,14 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
         throw err;
       }
 
-      const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin);
+      const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin, req.tallerId);
       const refacciones = JSON.stringify(refaccionesLista);
       const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
 
       // Verificar pagos ya registrados para impedir bajar el total por debajo de lo cobrado o volver a Cotización
       const pagosSumRows = await tx.query(
-        'SELECT COALESCE(SUM(monto), 0) AS total_pagado FROM pagos_servicio WHERE servicio_id = $1',
-        [srvId]
+        'SELECT COALESCE(SUM(monto), 0) AS total_pagado FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2',
+        [srvId, req.tallerId]
       );
       const totalPagado = Number((Number(pagosSumRows[0]?.total_pagado) || 0).toFixed(2));
       const nuevoTotal = Number((costo_piezas + costo_mano_obra).toFixed(2));
@@ -403,7 +421,7 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
         ? extraerMapaCantidadesInventario(refaccionesLista)
         : new Map();
 
-      await ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo);
+      await ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo, req.tallerId);
 
       let tiempoInicioNuevo = String(ordenActual.tiempo_inicio || '').trim();
       let tiempoSegundosNuevo = Math.max(0, parseInt(ordenActual.tiempo_segundos, 10) || 0);
@@ -426,7 +444,7 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
              proximo_servicio_km = $10, proximo_motivo = $11, kilometraje_ingreso = $12,
              evidencias = $13, mecanico_asignado = $14, stock_descontado = $15,
              porcentaje_comision = $16, tiempo_inicio = $17, tiempo_segundos = $18, fecha_entrega = $19
-         WHERE id = $20`,
+         WHERE id = $20 AND taller_id = $21`,
         [
           fecha,
           diagnostico,
@@ -447,11 +465,12 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
           tiempoInicioNuevo,
           tiempoSegundosNuevo,
           fechaEntregaNueva,
-          srvId
+          srvId,
+          req.tallerId
         ]
       );
 
-      await actualizarKilometrajeVehiculoSiMayor(Number(ordenActual.vehiculo_id), kilometraje_ingreso, tx);
+      await actualizarKilometrajeVehiculoSiMayor(Number(ordenActual.vehiculo_id), kilometraje_ingreso, tx, req.tallerId);
 
       const idsAntes = extraerPublicIdsEvidencias(ordenActual.evidencias);
       const idsDespues = new Set(extraerPublicIdsEvidencias(evidencias));
@@ -480,8 +499,8 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
   }
 });
 
-// Cambio rápido de estado (transaccional + RBAC + stock + fecha_entrega)
-router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
+// Cambio rápido de estado (aislado a req.tallerId)
+router.put('/api/servicios/:id/estado', verificarToken, verificarTaller, async (req, res) => {
   const esAdmin = req.usuario?.rol === 'admin';
   const srvId = parseInt(req.params.id, 10);
   const estado = String(req.body.estado || '').trim();
@@ -496,10 +515,10 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
 
     await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 FOR UPDATE'
-        : 'SELECT id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1';
+        ? 'SELECT id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+        : 'SELECT id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2';
 
-      const existentes = await tx.query(selectSql, [srvId]);
+      const existentes = await tx.query(selectSql, [srvId, req.tallerId]);
       if (existentes.length === 0) {
         const err = new Error('Orden de servicio no encontrada.');
         err.statusCode = 404;
@@ -515,8 +534,8 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
 
       if (estado === 'Cotización') {
         const pagosSumRows = await tx.query(
-          'SELECT COALESCE(SUM(monto), 0) AS total_pagado FROM pagos_servicio WHERE servicio_id = $1',
-          [srvId]
+          'SELECT COALESCE(SUM(monto), 0) AS total_pagado FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2',
+          [srvId, req.tallerId]
         );
         if ((Number(pagosSumRows[0]?.total_pagado) || 0) > 0) {
           const err = new Error('No puedes regresar a Cotización una orden que ya tiene pagos registrados.');
@@ -534,7 +553,7 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
         const mapaNuevo = nuevoDescontado
           ? extraerMapaCantidadesInventario(ordenActual.refacciones)
           : new Map();
-        await ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo);
+        await ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo, req.tallerId);
       }
 
       let tiempoInicioNuevo = String(ordenActual.tiempo_inicio || '').trim();
@@ -552,8 +571,8 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
       }
 
       await tx.exec(
-        'UPDATE servicios SET estado = $1, editado_por = $2, stock_descontado = $3, tiempo_inicio = $4, tiempo_segundos = $5, fecha_entrega = $6 WHERE id = $7',
-        [estado, editado_por, nuevoDescontado ? 1 : 0, tiempoInicioNuevo, tiempoSegundosNuevo, fechaEntregaNueva, srvId]
+        'UPDATE servicios SET estado = $1, editado_por = $2, stock_descontado = $3, tiempo_inicio = $4, tiempo_segundos = $5, fecha_entrega = $6 WHERE id = $7 AND taller_id = $8',
+        [estado, editado_por, nuevoDescontado ? 1 : 0, tiempoInicioNuevo, tiempoSegundosNuevo, fechaEntregaNueva, srvId, req.tallerId]
       );
     });
 
@@ -578,8 +597,8 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
   }
 });
 
-// Guardar Inspección Digital Multipunto (DVI) de una orden
-router.put('/api/servicios/:id/dvi', verificarToken, async (req, res) => {
+// Guardar Inspección Digital Multipunto (DVI) de una orden del taller actual
+router.put('/api/servicios/:id/dvi', verificarToken, verificarTaller, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   if (Number.isNaN(srvId)) {
     return res.status(400).json({ error: 'ID de orden inválido.' });
@@ -597,8 +616,8 @@ router.put('/api/servicios/:id/dvi', verificarToken, async (req, res) => {
 
   try {
     const result = await execDB(
-      'UPDATE servicios SET inspeccion_dvi = $1, editado_por = $2 WHERE id = $3',
-      [dviSanitizado, req.usuario?.username || 'usuario', srvId]
+      'UPDATE servicios SET inspeccion_dvi = $1, editado_por = $2 WHERE id = $3 AND taller_id = $4',
+      [dviSanitizado, req.usuario?.username || 'usuario', srvId, req.tallerId]
     );
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Orden de servicio no encontrada.' });
@@ -630,10 +649,10 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
   try {
     const publicIdsLimpiar = await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, refacciones, evidencias, stock_descontado FROM servicios WHERE id = $1 FOR UPDATE'
-        : 'SELECT id, refacciones, evidencias, stock_descontado FROM servicios WHERE id = $1';
+        ? 'SELECT id, refacciones, evidencias, stock_descontado FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+        : 'SELECT id, refacciones, evidencias, stock_descontado FROM servicios WHERE id = $1 AND taller_id = $2';
 
-      const existentes = await tx.query(selectSql, [srvId]);
+      const existentes = await tx.query(selectSql, [srvId, req.tallerId]);
       if (existentes.length === 0) {
         const err = new Error('Orden de servicio no encontrada.');
         err.statusCode = 404;
@@ -644,11 +663,11 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
       if (Number(orden.stock_descontado) === 1) {
         const mapaDevolver = extraerMapaCantidadesInventario(orden.refacciones);
         if (mapaDevolver.size > 0) {
-          await ajustarStockInventarioTx(tx, mapaDevolver, new Map());
+          await ajustarStockInventarioTx(tx, mapaDevolver, new Map(), req.tallerId);
         }
       }
 
-      await tx.exec('DELETE FROM servicios WHERE id = $1', [srvId]);
+      await tx.exec('DELETE FROM servicios WHERE id = $1 AND taller_id = $2', [srvId, req.tallerId]);
       return extraerPublicIdsEvidencias(orden.evidencias);
     });
 
@@ -670,15 +689,14 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
   }
 });
 
-// Alertas de mantenimiento preventivo (excluye Cotizaciones y recordatorios superados)
-// Por defecto muestra vencidos + próximos 45 días; soporta ?dias=30|45|90|180|todos
-router.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
+// Alertas de mantenimiento preventivo del taller actual
+router.get('/api/alertas/mantenimiento', verificarToken, verificarTaller, async (req, res) => {
   const DIAS_ANTICIPACION_DEFAULT = 45;
   const rawDias = String(req.query.dias || '').trim().toLowerCase();
   const mostrarTodos = rawDias === 'todos' || rawDias === 'all';
 
   let filtroFechaSQL = '';
-  const params = [];
+  const params = [req.tallerId];
   if (!mostrarTodos) {
     const parsed = parseInt(rawDias, 10);
     const dias =
@@ -687,7 +705,7 @@ router.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
         : DIAS_ANTICIPACION_DEFAULT;
     const fechaLimite = sumarDiasAFechaLocalISO(dias);
     params.push(fechaLimite);
-    filtroFechaSQL = 'AND s.proximo_servicio_fecha <= $1';
+    filtroFechaSQL = 'AND s.proximo_servicio_fecha <= $2';
   }
 
   try {
@@ -699,14 +717,16 @@ router.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
        FROM servicios s
        JOIN vehiculos v ON s.vehiculo_id = v.id
        JOIN clientes c ON v.cliente_id = c.id
-       WHERE s.proximo_servicio_fecha IS NOT NULL
+       WHERE s.taller_id = $1
+         AND s.proximo_servicio_fecha IS NOT NULL
          AND TRIM(s.proximo_servicio_fecha) != ''
          ${filtroFechaSQL}
          AND s.estado != 'Cotización'
          AND NOT EXISTS (
            SELECT 1
            FROM servicios s2
-           WHERE s2.vehiculo_id = s.vehiculo_id
+           WHERE s2.taller_id = s.taller_id
+             AND s2.vehiculo_id = s.vehiculo_id
              AND s2.id != s.id
              AND s2.estado != 'Cotización'
              AND (s2.fecha > s.fecha OR (s2.fecha = s.fecha AND s2.id > s.id))
@@ -729,13 +749,17 @@ router.get('/api/alertas/mantenimiento', verificarToken, async (req, res) => {
   }
 });
 
-router.put('/api/servicios/:id/aviso-enviado', verificarToken, async (req, res) => {
+router.put('/api/servicios/:id/aviso-enviado', verificarToken, verificarTaller, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   const enviado = req.body.enviado ? 1 : 0;
   if (Number.isNaN(srvId)) return res.status(400).json({ error: 'ID de servicio inválido.' });
 
   try {
-    const result = await execDB('UPDATE servicios SET aviso_enviado = $1 WHERE id = $2', [enviado, srvId]);
+    const result = await execDB('UPDATE servicios SET aviso_enviado = $1 WHERE id = $2 AND taller_id = $3', [
+      enviado,
+      srvId,
+      req.tallerId
+    ]);
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Servicio no encontrado.' });
     }
@@ -746,8 +770,8 @@ router.put('/api/servicios/:id/aviso-enviado', verificarToken, async (req, res) 
   }
 });
 
-// Seguimiento post-servicio + solicitud de reseñas en Google Maps (órdenes entregadas en los últimos 30 días)
-router.get('/api/alertas/post-servicio', verificarToken, async (req, res) => {
+// Seguimiento post-servicio del taller actual
+router.get('/api/alertas/post-servicio', verificarToken, verificarTaller, async (req, res) => {
   const fechaDesde = sumarDiasAFechaLocalISO(-30);
   const fechaHoy = obtenerFechaLocalISO();
 
@@ -760,14 +784,15 @@ router.get('/api/alertas/post-servicio', verificarToken, async (req, res) => {
        FROM servicios s
        JOIN vehiculos v ON s.vehiculo_id = v.id
        JOIN clientes c ON v.cliente_id = c.id
-       WHERE s.estado = 'Entregado'
-         AND (CASE WHEN s.fecha_entrega IS NOT NULL AND TRIM(s.fecha_entrega) != '' THEN s.fecha_entrega ELSE s.fecha END) >= $1
-         AND (CASE WHEN s.fecha_entrega IS NOT NULL AND TRIM(s.fecha_entrega) != '' THEN s.fecha_entrega ELSE s.fecha END) <= $2
+       WHERE s.taller_id = $1
+         AND s.estado = 'Entregado'
+         AND (CASE WHEN s.fecha_entrega IS NOT NULL AND TRIM(s.fecha_entrega) != '' THEN s.fecha_entrega ELSE s.fecha END) >= $2
+         AND (CASE WHEN s.fecha_entrega IS NOT NULL AND TRIM(s.fecha_entrega) != '' THEN s.fecha_entrega ELSE s.fecha END) <= $3
        ORDER BY COALESCE(s.seguimiento_enviado, 0) ASC,
                 (CASE WHEN s.fecha_entrega IS NOT NULL AND TRIM(s.fecha_entrega) != '' THEN s.fecha_entrega ELSE s.fecha END) DESC,
                 s.id DESC
        LIMIT 100`,
-      [fechaDesde, fechaHoy]
+      [req.tallerId, fechaDesde, fechaHoy]
     );
 
     res.json(
@@ -783,13 +808,16 @@ router.get('/api/alertas/post-servicio', verificarToken, async (req, res) => {
   }
 });
 
-router.put('/api/servicios/:id/seguimiento-enviado', verificarToken, async (req, res) => {
+router.put('/api/servicios/:id/seguimiento-enviado', verificarToken, verificarTaller, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   const enviado = req.body.enviado ? 1 : 0;
   if (Number.isNaN(srvId)) return res.status(400).json({ error: 'ID de servicio inválido.' });
 
   try {
-    const result = await execDB('UPDATE servicios SET seguimiento_enviado = $1 WHERE id = $2', [enviado, srvId]);
+    const result = await execDB(
+      'UPDATE servicios SET seguimiento_enviado = $1 WHERE id = $2 AND taller_id = $3',
+      [enviado, srvId, req.tallerId]
+    );
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Servicio no encontrado.' });
     }
@@ -800,8 +828,8 @@ router.put('/api/servicios/:id/seguimiento-enviado', verificarToken, async (req,
   }
 });
 
-// Tablero visual de patio (conteos + órdenes activas SIN transferir columna evidencias/Base64)
-router.get('/api/servicios/patio/tablero', verificarToken, async (req, res) => {
+// Tablero visual de patio del taller actual
+router.get('/api/servicios/patio/tablero', verificarToken, verificarTaller, async (req, res) => {
   try {
     const [resumenRows, activosRows] = await Promise.all([
       queryDB(
@@ -811,7 +839,9 @@ router.get('/api/servicios/patio/tablero', verificarToken, async (req, res) => {
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
          JOIN clientes c ON v.cliente_id = c.id
-         GROUP BY s.estado`
+         WHERE s.taller_id = $1
+         GROUP BY s.estado`,
+        [req.tallerId]
       ),
       queryDB(
         `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
@@ -825,8 +855,9 @@ router.get('/api/servicios/patio/tablero', verificarToken, async (req, res) => {
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
          JOIN clientes c ON v.cliente_id = c.id
-         WHERE s.estado IN ('Cotización', 'En Proceso', 'Completado')
-         ORDER BY s.fecha DESC, s.id DESC`
+         WHERE s.taller_id = $1 AND s.estado IN ('Cotización', 'En Proceso', 'Completado')
+         ORDER BY s.fecha DESC, s.id DESC`,
+        [req.tallerId]
       )
     ]);
 
@@ -861,8 +892,8 @@ router.get('/api/servicios/patio/tablero', verificarToken, async (req, res) => {
   }
 });
 
-// Control de patio en Vista Lista (con búsqueda, filtro de mecánico, ordenamiento y paginación en BD)
-router.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => {
+// Control de patio en Vista Lista del taller actual
+router.get('/api/servicios/estado/:estado', verificarToken, verificarTaller, async (req, res) => {
   const estado = req.params.estado;
   if (!ESTADOS_VALIDOS.includes(estado)) {
     return res.status(400).json({ error: 'Estado de servicio no válido.' });
@@ -878,8 +909,8 @@ router.get('/api/servicios/estado/:estado', verificarToken, async (req, res) => 
   const orden = String(req.query.orden || 'recientes').trim();
   const filtroPago = String(req.query.pago || 'todos').trim().toLowerCase();
 
-  const condiciones = ['s.estado = $1'];
-  const params = [estado];
+  const condiciones = ['s.taller_id = $1', 's.estado = $2'];
+  const params = [req.tallerId, estado];
 
   if (filtroPago === 'por_pagar' || filtroPago === 'pendiente') {
     condiciones.push(

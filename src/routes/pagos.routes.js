@@ -1,7 +1,7 @@
 const express = require('express');
 const { METODOS_PAGO_VALIDOS } = require('../config/env');
 const { queryDB, execDB, withTransaction } = require('../db');
-const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { verificarToken, verificarTaller, verificarAdmin } = require('../middleware/auth');
 const { obtenerFechaLocalISO, esFechaISOSimple, parseNumeroNoNegativo } = require('../utils/validators');
 const { registrarAuditoria } = require('../services/audit.service');
 
@@ -29,22 +29,25 @@ function calcularResumenPagos(servicio, pagosRows) {
   };
 }
 
-// Listar pagos / anticipos de una orden
-router.get('/api/servicios/:id/pagos', verificarToken, async (req, res) => {
+// Listar pagos / anticipos de una orden del taller actual
+router.get('/api/servicios/:id/pagos', verificarToken, verificarTaller, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   if (Number.isNaN(srvId)) {
     return res.status(400).json({ error: 'ID de orden inválido.' });
   }
 
   try {
-    const srvs = await queryDB('SELECT id, costo_piezas, costo_mano_obra, estado FROM servicios WHERE id = $1', [srvId]);
+    const srvs = await queryDB(
+      'SELECT id, costo_piezas, costo_mano_obra, estado FROM servicios WHERE id = $1 AND taller_id = $2',
+      [srvId, req.tallerId]
+    );
     if (srvs.length === 0) {
       return res.status(404).json({ error: 'Orden de servicio no encontrada.' });
     }
 
     const pagos = await queryDB(
-      'SELECT id, servicio_id, fecha, monto, metodo_pago, referencia, notas, registrado_por, fecha_creacion FROM pagos_servicio WHERE servicio_id = $1 ORDER BY fecha DESC, id DESC',
-      [srvId]
+      'SELECT id, servicio_id, fecha, monto, metodo_pago, referencia, notas, registrado_por, fecha_creacion FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2 ORDER BY fecha DESC, id DESC',
+      [srvId, req.tallerId]
     );
 
     const pagosLimpios = pagos.map(p => ({ ...p, monto: Number(p.monto) || 0 }));
@@ -59,8 +62,8 @@ router.get('/api/servicios/:id/pagos', verificarToken, async (req, res) => {
   }
 });
 
-// Registrar anticipo o abono parcial (transaccional para evitar sobrecobro simultáneo)
-router.post('/api/servicios/:id/pagos', verificarToken, async (req, res) => {
+// Registrar anticipo o abono parcial (transaccional y aislado por taller_id)
+router.post('/api/servicios/:id/pagos', verificarToken, verificarTaller, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   const monto = parseNumeroNoNegativo(req.body.monto, 0);
   const metodo_pago = METODOS_PAGO_VALIDOS.includes(req.body.metodo_pago) ? req.body.metodo_pago : 'Efectivo';
@@ -83,17 +86,20 @@ router.post('/api/servicios/:id/pagos', verificarToken, async (req, res) => {
   try {
     const resultado = await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, costo_piezas, costo_mano_obra, estado FROM servicios WHERE id = $1 FOR UPDATE'
-        : 'SELECT id, costo_piezas, costo_mano_obra, estado FROM servicios WHERE id = $1';
+        ? 'SELECT id, costo_piezas, costo_mano_obra, estado FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+        : 'SELECT id, costo_piezas, costo_mano_obra, estado FROM servicios WHERE id = $1 AND taller_id = $2';
 
-      const srvs = await tx.query(selectSql, [srvId]);
+      const srvs = await tx.query(selectSql, [srvId, req.tallerId]);
       if (srvs.length === 0) {
         const err = new Error('Orden de servicio no encontrada.');
         err.statusCode = 404;
         throw err;
       }
 
-      const pagosPrev = await tx.query('SELECT monto FROM pagos_servicio WHERE servicio_id = $1', [srvId]);
+      const pagosPrev = await tx.query(
+        'SELECT monto FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2',
+        [srvId, req.tallerId]
+      );
       const resumenPrev = calcularResumenPagos(srvs[0], pagosPrev);
 
       if (resumenPrev.total_orden <= 0) {
@@ -110,14 +116,14 @@ router.post('/api/servicios/:id/pagos', verificarToken, async (req, res) => {
       }
 
       const ins = await tx.query(
-        `INSERT INTO pagos_servicio (servicio_id, fecha, monto, metodo_pago, referencia, notas, registrado_por)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [srvId, fecha, monto, metodo_pago, referencia, notas, registrado_por]
+        `INSERT INTO pagos_servicio (taller_id, servicio_id, fecha, monto, metodo_pago, referencia, notas, registrado_por)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [req.tallerId, srvId, fecha, monto, metodo_pago, referencia, notas, registrado_por]
       );
 
       const pagosFinales = await tx.query(
-        'SELECT id, servicio_id, fecha, monto, metodo_pago, referencia, notas, registrado_por, fecha_creacion FROM pagos_servicio WHERE servicio_id = $1 ORDER BY fecha DESC, id DESC',
-        [srvId]
+        'SELECT id, servicio_id, fecha, monto, metodo_pago, referencia, notas, registrado_por, fecha_creacion FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2 ORDER BY fecha DESC, id DESC',
+        [srvId, req.tallerId]
       );
       const pagosLimpios = pagosFinales.map(p => ({ ...p, monto: Number(p.monto) || 0 }));
 
@@ -148,7 +154,7 @@ router.post('/api/servicios/:id/pagos', verificarToken, async (req, res) => {
   }
 });
 
-// Eliminar pago erróneo (solo admin)
+// Eliminar pago erróneo (solo admin del taller)
 router.delete('/api/pagos/:id', verificarToken, verificarAdmin, async (req, res) => {
   const pagoId = parseInt(req.params.id, 10);
   if (Number.isNaN(pagoId)) {
@@ -156,11 +162,14 @@ router.delete('/api/pagos/:id', verificarToken, verificarAdmin, async (req, res)
   }
 
   try {
-    const existentes = await queryDB('SELECT id, servicio_id, monto, metodo_pago FROM pagos_servicio WHERE id = $1', [pagoId]);
+    const existentes = await queryDB(
+      'SELECT id, servicio_id, monto, metodo_pago FROM pagos_servicio WHERE id = $1 AND taller_id = $2',
+      [pagoId, req.tallerId]
+    );
     if (existentes.length === 0) {
       return res.status(404).json({ error: 'Pago no encontrado.' });
     }
-    await execDB('DELETE FROM pagos_servicio WHERE id = $1', [pagoId]);
+    await execDB('DELETE FROM pagos_servicio WHERE id = $1 AND taller_id = $2', [pagoId, req.tallerId]);
     await registrarAuditoria({
       req,
       accion: 'PAGO_ELIMINADO',

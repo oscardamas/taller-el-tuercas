@@ -59,6 +59,7 @@ function firmarTokenUsuario(user) {
       id: Number(user.id),
       username: user.username,
       rol: user.rol,
+      taller_id: user.taller_id ? Number(user.taller_id) : null,
       pv: generarHuellaPassword(user.password)
     },
     SECRET_KEY,
@@ -66,7 +67,7 @@ function firmarTokenUsuario(user) {
   );
 }
 
-// Verifica JWT + existencia activa del usuario + revocación inmediata si cambió su contraseña (sin alterar esquema BD)
+// Verifica JWT + usuario activo + taller no bloqueado + revocación inmediata si cambió contraseña
 const verificarToken = async (req, res, next) => {
   const authHeader = req.headers['authorization'];
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -87,21 +88,60 @@ const verificarToken = async (req, res, next) => {
       return res.status(401).json({ error: 'Sesión inválida.' });
     }
 
-    const users = await queryDB('SELECT id, username, rol, password FROM usuarios WHERE id = $1', [userId]);
+    const users = await queryDB(
+      `SELECT u.id, u.username, u.rol, u.password, u.taller_id, u.activo, u.es_principal,
+              t.id AS taller_existe, t.nombre AS taller_nombre, t.activo AS taller_activo,
+              t.onboarding_completado, t.motivo_bloqueo
+       FROM usuarios u
+       LEFT JOIN talleres t ON t.id = u.taller_id
+       WHERE u.id = $1`,
+      [userId]
+    );
     if (users.length === 0) {
       return res.status(401).json({ error: 'Tu usuario ya no está activo. Inicia sesión nuevamente.' });
     }
 
     const user = users[0];
+    if (Number(user.activo) === 0) {
+      return res.status(403).json({
+        error: 'Tu cuenta de usuario ha sido suspendida por el administrador.',
+        codigo: 'USUARIO_BLOQUEADO'
+      });
+    }
+
     if (!decoded.pv || decoded.pv !== generarHuellaPassword(user.password)) {
       return res.status(401).json({ error: 'Tu contraseña fue actualizada. Inicia sesión nuevamente.' });
+    }
+
+    const esSuper = user.rol === 'superadmin';
+    if (!esSuper) {
+      if (!user.taller_id || !user.taller_existe) {
+        return res.status(403).json({
+          error: 'El taller asignado a tu cuenta ya no existe en el sistema.',
+          codigo: 'TALLER_INEXISTENTE'
+        });
+      }
+      if (Number(user.taller_activo) !== 1) {
+        const motivo = String(user.motivo_bloqueo || '').trim();
+        return res.status(403).json({
+          error: motivo
+            ? `El acceso de este taller está bloqueado: ${motivo}`
+            : 'El acceso de este taller ha sido suspendido por el administrador del sistema.',
+          codigo: 'TALLER_BLOQUEADO'
+        });
+      }
     }
 
     req.usuario = {
       id: Number(user.id),
       username: user.username,
-      rol: user.rol
+      rol: user.rol,
+      taller_id: esSuper ? null : Number(user.taller_id),
+      es_principal: Number(user.es_principal) === 1,
+      taller_nombre: esSuper ? 'Administración del Sistema' : String(user.taller_nombre || ''),
+      onboarding_completado: esSuper ? true : Number(user.onboarding_completado) === 1
     };
+    req.tallerId = req.usuario.taller_id;
     next();
   } catch (err) {
     console.error('Error validando sesión activa:', err.message);
@@ -109,9 +149,23 @@ const verificarToken = async (req, res, next) => {
   }
 };
 
+const verificarTaller = (req, res, next) => {
+  if (!req.usuario || req.usuario.rol === 'superadmin' || !req.tallerId) {
+    return res.status(403).json({ error: 'Esta acción solo está disponible dentro de la sesión de un taller.' });
+  }
+  next();
+};
+
 const verificarAdmin = (req, res, next) => {
-  if (!req.usuario || req.usuario.rol !== 'admin') {
-    return res.status(403).json({ error: 'No tienes permisos de Administrador.' });
+  if (!req.usuario || req.usuario.rol !== 'admin' || !req.tallerId) {
+    return res.status(403).json({ error: 'No tienes permisos de Administrador del taller.' });
+  }
+  next();
+};
+
+const verificarSuperAdmin = (req, res, next) => {
+  if (!req.usuario || req.usuario.rol !== 'superadmin') {
+    return res.status(403).json({ error: 'Acceso exclusivo para el Super-Administrador del sistema.' });
   }
   next();
 };
@@ -123,5 +177,7 @@ module.exports = {
   vinLimiter,
   firmarTokenUsuario,
   verificarToken,
-  verificarAdmin
+  verificarTaller,
+  verificarAdmin,
+  verificarSuperAdmin
 };

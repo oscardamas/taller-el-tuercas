@@ -19,8 +19,8 @@ let server;
 let baseUrl;
 let adminToken;
 
-async function reqJson(ruta, { method = 'GET', token = null, body = undefined } = {}) {
-  const headers = {};
+async function reqJson(ruta, { method = 'GET', token = null, body = undefined, headers: extraHeaders = {} } = {}) {
+  const headers = { ...extraHeaders };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${baseUrl}${ruta}`, {
@@ -1254,10 +1254,198 @@ test('P2/P3: Auditoría persistente, Respaldo JSON sin hashes, teléfono normali
   await reqJson(`/api/usuarios/${empRow.id}`, { method: 'DELETE', token: adminToken });
 });
 
+test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, claves visibles, bloqueo y borrado', async () => {
+  // 1. Admin de taller NO puede entrar en modo superadmin (403)
+  const badSuper = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'admin', password: 'AdminPasswordNueva2026!', modo: 'superadmin' }
+  });
+  assert.equal(badSuper.status, 403);
+
+  // 2. Super-Admin inicia sesión en modo Administración del Sistema
+  const saLogin = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'superadmin', password: 'SuperAdmin2026!', modo: 'superadmin' }
+  });
+  assert.equal(saLogin.status, 200);
+  assert.equal(saLogin.data.rol, 'superadmin');
+  const saToken = saLogin.data.token;
+
+  // Admin de taller no puede acceder a /api/superadmin/*
+  const noSa = await reqJson('/api/superadmin/resumen', { token: adminToken });
+  assert.equal(noSa.status, 403);
+
+  // 3. Super-Admin crea Taller #2 independiente con su administrador principal
+  const crearT2 = await reqJson('/api/superadmin/talleres', {
+    method: 'POST',
+    token: saToken,
+    body: {
+      nombre: 'Taller Automotriz Norte',
+      notas: 'Plan Empresarial',
+      admin_username: 'admin_norte',
+      admin_password: 'NortePass123!',
+      tema_default: 'dark'
+    }
+  });
+  assert.equal(crearT2.status, 201);
+  const taller2Id = crearT2.data.id;
+  assert.ok(taller2Id >= 2);
+
+  // 4. Primer login de admin_norte: entra a Taller #2 con onboarding_completado = false
+  const t2Login = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'admin_norte', password: 'NortePass123!', modo: 'taller' }
+  });
+  assert.equal(t2Login.status, 200);
+  assert.equal(t2Login.data.taller_id, taller2Id);
+  assert.equal(t2Login.data.onboarding_completado, false);
+  let t2Token = t2Login.data.token;
+
+  // Onboarding exige al menos 1 mecánico
+  const onbFail = await reqJson('/api/onboarding/completar', {
+    method: 'POST',
+    token: t2Token,
+    body: { nombre_taller: 'Taller Norte Pro', mecanicos: [] }
+  });
+  assert.equal(onbFail.status, 400);
+
+  // Completar asistente inicial con identidad, datos fiscales, 1 mecánico y 3 paquetes básicos
+  const onbOk = await reqJson('/api/onboarding/completar', {
+    method: 'POST',
+    token: t2Token,
+    body: {
+      nombre_taller: 'Taller Norte Pro',
+      subtitulo: 'Especialistas en Frenos y Afinación',
+      telefono: '8112223344',
+      direccion: 'Av. Universidad 450, Monterrey',
+      rfc: 'TNP200101AB1',
+      razon_social: 'TALLER NORTE PRO SA DE CV',
+      regimen_fiscal: '601 - General de Ley Personas Morales',
+      codigo_postal_fiscal: '64000',
+      tema_default: 'dark',
+      mecanicos: [{ nombre: 'Miguel Norte', especialidad: 'Afinación y Frenos', porcentaje_comision: 15 }],
+      paquetes: [
+        { nombre: 'Afinación Mayor / Menor', descripcion_diagnostico: 'Afinación', trabajo_realizado: 'Cambio de aceite y filtros', costo_mano_obra: 650, proximo_meses: 6, proximo_km_delta: 10000 },
+        { nombre: 'Servicio de Frenos', descripcion_diagnostico: 'Frenos', trabajo_realizado: 'Cambio de balatas', costo_mano_obra: 550, proximo_meses: 6, proximo_km_delta: 10000 },
+        { nombre: 'Diagnóstico Computarizado OBD-II', descripcion_diagnostico: 'Escaneo', trabajo_realizado: 'Lectura de códigos DTC', costo_mano_obra: 350 }
+      ]
+    }
+  });
+  assert.equal(onbOk.status, 200);
+  assert.equal(onbOk.data.onboarding_completado, true);
+  assert.equal(onbOk.data.mecanicos_creados, 1);
+  assert.equal(onbOk.data.paquetes_creados, 3);
+
+  // Verificar que Taller #2 ve su propio mecánico y paquetes, y CERO datos de Taller #1
+  const t2Mecs = await reqJson('/api/mecanicos/lista', { token: t2Token });
+  assert.equal(t2Mecs.status, 200);
+  assert.ok(t2Mecs.data.includes('Miguel Norte'));
+
+  const t2Pkgs = await reqJson('/api/paquetes', { token: t2Token });
+  assert.equal(t2Pkgs.status, 200);
+  assert.equal(t2Pkgs.data.length, 3);
+
+  const t2Patio = await reqJson('/api/servicios/patio/tablero', { token: t2Token });
+  assert.equal(t2Patio.status, 200);
+  assert.equal(t2Patio.data.activos.length, 0);
+
+  // 5. Aislamiento total: Taller #2 puede registrar el MISMO teléfono y MISMA placa que Taller #1
+  const cliT2 = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: t2Token,
+    body: { nombre: 'Cliente Aislado Norte', telefono: '5511223344' }
+  });
+  assert.equal(cliT2.status, 200);
+
+  const vehT2 = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: t2Token,
+    body: { cliente_id: cliT2.data.id, marca: 'Nissan', modelo: 'Versa', anio: 2024, placas: 'CIT-100', kilometraje: 12000 }
+  });
+  assert.equal(vehT2.status, 200);
+
+  // Intento cross-tenant: Taller #2 intenta leer cliente #1 de Taller #1 -> 404
+  const crossCli = await reqJson('/api/clientes/1/completo', { token: t2Token });
+  assert.equal(crossCli.status, 404);
+
+  // Respaldo JSON de Taller #2 solo contiene sus propios datos (1 cliente, 1 vehículo, 0 datos de Taller #1)
+  const respT2 = await reqJson('/api/admin/respaldo', { token: t2Token });
+  assert.equal(respT2.status, 200);
+  assert.equal(respT2.data.taller_id, taller2Id);
+  assert.equal(respT2.data.datos.clientes.length, 1);
+  assert.equal(respT2.data.datos.clientes[0].nombre, 'Cliente Aislado Norte');
+
+  // 6. Admin del Taller #2 crea su propio asistente y cambia su propia contraseña -> Super-Admin puede ver ambas
+  const asistT2 = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: t2Token,
+    body: { username: 'asist_norte', password: 'AsistNorte123!', rol: 'empleado' }
+  });
+  assert.equal(asistT2.status, 200);
+
+  const chPassT2 = await reqJson('/api/usuarios/cambiar-password', {
+    method: 'PUT',
+    token: t2Token,
+    body: { password_actual: 'NortePass123!', password_nueva: 'NorteNueva2026!' }
+  });
+  assert.equal(chPassT2.status, 200);
+  t2Token = chPassT2.data.token;
+
+  const saUsersT2 = await reqJson(`/api/superadmin/talleres/${taller2Id}/usuarios`, { token: saToken });
+  assert.equal(saUsersT2.status, 200);
+  const adminNorteRow = saUsersT2.data.usuarios.find((u) => u.username === 'admin_norte');
+  const asistNorteRow = saUsersT2.data.usuarios.find((u) => u.username === 'asist_norte');
+  assert.equal(adminNorteRow.password_visible, 'NorteNueva2026!');
+  assert.equal(asistNorteRow.password_visible, 'AsistNorte123!');
+
+  // 7. Super-Admin bloquea Taller #2 -> sesión activa queda bloqueada de inmediato (403) y login rechazado (403)
+  const bloqRes = await reqJson(`/api/superadmin/talleres/${taller2Id}/estado`, {
+    method: 'PUT',
+    token: saToken,
+    body: { activo: false, motivo_bloqueo: 'Pago pendiente' }
+  });
+  assert.equal(bloqRes.status, 200);
+
+  const reqBloqueado = await reqJson('/api/servicios/patio/tablero', { token: t2Token });
+  assert.equal(reqBloqueado.status, 403);
+  assert.equal(reqBloqueado.data.codigo, 'TALLER_BLOQUEADO');
+
+  const loginBloqueado = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'admin_norte', password: 'NorteNueva2026!', modo: 'taller' }
+  });
+  assert.equal(loginBloqueado.status, 403);
+
+  // 8. Super-Admin desbloquea Taller #2 -> vuelve a operar inmediatamente
+  const desbloqRes = await reqJson(`/api/superadmin/talleres/${taller2Id}/estado`, {
+    method: 'PUT',
+    token: saToken,
+    body: { activo: true }
+  });
+  assert.equal(desbloqRes.status, 200);
+
+  const reqOkDespues = await reqJson('/api/servicios/patio/tablero', { token: t2Token });
+  assert.equal(reqOkDespues.status, 200);
+
+  // 9. Super-Admin elimina Taller #2 -> datos eliminados sin afectar Taller #1
+  const delT2 = await reqJson(`/api/superadmin/talleres/${taller2Id}`, {
+    method: 'DELETE',
+    token: saToken
+  });
+  assert.equal(delT2.status, 200);
+
+  const resumenFinal = await reqJson('/api/superadmin/resumen', { token: saToken });
+  assert.equal(resumenFinal.status, 200);
+  assert.equal(resumenFinal.data.talleres.some((t) => t.id === taller2Id), false);
+  assert.ok(resumenFinal.data.talleres.some((t) => t.id === 1 && t.total_clientes >= 1));
+});
+
 test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí devuelven 429', async () => {
+  const headersIp = { 'X-Forwarded-For': '10.99.99.99' };
   for (let i = 0; i < 6; i++) {
     const ok = await reqJson('/api/login', {
       method: 'POST',
+      headers: headersIp,
       body: { username: 'admin', password: 'AdminPasswordNueva2026!' }
     });
     assert.equal(ok.status, 200);
@@ -1266,6 +1454,7 @@ test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí 
   for (let i = 0; i < 5; i++) {
     const fail = await reqJson('/api/login', {
       method: 'POST',
+      headers: headersIp,
       body: { username: 'admin', password: 'incorrecta' }
     });
     assert.equal(fail.status, 401);
@@ -1273,6 +1462,7 @@ test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí 
 
   const blocked = await reqJson('/api/login', {
     method: 'POST',
+    headers: headersIp,
     body: { username: 'admin', password: 'incorrecta' }
   });
   assert.equal(blocked.status, 429);

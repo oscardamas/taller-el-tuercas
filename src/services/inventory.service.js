@@ -1,5 +1,6 @@
-// Ajuste de stock atómico y transaccional (evita stock negativo y condiciones de carrera)
-async function ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo) {
+// Ajuste de stock atómico y transaccional aislado por taller_id (evita stock negativo y cruce entre talleres)
+async function ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo, tallerId = 1) {
+  const tId = Number(tallerId) || 1;
   const ids = Array.from(new Set([...mapaAnterior.keys(), ...mapaNuevo.keys()])).sort((a, b) => a - b);
   if (ids.length === 0) return;
 
@@ -21,10 +22,10 @@ async function ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo) {
   // Bloqueo de filas en orden determinístico (PostgreSQL FOR UPDATE) y validación previa
   for (const cambio of cambios) {
     const selectSql = tx.usePostgres
-      ? 'SELECT id, nombre, cantidad FROM inventario WHERE id = $1 FOR UPDATE'
-      : 'SELECT id, nombre, cantidad FROM inventario WHERE id = $1';
+      ? 'SELECT id, nombre, cantidad FROM inventario WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+      : 'SELECT id, nombre, cantidad FROM inventario WHERE id = $1 AND taller_id = $2';
 
-    const rows = await tx.query(selectSql, [cambio.prodId]);
+    const rows = await tx.query(selectSql, [cambio.prodId, tId]);
 
     if (cambio.delta > 0) {
       if (rows.length === 0) {
@@ -47,8 +48,8 @@ async function ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo) {
   for (const cambio of cambios) {
     if (cambio.delta > 0) {
       const res = await tx.exec(
-        'UPDATE inventario SET cantidad = cantidad - $1, fecha_actualizacion = CURRENT_TIMESTAMP WHERE id = $2 AND cantidad >= $3',
-        [cambio.delta, cambio.prodId, cambio.delta]
+        'UPDATE inventario SET cantidad = cantidad - $1, fecha_actualizacion = CURRENT_TIMESTAMP WHERE id = $2 AND taller_id = $3 AND cantidad >= $4',
+        [cambio.delta, cambio.prodId, tId, cambio.delta]
       );
       if (res.rowCount === 0) {
         const err = new Error(
@@ -60,8 +61,8 @@ async function ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo) {
     } else if (cambio.delta < 0) {
       // Si el producto ya fue eliminado del catálogo, ignorar devolución sin fallar
       await tx.exec(
-        'UPDATE inventario SET cantidad = cantidad + $1, fecha_actualizacion = CURRENT_TIMESTAMP WHERE id = $2',
-        [Math.abs(cambio.delta), cambio.prodId]
+        'UPDATE inventario SET cantidad = cantidad + $1, fecha_actualizacion = CURRENT_TIMESTAMP WHERE id = $2 AND taller_id = $3',
+        [Math.abs(cambio.delta), cambio.prodId, tId]
       );
     }
   }

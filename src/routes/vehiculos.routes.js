@@ -1,6 +1,6 @@
 const express = require('express');
 const { queryDB, execDB, withTransaction } = require('../db');
-const { verificarToken, verificarAdmin, vinLimiter } = require('../middleware/auth');
+const { verificarToken, verificarTaller, verificarAdmin, vinLimiter } = require('../middleware/auth');
 const {
   extraerMapaCantidadesInventario,
   combinarMapasInventario,
@@ -15,7 +15,7 @@ const { registrarAuditoria } = require('../services/audit.service');
 const router = express.Router();
 
 // Decodificador automático de VIN vía API pública gratuita de NHTSA
-router.get('/api/vehiculos/decodificar-vin/:vin', verificarToken, vinLimiter, async (req, res) => {
+router.get('/api/vehiculos/decodificar-vin/:vin', verificarToken, verificarTaller, vinLimiter, async (req, res) => {
   const vin = String(req.params.vin || '').trim().toUpperCase();
   if (!vin || vin.length !== 17 || !esVinValido(vin)) {
     return res.status(400).json({
@@ -77,7 +77,7 @@ router.get('/api/vehiculos/decodificar-vin/:vin', verificarToken, vinLimiter, as
   }
 });
 
-router.post('/api/vehiculos', verificarToken, async (req, res) => {
+router.post('/api/vehiculos', verificarToken, verificarTaller, async (req, res) => {
   const cliente_id = parseInt(req.body.cliente_id, 10);
   const marca = String(req.body.marca || '').trim().slice(0, 100);
   const modelo = String(req.body.modelo || '').trim().slice(0, 100);
@@ -98,26 +98,37 @@ router.post('/api/vehiculos', verificarToken, async (req, res) => {
   }
 
   try {
-    const clienteRows = await queryDB('SELECT id FROM clientes WHERE id = $1', [cliente_id]);
+    const clienteRows = await queryDB('SELECT id FROM clientes WHERE id = $1 AND taller_id = $2', [
+      cliente_id,
+      req.tallerId
+    ]);
     if (clienteRows.length === 0) {
-      return res.status(404).json({ error: 'El cliente seleccionado no existe.' });
+      return res.status(404).json({ error: 'El cliente seleccionado no existe en tu taller.' });
+    }
+
+    const dupPlaca = await queryDB(
+      'SELECT id FROM vehiculos WHERE taller_id = $1 AND UPPER(placas) = UPPER($2) LIMIT 1',
+      [req.tallerId, placas]
+    );
+    if (dupPlaca.length > 0) {
+      return res.status(400).json({ error: 'Esas placas ya están registradas en tu taller.' });
     }
 
     const rows = await queryDB(
-      'INSERT INTO vehiculos (cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-      [cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor]
+      'INSERT INTO vehiculos (taller_id, cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+      [req.tallerId, cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor]
     );
     res.json({ id: rows[0]?.id, message: 'Vehículo registrado.' });
   } catch (err) {
     console.error('Error registrando vehículo:', err.message);
     if (err.message.toLowerCase().includes('unique')) {
-      return res.status(400).json({ error: 'Esas placas ya están registradas en el sistema.' });
+      return res.status(400).json({ error: 'Esas placas ya están registradas en tu taller.' });
     }
     res.status(500).json({ error: 'Error al registrar el vehículo.' });
   }
 });
 
-router.put('/api/vehiculos/:id', verificarToken, async (req, res) => {
+router.put('/api/vehiculos/:id', verificarToken, verificarTaller, async (req, res) => {
   const vehId = parseInt(req.params.id, 10);
   const marca = String(req.body.marca || '').trim().slice(0, 100);
   const modelo = String(req.body.modelo || '').trim().slice(0, 100);
@@ -138,9 +149,17 @@ router.put('/api/vehiculos/:id', verificarToken, async (req, res) => {
   }
 
   try {
+    const dupPlaca = await queryDB(
+      'SELECT id FROM vehiculos WHERE taller_id = $1 AND UPPER(placas) = UPPER($2) AND id != $3 LIMIT 1',
+      [req.tallerId, placas, vehId]
+    );
+    if (dupPlaca.length > 0) {
+      return res.status(400).json({ error: 'Esas placas ya están registradas en otro vehículo de tu taller.' });
+    }
+
     const result = await execDB(
-      'UPDATE vehiculos SET marca = $1, modelo = $2, anio = $3, placas = $4, kilometraje = $5, vin = $6, motor = $7 WHERE id = $8',
-      [marca, modelo, anio, placas, kilometraje, vin, motor, vehId]
+      'UPDATE vehiculos SET marca = $1, modelo = $2, anio = $3, placas = $4, kilometraje = $5, vin = $6, motor = $7 WHERE id = $8 AND taller_id = $9',
+      [marca, modelo, anio, placas, kilometraje, vin, motor, vehId, req.tallerId]
     );
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Vehículo no encontrado.' });
@@ -155,7 +174,7 @@ router.put('/api/vehiculos/:id', verificarToken, async (req, res) => {
   }
 });
 
-// Eliminar vehículo (solo admin, con devolución transaccional de stock y limpieza de evidencias)
+// Eliminar vehículo (solo admin del taller, con devolución transaccional de stock y limpieza de evidencias)
 router.delete('/api/vehiculos/:id', verificarToken, verificarAdmin, async (req, res) => {
   const vehId = parseInt(req.params.id, 10);
   if (Number.isNaN(vehId)) {
@@ -164,7 +183,10 @@ router.delete('/api/vehiculos/:id', verificarToken, verificarAdmin, async (req, 
 
   try {
     const { publicIdsLimpiar, placas } = await withTransaction(async (tx) => {
-      const vehRows = await tx.query('SELECT id, placas FROM vehiculos WHERE id = $1', [vehId]);
+      const vehRows = await tx.query('SELECT id, placas FROM vehiculos WHERE id = $1 AND taller_id = $2', [
+        vehId,
+        req.tallerId
+      ]);
       if (vehRows.length === 0) {
         const err = new Error('Vehículo no encontrado.');
         err.statusCode = 404;
@@ -172,8 +194,8 @@ router.delete('/api/vehiculos/:id', verificarToken, verificarAdmin, async (req, 
       }
 
       const servicios = await tx.query(
-        'SELECT id, refacciones, evidencias, stock_descontado FROM servicios WHERE vehiculo_id = $1',
-        [vehId]
+        'SELECT id, refacciones, evidencias, stock_descontado FROM servicios WHERE vehiculo_id = $1 AND taller_id = $2',
+        [vehId, req.tallerId]
       );
 
       const mapasDevolver = [];
@@ -187,10 +209,10 @@ router.delete('/api/vehiculos/:id', verificarToken, verificarAdmin, async (req, 
 
       const mapaTotal = combinarMapasInventario(mapasDevolver);
       if (mapaTotal.size > 0) {
-        await ajustarStockInventarioTx(tx, mapaTotal, new Map());
+        await ajustarStockInventarioTx(tx, mapaTotal, new Map(), req.tallerId);
       }
 
-      await tx.exec('DELETE FROM vehiculos WHERE id = $1', [vehId]);
+      await tx.exec('DELETE FROM vehiculos WHERE id = $1 AND taller_id = $2', [vehId, req.tallerId]);
       return { publicIdsLimpiar: publicIds, placas: vehRows[0].placas };
     });
 

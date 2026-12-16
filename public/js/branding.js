@@ -7,10 +7,12 @@ import {
   leerJsonSeguro,
   setValorElemento,
   getValorElemento,
+  escapeHtml,
   comprimirImagenArchivo
 } from './utils.js';
 import { fetchSeguro } from './api.js';
 import { aplicarTema, cerrarModales, mostrarToast } from './ui.js';
+import { cargarListaMecanicos } from './mecanicos.js';
 
 export async function cargarConfiguracionPublica() {
   try {
@@ -26,12 +28,30 @@ export async function cargarConfiguracionPublica() {
   }
 }
 
+export async function cargarConfiguracionMiTaller() {
+  try {
+    const res = await fetchSeguro('/api/config/mi-taller');
+    if (!res.ok) return;
+    const cfg = await leerJsonSeguro(res);
+    aplicarBrandingTaller(cfg);
+    if (!localStorage.getItem('taller_tema') && cfg.tema_default) {
+      aplicarTema(cfg.tema_default, false);
+    }
+  } catch (e) {
+    console.warn('No se pudo cargar la configuración del taller actual.');
+  }
+}
+
 export function aplicarBrandingTaller(cfg = {}) {
   state.configTallerGlobal = {
     nombre_taller: String(cfg.nombre_taller || state.configTallerGlobal.nombre_taller || 'Tu Taller Mecánico').trim(),
     subtitulo: String(cfg.subtitulo || state.configTallerGlobal.subtitulo || '').trim(),
     telefono: String(cfg.telefono || '').trim(),
     direccion: String(cfg.direccion || '').trim(),
+    rfc: String(cfg.rfc || '').trim(),
+    razon_social: String(cfg.razon_social || '').trim(),
+    regimen_fiscal: String(cfg.regimen_fiscal || '').trim(),
+    codigo_postal_fiscal: String(cfg.codigo_postal_fiscal || '').trim(),
     logo_url: esUrlImagenSegura(cfg.logo_url) ? String(cfg.logo_url).trim() : '',
     logo_public_id: String(cfg.logo_public_id || '').trim(),
     tema_default: normalizarTema(cfg.tema_default),
@@ -142,6 +162,10 @@ export async function abrirModalConfigTaller() {
   setValorElemento('cfg-subtitulo', state.configTallerGlobal.subtitulo || '');
   setValorElemento('cfg-telefono', state.configTallerGlobal.telefono || '');
   setValorElemento('cfg-direccion', state.configTallerGlobal.direccion || '');
+  setValorElemento('cfg-rfc', state.configTallerGlobal.rfc || '');
+  setValorElemento('cfg-razon-social', state.configTallerGlobal.razon_social || '');
+  setValorElemento('cfg-regimen-fiscal', state.configTallerGlobal.regimen_fiscal || '');
+  setValorElemento('cfg-cp-fiscal', state.configTallerGlobal.codigo_postal_fiscal || '');
   setValorElemento('cfg-logo-url', state.configTallerGlobal.logo_url || '');
   setValorElemento('cfg-logo-public-id', state.configTallerGlobal.logo_public_id || '');
   setValorElemento('cfg-tema-default', normalizarTema(state.configTallerGlobal.tema_default));
@@ -152,10 +176,78 @@ export async function abrirModalConfigTaller() {
   const estado = document.getElementById('cfg-logo-estado');
   if (estado) estado.innerText = '';
   actualizarPreviewLogoFormulario(state.configTallerGlobal.logo_url || '');
+  cargarMecanicosConfig();
   const modal = document.getElementById('modal-config-taller');
   modal?.classList.remove('hidden');
   const content = modal?.querySelector('.modal-content');
   if (content) content.scrollTop = 0;
+}
+
+export async function cargarMecanicosConfig() {
+  const cont = document.getElementById('cfg-lista-mecanicos');
+  if (!cont) return;
+  try {
+    const res = await fetchSeguro('/api/mecanicos');
+    if (!res.ok) return;
+    const lista = await leerJsonSeguro(res);
+    if (!Array.isArray(lista) || lista.length === 0) {
+      cont.innerHTML = '<p style="font-size: 0.8rem; color: var(--text-muted); margin: 4px 0;">Sin mecánicos fijos registrados aún.</p>';
+      return;
+    }
+    cont.innerHTML = lista
+      .map(
+        (m) => `
+        <div class="ref-item" style="padding: 6px 10px;">
+          <span>👨‍🔧 <strong>${escapeHtml(m.nombre)}</strong>${m.especialidad ? ` <small style="color: var(--text-muted);">· ${escapeHtml(m.especialidad)}</small>` : ''}</span>
+          <button type="button" class="ref-item-btn-del" data-action="cfg-del-mecanico" data-mecanico-id="${Number(m.id)}">Quitar</button>
+        </div>
+      `
+      )
+      .join('');
+  } catch (e) {}
+}
+
+export async function agregarMecanicoConfig() {
+  const nombre = getValorElemento('cfg-nuevo-mec-nombre').trim();
+  const especialidad = getValorElemento('cfg-nuevo-mec-esp').trim();
+  if (nombre.length < 2) {
+    mostrarToast('Ingresa el nombre del mecánico (mín. 2 caracteres).', 'warning');
+    return;
+  }
+  try {
+    const res = await fetchSeguro('/api/mecanicos', {
+      method: 'POST',
+      body: JSON.stringify({ nombre, especialidad })
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      setValorElemento('cfg-nuevo-mec-nombre', '');
+      setValorElemento('cfg-nuevo-mec-esp', '');
+      mostrarToast(data.message || 'Mecánico agregado.', 'success', 2500);
+      cargarMecanicosConfig();
+      cargarListaMecanicos();
+    } else {
+      mostrarToast(data.error || 'No se pudo agregar el mecánico.', 'error');
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+export async function eliminarMecanicoConfig(mecId) {
+  try {
+    const res = await fetchSeguro(`/api/mecanicos/${Number(mecId)}`, { method: 'DELETE' });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      mostrarToast(data.message || 'Mecánico eliminado.', 'success', 2200);
+      cargarMecanicosConfig();
+      cargarListaMecanicos();
+    } else {
+      mostrarToast(data.error || 'No se pudo eliminar.', 'error');
+    }
+  } catch (err) {
+    console.error(err);
+  }
 }
 
 export function quitarLogoFormulario() {
@@ -241,6 +333,10 @@ export async function guardarConfigTaller(e) {
     subtitulo: getValorElemento('cfg-subtitulo').trim(),
     telefono: getValorElemento('cfg-telefono').trim(),
     direccion: getValorElemento('cfg-direccion').trim(),
+    rfc: getValorElemento('cfg-rfc').trim().toUpperCase(),
+    razon_social: getValorElemento('cfg-razon-social').trim(),
+    regimen_fiscal: getValorElemento('cfg-regimen-fiscal').trim(),
+    codigo_postal_fiscal: getValorElemento('cfg-cp-fiscal').trim(),
     logo_url: getValorElemento('cfg-logo-url').trim(),
     logo_public_id: getValorElemento('cfg-logo-public-id').trim(),
     tema_default: normalizarTema(getValorElemento('cfg-tema-default', 'slate')),

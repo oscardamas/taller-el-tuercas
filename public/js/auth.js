@@ -9,12 +9,60 @@ import {
 import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
 import { navegarA } from './navigation.js';
 import { cargarAlertasMantenimiento, cargarPostServicio } from './alertas.js';
-import { cargarEstadoInfraestructura } from './branding.js';
+import {
+  cargarConfiguracionPublica,
+  cargarConfiguracionMiTaller,
+  cargarEstadoInfraestructura
+} from './branding.js';
 import { cargarListaMecanicos } from './mecanicos.js';
 import { cargarInventario } from './inventario.js';
 import { cargarPaquetes } from './paquetes.js';
 import { cargarPatioCompleto } from './patio.js';
 import { cargarCitas } from './citas.js';
+import { cargarPanelSuperAdmin } from './superadmin.js';
+import { iniciarAsistenteOnboarding } from './onboarding.js';
+
+export function cambiarModoLogin(modo) {
+  const esSuper = modo === 'superadmin';
+  state.loginModo = esSuper ? 'superadmin' : 'taller';
+
+  const btnTaller = document.getElementById('login-mode-taller');
+  const btnSuper = document.getElementById('login-mode-superadmin');
+  if (btnTaller) {
+    btnTaller.classList.toggle('active', !esSuper);
+    btnTaller.setAttribute('aria-selected', !esSuper ? 'true' : 'false');
+  }
+  if (btnSuper) {
+    btnSuper.classList.toggle('active', esSuper);
+    btnSuper.setAttribute('aria-selected', esSuper ? 'true' : 'false');
+  }
+
+  const pill = document.getElementById('login-pill-label');
+  const titulo = document.getElementById('login-taller-titulo');
+  const sub = document.getElementById('login-taller-subtitulo');
+  const btnSubmit = document.getElementById('btn-login-submit');
+  const userInput = document.getElementById('login-user');
+
+  if (pill) {
+    pill.textContent = esSuper ? 'Administración del Sistema' : 'Acceso a Taller';
+    pill.classList.toggle('login-pill-superadmin', esSuper);
+  }
+  if (titulo) {
+    titulo.textContent = esSuper ? 'Panel Super-Administrador' : 'Iniciar Sesión';
+  }
+  if (sub) {
+    sub.textContent = esSuper
+      ? 'Control maestro de talleres, bloqueos, accesos y credenciales'
+      : 'Ingresa tus credenciales para acceder automáticamente a tu taller';
+  }
+  if (btnSubmit) {
+    btnSubmit.textContent = esSuper ? 'Acceder a Administración del Sistema' : 'Acceder a Mi Taller';
+  }
+  if (userInput) {
+    userInput.placeholder = esSuper ? 'Usuario superadmin' : 'Usuario de tu taller';
+    userInput.focus();
+  }
+}
 
 function aplicarVisibilidadRol(rol) {
   const esAdmin = rol === 'admin';
@@ -41,41 +89,19 @@ function aplicarVisibilidadRol(rol) {
   if (userAvatarEl) userAvatarEl.textContent = nombreMostrar.slice(0, 1).toUpperCase();
 }
 
-export async function verificarSesionActiva() {
+export function entrarAlTallerOperativo() {
   const loginOverlay = document.getElementById('login-overlay');
   const mainContainer = document.getElementById('main-container');
-
-  if (!state.token) {
-    loginOverlay?.classList.remove('hidden');
-    if (mainContainer) mainContainer.style.display = 'none';
-    return;
-  }
-
-  // Sincroniza rol y vigencia real del token contra la BD (evita confiar solo en localStorage)
-  try {
-    const res = await fetch('/api/auth/me', {
-      headers: { Authorization: `Bearer ${state.token}` }
-    });
-    if (res.status === 401) {
-      cerrarSesion();
-      return;
-    }
-    if (res.ok) {
-      const perfil = await leerJsonSeguro(res);
-      if (perfil && perfil.rol) {
-        state.rolUsuario = perfil.rol;
-        state.usuarioActual = perfil.username || '';
-        localStorage.setItem('taller_rol', state.rolUsuario);
-      }
-    }
-  } catch (e) {
-    // Si hay caída temporal de red, mantiene sesión local hasta próximo request
-  }
+  const saContainer = document.getElementById('superadmin-container');
+  const onbOverlay = document.getElementById('onboarding-overlay');
 
   loginOverlay?.classList.add('hidden');
+  saContainer?.classList.add('hidden');
+  onbOverlay?.classList.add('hidden');
   if (mainContainer) mainContainer.style.display = 'block';
-  aplicarVisibilidadRol(state.rolUsuario);
 
+  aplicarVisibilidadRol(state.rolUsuario);
+  cargarConfiguracionMiTaller();
   navegarA('vista-menu');
   cargarAlertasMantenimiento();
   cargarPostServicio();
@@ -85,6 +111,66 @@ export async function verificarSesionActiva() {
   cargarPaquetes(false);
   cargarPatioCompleto();
   cargarCitas(false);
+}
+
+export async function verificarSesionActiva() {
+  const loginOverlay = document.getElementById('login-overlay');
+  const mainContainer = document.getElementById('main-container');
+  const saContainer = document.getElementById('superadmin-container');
+  const onbOverlay = document.getElementById('onboarding-overlay');
+
+  if (!state.token) {
+    loginOverlay?.classList.remove('hidden');
+    saContainer?.classList.add('hidden');
+    onbOverlay?.classList.add('hidden');
+    if (mainContainer) mainContainer.style.display = 'none';
+    return;
+  }
+
+  // Sincroniza rol, vigencia y estado de taller/onboarding real desde la BD
+  try {
+    const res = await fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${state.token}` }
+    });
+    if (res.status === 401 || res.status === 403) {
+      const errData = await leerJsonSeguro(res);
+      cerrarSesion();
+      if (errData?.error) mostrarToast(errData.error, 'warning', 5000);
+      return;
+    }
+    if (res.ok) {
+      const perfil = await leerJsonSeguro(res);
+      if (perfil && perfil.rol) {
+        state.rolUsuario = perfil.rol;
+        state.usuarioActual = perfil.username || '';
+        state.tallerIdActual = perfil.taller_id ?? null;
+        state.tallerNombreActual = perfil.taller_nombre || '';
+        state.onboardingCompletado = perfil.onboarding_completado !== false;
+        localStorage.setItem('taller_rol', state.rolUsuario);
+      }
+    }
+  } catch (e) {
+    // Si hay caída temporal de red, mantiene sesión local hasta próximo request
+  }
+
+  if (state.rolUsuario === 'superadmin') {
+    loginOverlay?.classList.add('hidden');
+    onbOverlay?.classList.add('hidden');
+    if (mainContainer) mainContainer.style.display = 'none';
+    saContainer?.classList.remove('hidden');
+    cargarPanelSuperAdmin();
+    return;
+  }
+
+  if (!state.onboardingCompletado) {
+    loginOverlay?.classList.add('hidden');
+    saContainer?.classList.add('hidden');
+    if (mainContainer) mainContainer.style.display = 'none';
+    iniciarAsistenteOnboarding();
+    return;
+  }
+
+  entrarAlTallerOperativo();
 }
 
 export async function iniciarSesion(e) {
@@ -98,7 +184,7 @@ export async function iniciarSesion(e) {
     const res = await fetch('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password })
+      body: JSON.stringify({ username, password, modo: state.loginModo || 'taller' })
     });
     const data = await leerJsonSeguro(res);
 
@@ -106,13 +192,20 @@ export async function iniciarSesion(e) {
       state.token = data.token;
       state.rolUsuario = data.rol;
       state.usuarioActual = data.username || username;
+      state.tallerIdActual = data.taller_id ?? null;
+      state.tallerNombreActual = data.taller_nombre || '';
+      state.onboardingCompletado = data.onboarding_completado !== false;
       localStorage.setItem('taller_token', state.token);
       localStorage.setItem('taller_rol', state.rolUsuario);
       document.getElementById('form-login')?.reset();
       await verificarSesionActiva();
-      mostrarToast(`Bienvenido, ${state.usuarioActual}.`, 'success', 2500);
+      const destinoMsg =
+        data.rol === 'superadmin'
+          ? 'Bienvenido al Panel de Administración del Sistema.'
+          : `Bienvenido a ${data.taller_nombre || 'tu taller'}, ${state.usuarioActual}.`;
+      mostrarToast(destinoMsg, 'success', 3000);
     } else {
-      mostrarToast(data.error || 'Error al iniciar sesión.', 'error');
+      mostrarToast(data.error || 'Error al iniciar sesión.', 'error', 5000);
     }
   } catch (error) {
     console.error('Error en login:', error);
@@ -125,7 +218,7 @@ export async function iniciarSesion(e) {
 export function cerrarSesion() {
   cerrarModales();
   resetearEstadoSesion();
-  // Limpiar contenedores sensibles del DOM para evitar fugas entre usuarios en PC compartida
+  // Limpiar contenedores sensibles del DOM para evitar fugas entre talleres/usuarios
   [
     'resultados-busqueda',
     'rep-kpis',
@@ -140,6 +233,8 @@ export function cerrarSesion() {
     'gastos-tabla-contenedor',
     'citas-lista-contenedor',
     'auditoria-tabla-contenedor',
+    'sa-talleres-contenedor',
+    'sa-auditoria-contenedor',
     'exp-datos',
     'exp-vehiculos',
     'hist-lista-servicios'
@@ -150,9 +245,12 @@ export function cerrarSesion() {
   ['topbar-quick-search', 'input-buscar-telefono', 'patio-buscar', 'cita-filtro-buscar', 'gasto-filtro-buscar'].forEach(
     (id) => setValorElemento(id, '')
   );
+  document.getElementById('superadmin-container')?.classList.add('hidden');
+  document.getElementById('onboarding-overlay')?.classList.add('hidden');
   document.getElementById('login-overlay')?.classList.remove('hidden');
   const mainContainer = document.getElementById('main-container');
   if (mainContainer) mainContainer.style.display = 'none';
+  cargarConfiguracionPublica();
 }
 
 export async function abrirModalUsuarios() {

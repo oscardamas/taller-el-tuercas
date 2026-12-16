@@ -1,7 +1,7 @@
 const express = require('express');
 const { METODOS_PAGO_VALIDOS, CATEGORIAS_GASTO_VALIDAS } = require('../config/env');
 const { queryDB, execDB } = require('../db');
-const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { verificarToken, verificarTaller, verificarAdmin } = require('../middleware/auth');
 const {
   obtenerFechaLocalISO,
   esFechaISOSimple,
@@ -12,8 +12,8 @@ const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
-// Catálogo ligero de órdenes recientes y vehículos para vincular gastos en 1 clic
-router.get('/api/gastos/referencias', verificarToken, async (req, res) => {
+// Catálogo ligero de órdenes recientes y vehículos del taller actual
+router.get('/api/gastos/referencias', verificarToken, verificarTaller, async (req, res) => {
   try {
     const [ordenes, vehiculos] = await Promise.all([
       queryDB(
@@ -23,16 +23,20 @@ router.get('/api/gastos/referencias', verificarToken, async (req, res) => {
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
          JOIN clientes c ON v.cliente_id = c.id
+         WHERE s.taller_id = $1
          ORDER BY s.id DESC
-         LIMIT 120`
+         LIMIT 120`,
+        [req.tallerId]
       ),
       queryDB(
         `SELECT v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas,
                 c.id AS cliente_id, c.nombre AS cliente_nombre
          FROM vehiculos v
          JOIN clientes c ON v.cliente_id = c.id
+         WHERE v.taller_id = $1
          ORDER BY v.id DESC
-         LIMIT 200`
+         LIMIT 200`,
+        [req.tallerId]
       )
     ]);
 
@@ -48,8 +52,8 @@ router.get('/api/gastos/referencias', verificarToken, async (req, res) => {
   }
 });
 
-// Listado de gastos del taller con filtros por fecha, categoría, método, tipo y búsqueda
-router.get('/api/gastos', verificarToken, async (req, res) => {
+// Listado de gastos del taller actual
+router.get('/api/gastos', verificarToken, verificarTaller, async (req, res) => {
   const desde = String(req.query.desde || '').trim();
   const hasta = String(req.query.hasta || '').trim();
   const categoria = String(req.query.categoria || 'todas').trim();
@@ -65,8 +69,8 @@ router.get('/api/gastos', verificarToken, async (req, res) => {
   }
 
   const esAdmin = req.usuario?.rol === 'admin';
-  const condiciones = [];
-  const params = [];
+  const condiciones = ['g.taller_id = $1'];
+  const params = [req.tallerId];
 
   if (!esAdmin) {
     params.push(req.usuario?.username || '');
@@ -114,7 +118,7 @@ router.get('/api/gastos', verificarToken, async (req, res) => {
     )`);
   }
 
-  const whereSQL = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
+  const whereSQL = `WHERE ${condiciones.join(' AND ')}`;
 
   try {
     const [rows, resumenRows, catRows] = await Promise.all([
@@ -126,9 +130,9 @@ router.get('/api/gastos', verificarToken, async (req, res) => {
                 v.marca AS vehiculo_marca, v.modelo AS vehiculo_modelo, v.anio AS vehiculo_anio, v.placas AS vehiculo_placas,
                 c.id AS cliente_id, c.nombre AS cliente_nombre
          FROM gastos_taller g
-         LEFT JOIN servicios s ON g.servicio_id = s.id
-         LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id
-         LEFT JOIN clientes c ON v.cliente_id = c.id
+         LEFT JOIN servicios s ON g.servicio_id = s.id AND s.taller_id = g.taller_id
+         LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id AND v.taller_id = g.taller_id
+         LEFT JOIN clientes c ON v.cliente_id = c.id AND c.taller_id = g.taller_id
          ${whereSQL}
          ORDER BY g.fecha DESC, g.id DESC
          LIMIT 1000`,
@@ -142,9 +146,9 @@ router.get('/api/gastos', verificarToken, async (req, res) => {
                 COALESCE(SUM(CASE WHEN g.servicio_id IS NULL AND g.vehiculo_id IS NULL AND TRIM(COALESCE(g.vehiculo_referencia, '')) = '' THEN g.monto ELSE 0 END), 0) AS total_generales,
                 COALESCE(SUM(CASE WHEN g.servicio_id IS NULL AND g.vehiculo_id IS NULL AND TRIM(COALESCE(g.vehiculo_referencia, '')) = '' THEN 1 ELSE 0 END), 0) AS cantidad_generales
          FROM gastos_taller g
-         LEFT JOIN servicios s ON g.servicio_id = s.id
-         LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id
-         LEFT JOIN clientes c ON v.cliente_id = c.id
+         LEFT JOIN servicios s ON g.servicio_id = s.id AND s.taller_id = g.taller_id
+         LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id AND v.taller_id = g.taller_id
+         LEFT JOIN clientes c ON v.cliente_id = c.id AND c.taller_id = g.taller_id
          ${whereSQL}`,
         params
       ),
@@ -153,9 +157,9 @@ router.get('/api/gastos', verificarToken, async (req, res) => {
                 COUNT(*) AS cantidad,
                 COALESCE(SUM(g.monto), 0) AS total
          FROM gastos_taller g
-         LEFT JOIN servicios s ON g.servicio_id = s.id
-         LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id
-         LEFT JOIN clientes c ON v.cliente_id = c.id
+         LEFT JOIN servicios s ON g.servicio_id = s.id AND s.taller_id = g.taller_id
+         LEFT JOIN vehiculos v ON COALESCE(g.vehiculo_id, s.vehiculo_id) = v.id AND v.taller_id = g.taller_id
+         LEFT JOIN clientes c ON v.cliente_id = c.id AND c.taller_id = g.taller_id
          ${whereSQL}
          GROUP BY COALESCE(NULLIF(TRIM(g.categoria), ''), 'Administrativo y Otros')
          ORDER BY total DESC`,
@@ -202,7 +206,7 @@ router.get('/api/gastos', verificarToken, async (req, res) => {
   }
 });
 
-async function validarYNormalizarGasto(body) {
+async function validarYNormalizarGasto(body, tallerId) {
   const fechaRaw = String(body.fecha || '').trim();
   const fecha = fechaRaw ? fechaRaw : obtenerFechaLocalISO();
   if (!esFechaISOSimple(fecha)) {
@@ -256,9 +260,12 @@ async function validarYNormalizarGasto(body) {
   }
 
   if (servicio_id) {
-    const srvRows = await queryDB('SELECT id, vehiculo_id FROM servicios WHERE id = $1', [servicio_id]);
+    const srvRows = await queryDB('SELECT id, vehiculo_id FROM servicios WHERE id = $1 AND taller_id = $2', [
+      servicio_id,
+      tallerId
+    ]);
     if (srvRows.length === 0) {
-      return { error: `La orden de servicio #${servicio_id} no existe.` };
+      return { error: `La orden de servicio #${servicio_id} no existe en tu taller.` };
     }
     if (srvRows[0].vehiculo_id) {
       const vehOrden = Number(srvRows[0].vehiculo_id);
@@ -270,9 +277,12 @@ async function validarYNormalizarGasto(body) {
   }
 
   if (vehiculo_id) {
-    const vehRows = await queryDB('SELECT id FROM vehiculos WHERE id = $1', [vehiculo_id]);
+    const vehRows = await queryDB('SELECT id FROM vehiculos WHERE id = $1 AND taller_id = $2', [
+      vehiculo_id,
+      tallerId
+    ]);
     if (vehRows.length === 0) {
-      return { error: `El vehículo #${vehiculo_id} no existe.` };
+      return { error: `El vehículo #${vehiculo_id} no existe en tu taller.` };
     }
   }
 
@@ -294,10 +304,10 @@ async function validarYNormalizarGasto(body) {
   };
 }
 
-// Registrar nuevo gasto (admin y empleado con auditoría automática)
-router.post('/api/gastos', verificarToken, async (req, res) => {
+// Registrar nuevo gasto en el taller actual
+router.post('/api/gastos', verificarToken, verificarTaller, async (req, res) => {
   try {
-    const valid = await validarYNormalizarGasto(req.body || {});
+    const valid = await validarYNormalizarGasto(req.body || {}, req.tallerId);
     if (valid.error) {
       return res.status(400).json({ error: valid.error });
     }
@@ -306,13 +316,14 @@ router.post('/api/gastos', verificarToken, async (req, res) => {
 
     const result = await execDB(
       `INSERT INTO gastos_taller (
-         fecha, categoria, concepto, motivo, monto, metodo_pago,
+         taller_id, fecha, categoria, concepto, motivo, monto, metodo_pago,
          proveedor, comprobante, servicio_id, vehiculo_id, vehiculo_referencia,
          responsable, registrado_por
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        RETURNING id`,
       [
+        req.tallerId,
         d.fecha,
         d.categoria,
         d.concepto,
@@ -348,7 +359,7 @@ router.post('/api/gastos', verificarToken, async (req, res) => {
   }
 });
 
-// Editar gasto existente (solo admin)
+// Editar gasto existente del taller actual (solo admin)
 router.put('/api/gastos/:id', verificarToken, verificarAdmin, async (req, res) => {
   const gastoId = parseInt(req.params.id, 10);
   if (Number.isNaN(gastoId) || gastoId <= 0) {
@@ -356,7 +367,7 @@ router.put('/api/gastos/:id', verificarToken, verificarAdmin, async (req, res) =
   }
 
   try {
-    const valid = await validarYNormalizarGasto(req.body || {});
+    const valid = await validarYNormalizarGasto(req.body || {}, req.tallerId);
     if (valid.error) {
       return res.status(400).json({ error: valid.error });
     }
@@ -368,7 +379,7 @@ router.put('/api/gastos/:id', verificarToken, verificarAdmin, async (req, res) =
        SET fecha = $1, categoria = $2, concepto = $3, motivo = $4, monto = $5,
            metodo_pago = $6, proveedor = $7, comprobante = $8, servicio_id = $9,
            vehiculo_id = $10, vehiculo_referencia = $11, responsable = $12, editado_por = $13
-       WHERE id = $14`,
+       WHERE id = $14 AND taller_id = $15`,
       [
         d.fecha,
         d.categoria,
@@ -383,7 +394,8 @@ router.put('/api/gastos/:id', verificarToken, verificarAdmin, async (req, res) =
         d.vehiculo_referencia,
         d.responsable,
         editado_por,
-        gastoId
+        gastoId,
+        req.tallerId
       ]
     );
 
@@ -405,7 +417,7 @@ router.put('/api/gastos/:id', verificarToken, verificarAdmin, async (req, res) =
   }
 });
 
-// Eliminar gasto (solo admin)
+// Eliminar gasto del taller actual (solo admin)
 router.delete('/api/gastos/:id', verificarToken, verificarAdmin, async (req, res) => {
   const gastoId = parseInt(req.params.id, 10);
   if (Number.isNaN(gastoId) || gastoId <= 0) {
@@ -413,7 +425,10 @@ router.delete('/api/gastos/:id', verificarToken, verificarAdmin, async (req, res
   }
 
   try {
-    const result = await execDB('DELETE FROM gastos_taller WHERE id = $1', [gastoId]);
+    const result = await execDB('DELETE FROM gastos_taller WHERE id = $1 AND taller_id = $2', [
+      gastoId,
+      req.tallerId
+    ]);
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Gasto no encontrado.' });
     }

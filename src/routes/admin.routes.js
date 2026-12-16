@@ -8,15 +8,15 @@ const pkg = require('../../package.json');
 
 const router = express.Router();
 
-// Consulta de bitácora de auditoría (solo administrador)
+// Consulta de bitácora de auditoría del taller actual (solo admin del taller)
 router.get('/api/admin/auditoria', verificarToken, verificarAdmin, async (req, res) => {
   const entidad = String(req.query.entidad || 'todas').trim();
   const q = String(req.query.q || '').trim();
   const limitRaw = parseInt(req.query.limit, 10);
   const limit = !Number.isNaN(limitRaw) && limitRaw > 0 ? Math.min(250, limitRaw) : 100;
 
-  const conds = [];
-  const params = [];
+  const conds = ['taller_id = $1'];
+  const params = [req.tallerId];
 
   if (entidad && entidad !== 'todas') {
     params.push(entidad);
@@ -31,7 +31,7 @@ router.get('/api/admin/auditoria', verificarToken, verificarAdmin, async (req, r
     );
   }
 
-  const whereSQL = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+  const whereSQL = `WHERE ${conds.join(' AND ')}`;
   params.push(limit);
 
   try {
@@ -50,12 +50,14 @@ router.get('/api/admin/auditoria', verificarToken, verificarAdmin, async (req, r
   }
 });
 
-// Descarga de respaldo completo JSON del taller (solo admin, excluye hashes de contraseñas)
+// Descarga de respaldo completo JSON del taller actual (solo admin, excluye hashes/contraseñas y otros talleres)
 router.get('/api/admin/respaldo', verificarToken, verificarAdmin, async (req, res) => {
+  const tid = req.tallerId;
   try {
     const [
       configuracion,
       usuarios,
+      mecanicos,
       clientes,
       vehiculos,
       servicios,
@@ -65,22 +67,28 @@ router.get('/api/admin/respaldo', verificarToken, verificarAdmin, async (req, re
       inventario,
       paquetes_servicio
     ] = await Promise.all([
-      queryDB('SELECT * FROM configuracion'),
-      queryDB('SELECT id, username, rol FROM usuarios ORDER BY id ASC'),
-      queryDB('SELECT * FROM clientes ORDER BY id ASC'),
-      queryDB('SELECT * FROM vehiculos ORDER BY id ASC'),
-      queryDB('SELECT * FROM servicios ORDER BY id ASC'),
-      queryDB('SELECT * FROM pagos_servicio ORDER BY id ASC'),
-      queryDB('SELECT * FROM gastos_taller ORDER BY id ASC'),
-      queryDB('SELECT * FROM citas ORDER BY id ASC'),
-      queryDB('SELECT * FROM inventario ORDER BY id ASC'),
-      queryDB('SELECT * FROM paquetes_servicio ORDER BY id ASC')
+      queryDB('SELECT * FROM configuracion WHERE taller_id = $1', [tid]),
+      queryDB(
+        `SELECT id, username, rol, es_principal, activo FROM usuarios WHERE taller_id = $1 AND rol != 'superadmin' ORDER BY id ASC`,
+        [tid]
+      ),
+      queryDB('SELECT * FROM mecanicos WHERE taller_id = $1 ORDER BY id ASC', [tid]),
+      queryDB('SELECT * FROM clientes WHERE taller_id = $1 ORDER BY id ASC', [tid]),
+      queryDB('SELECT * FROM vehiculos WHERE taller_id = $1 ORDER BY id ASC', [tid]),
+      queryDB('SELECT * FROM servicios WHERE taller_id = $1 ORDER BY id ASC', [tid]),
+      queryDB('SELECT * FROM pagos_servicio WHERE taller_id = $1 ORDER BY id ASC', [tid]),
+      queryDB('SELECT * FROM gastos_taller WHERE taller_id = $1 ORDER BY id ASC', [tid]),
+      queryDB('SELECT * FROM citas WHERE taller_id = $1 ORDER BY id ASC', [tid]),
+      queryDB('SELECT * FROM inventario WHERE taller_id = $1 ORDER BY id ASC', [tid]),
+      queryDB('SELECT * FROM paquetes_servicio WHERE taller_id = $1 ORDER BY id ASC', [tid])
     ]);
 
     const fecha = obtenerFechaLocalISO();
     const payload = {
       sistema: APP_BRAND_NAME,
-      version: pkg.version || '2.4.0',
+      taller_id: tid,
+      taller_nombre: req.usuario.taller_nombre || configuracion[0]?.nombre_taller || APP_BRAND_NAME,
+      version: pkg.version || '2.5.0',
       generado_en: new Date().toISOString(),
       generado_por: req.usuario.username,
       conteos: {
@@ -92,11 +100,13 @@ router.get('/api/admin/respaldo', verificarToken, verificarAdmin, async (req, re
         citas: citas.length,
         inventario: inventario.length,
         paquetes_servicio: paquetes_servicio.length,
+        mecanicos: mecanicos.length,
         usuarios: usuarios.length
       },
       datos: {
         configuracion,
         usuarios,
+        mecanicos,
         clientes,
         vehiculos,
         servicios,
@@ -116,7 +126,7 @@ router.get('/api/admin/respaldo', verificarToken, verificarAdmin, async (req, re
     });
 
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="Respaldo_Taller_${fecha}.json"`);
+    res.setHeader('Content-Disposition', `attachment; filename="Respaldo_Taller_${tid}_${fecha}.json"`);
     res.send(JSON.stringify(payload, null, 2));
   } catch (err) {
     console.error('Error generando respaldo JSON:', err.message);

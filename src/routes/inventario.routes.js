@@ -1,16 +1,17 @@
 const express = require('express');
 const { queryDB, execDB, withTransaction } = require('../db');
-const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { verificarToken, verificarTaller, verificarAdmin } = require('../middleware/auth');
 const { parseEnteroNoNegativo, parseNumeroNoNegativo } = require('../utils/validators');
 const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
-// Lectura abierta a cualquier sesión activa (necesaria para consultar existencias y armar órdenes)
-router.get('/api/inventario', verificarToken, async (req, res) => {
+// Lectura abierta a cualquier sesión activa del taller
+router.get('/api/inventario', verificarToken, verificarTaller, async (req, res) => {
   try {
     const rows = await queryDB(
-      'SELECT id, codigo, nombre, categoria, precio, cantidad, stock_minimo, fecha_actualizacion FROM inventario ORDER BY nombre ASC, id DESC'
+      'SELECT id, codigo, nombre, categoria, precio, cantidad, stock_minimo, fecha_actualizacion FROM inventario WHERE taller_id = $1 ORDER BY nombre ASC, id DESC',
+      [req.tallerId]
     );
     res.json(
       rows.map(r => ({
@@ -26,7 +27,7 @@ router.get('/api/inventario', verificarToken, async (req, res) => {
   }
 });
 
-// Alta de producto (solo admin; soporta stock_minimo = 0 correctamente)
+// Alta de producto (solo admin del taller)
 router.post('/api/inventario', verificarToken, verificarAdmin, async (req, res) => {
   const codigo = String(req.body.codigo || '').trim().toUpperCase().slice(0, 60);
   const nombre = String(req.body.nombre || '').trim().slice(0, 180);
@@ -41,16 +42,19 @@ router.post('/api/inventario', verificarToken, verificarAdmin, async (req, res) 
 
   try {
     if (codigo) {
-      const dup = await queryDB('SELECT id FROM inventario WHERE LOWER(codigo) = LOWER($1) LIMIT 1', [codigo]);
+      const dup = await queryDB(
+        'SELECT id FROM inventario WHERE taller_id = $1 AND LOWER(codigo) = LOWER($2) LIMIT 1',
+        [req.tallerId, codigo]
+      );
       if (dup.length > 0) {
         return res.status(400).json({ error: `Ya existe un producto con el código "${codigo}".` });
       }
     }
 
     const rows = await queryDB(
-      `INSERT INTO inventario (codigo, nombre, categoria, precio, cantidad, stock_minimo)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [codigo, nombre, categoria, precio, cantidad, stock_minimo]
+      `INSERT INTO inventario (taller_id, codigo, nombre, categoria, precio, cantidad, stock_minimo)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [req.tallerId, codigo, nombre, categoria, precio, cantidad, stock_minimo]
     );
     await registrarAuditoria({
       req,
@@ -66,7 +70,7 @@ router.post('/api/inventario', verificarToken, verificarAdmin, async (req, res) 
   }
 });
 
-// Edición de producto (solo admin; soporta stock_minimo = 0 correctamente)
+// Edición de producto (solo admin del taller)
 router.put('/api/inventario/:id', verificarToken, verificarAdmin, async (req, res) => {
   const prodId = parseInt(req.params.id, 10);
   const codigo = String(req.body.codigo || '').trim().toUpperCase().slice(0, 60);
@@ -83,9 +87,9 @@ router.put('/api/inventario/:id', verificarToken, verificarAdmin, async (req, re
   try {
     await withTransaction(async (tx) => {
       const selSql = tx.usePostgres
-        ? 'SELECT id FROM inventario WHERE id = $1 FOR UPDATE'
-        : 'SELECT id FROM inventario WHERE id = $1';
-      const existe = await tx.query(selSql, [prodId]);
+        ? 'SELECT id FROM inventario WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+        : 'SELECT id FROM inventario WHERE id = $1 AND taller_id = $2';
+      const existe = await tx.query(selSql, [prodId, req.tallerId]);
       if (existe.length === 0) {
         const err = new Error('Producto no encontrado.');
         err.statusCode = 404;
@@ -93,8 +97,8 @@ router.put('/api/inventario/:id', verificarToken, verificarAdmin, async (req, re
       }
       if (codigo) {
         const dup = await tx.query(
-          'SELECT id FROM inventario WHERE LOWER(codigo) = LOWER($1) AND id != $2 LIMIT 1',
-          [codigo, prodId]
+          'SELECT id FROM inventario WHERE taller_id = $1 AND LOWER(codigo) = LOWER($2) AND id != $3 LIMIT 1',
+          [req.tallerId, codigo, prodId]
         );
         if (dup.length > 0) {
           const err = new Error(`El código "${codigo}" ya pertenece a otro producto.`);
@@ -107,8 +111,8 @@ router.put('/api/inventario/:id', verificarToken, verificarAdmin, async (req, re
         `UPDATE inventario
          SET codigo = $1, nombre = $2, categoria = $3, precio = $4, cantidad = $5,
              stock_minimo = $6, fecha_actualizacion = CURRENT_TIMESTAMP
-         WHERE id = $7`,
-        [codigo, nombre, categoria, precio, cantidad, stock_minimo, prodId]
+         WHERE id = $7 AND taller_id = $8`,
+        [codigo, nombre, categoria, precio, cantidad, stock_minimo, prodId, req.tallerId]
       );
     });
     await registrarAuditoria({
@@ -126,7 +130,7 @@ router.put('/api/inventario/:id', verificarToken, verificarAdmin, async (req, re
   }
 });
 
-// Ajuste atómico de stock relativo (+/- delta, solo admin) — transaccional
+// Ajuste atómico de stock relativo (+/- delta, solo admin del taller)
 router.patch('/api/inventario/:id/stock', verificarToken, verificarAdmin, async (req, res) => {
   const prodId = parseInt(req.params.id, 10);
   const delta = parseInt(req.body.delta, 10);
@@ -141,15 +145,18 @@ router.patch('/api/inventario/:id/stock', verificarToken, verificarAdmin, async 
         `UPDATE inventario
          SET cantidad = CASE WHEN cantidad + $1 < 0 THEN 0 ELSE cantidad + $1 END,
              fecha_actualizacion = CURRENT_TIMESTAMP
-         WHERE id = $2`,
-        [delta, prodId]
+         WHERE id = $2 AND taller_id = $3`,
+        [delta, prodId, req.tallerId]
       );
       if (upd.rowCount === 0) {
         const err = new Error('Producto no encontrado.');
         err.statusCode = 404;
         throw err;
       }
-      const rows = await tx.query('SELECT id, nombre, cantidad FROM inventario WHERE id = $1', [prodId]);
+      const rows = await tx.query(
+        'SELECT id, nombre, cantidad FROM inventario WHERE id = $1 AND taller_id = $2',
+        [prodId, req.tallerId]
+      );
       return rows[0];
     });
     await registrarAuditoria({
@@ -171,7 +178,7 @@ router.patch('/api/inventario/:id/stock', verificarToken, verificarAdmin, async 
   }
 });
 
-// Eliminación de producto (solo admin)
+// Eliminación de producto (solo admin del taller)
 router.delete('/api/inventario/:id', verificarToken, verificarAdmin, async (req, res) => {
   const prodId = parseInt(req.params.id, 10);
   if (Number.isNaN(prodId)) {
@@ -179,11 +186,14 @@ router.delete('/api/inventario/:id', verificarToken, verificarAdmin, async (req,
   }
 
   try {
-    const existe = await queryDB('SELECT id, nombre FROM inventario WHERE id = $1', [prodId]);
+    const existe = await queryDB(
+      'SELECT id, nombre FROM inventario WHERE id = $1 AND taller_id = $2',
+      [prodId, req.tallerId]
+    );
     if (existe.length === 0) {
       return res.status(404).json({ error: 'Producto no encontrado.' });
     }
-    await execDB('DELETE FROM inventario WHERE id = $1', [prodId]);
+    await execDB('DELETE FROM inventario WHERE id = $1 AND taller_id = $2', [prodId, req.tallerId]);
     await registrarAuditoria({
       req,
       accion: 'INVENTARIO_ELIMINADO',

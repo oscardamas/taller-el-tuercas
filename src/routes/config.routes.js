@@ -6,14 +6,14 @@ const {
   APP_DOMAIN,
   PREFIJO_LOGOS_CLOUDINARY
 } = require('../config/env');
-const { registrarAuditoria } = require('../services/audit.service');
-const { queryDB, usePostgres } = require('../db');
-const { verificarToken, verificarAdmin, uploadLimiter } = require('../middleware/auth');
+const { queryDB, execDB, usePostgres } = require('../db');
+const { verificarToken, verificarTaller, verificarAdmin, uploadLimiter } = require('../middleware/auth');
 const { uploadMiddleware, validarImagenReal } = require('../middleware/upload');
 const {
   esUrlImagenSegura,
   esUrlHttpSegura,
   esPublicIdLogoValido,
+  normalizarRFC,
   parseNumeroNoNegativo
 } = require('../utils/validators');
 const {
@@ -21,72 +21,81 @@ const {
   subirBufferACloudinary,
   destruirPublicIdSeguro
 } = require('../services/cloudinary.service');
+const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
-// Configuración pública del taller (login, header, PDF, tema y código país WhatsApp)
+function formatearConfigPublicaTaller(cfg) {
+  return {
+    nombre_taller: cfg?.nombre_taller || CONFIG_DEFAULT.nombre_taller,
+    subtitulo: cfg?.subtitulo || CONFIG_DEFAULT.subtitulo,
+    telefono: cfg?.telefono || '',
+    direccion: cfg?.direccion || '',
+    rfc: cfg?.rfc || '',
+    razon_social: cfg?.razon_social || '',
+    regimen_fiscal: cfg?.regimen_fiscal || '',
+    codigo_postal_fiscal: cfg?.codigo_postal_fiscal || '',
+    logo_url: cfg?.logo_url || '',
+    tema_default: normalizarTema(cfg?.tema_default),
+    google_maps_review_url: cfg?.google_maps_review_url || '',
+    codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
+    dominio_app: APP_DOMAIN
+  };
+}
+
+// Configuración pública neutra de la plataforma (pantalla de login multi-taller)
 router.get('/api/config/publica', async (req, res) => {
+  res.json({
+    nombre_taller: CONFIG_DEFAULT.nombre_taller,
+    subtitulo: CONFIG_DEFAULT.subtitulo,
+    telefono: '',
+    direccion: '',
+    logo_url: '',
+    tema_default: CONFIG_DEFAULT.tema_default,
+    google_maps_review_url: '',
+    codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
+    dominio_app: APP_DOMAIN
+  });
+});
+
+// Configuración de branding del taller autenticado (para admin y operadores de ese taller)
+router.get('/api/config/mi-taller', verificarToken, verificarTaller, async (req, res) => {
   try {
-    const rows = await queryDB('SELECT * FROM configuracion WHERE id = $1', [1]);
+    const rows = await queryDB('SELECT * FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]);
     if (rows.length === 0) {
-      return res.json({
-        ...CONFIG_DEFAULT,
-        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
-        dominio_app: APP_DOMAIN
-      });
+      return res.json(
+        formatearConfigPublicaTaller({
+          ...CONFIG_DEFAULT,
+          nombre_taller: req.usuario.taller_nombre || CONFIG_DEFAULT.nombre_taller
+        })
+      );
     }
-    const cfg = rows[0];
-    res.json({
-      nombre_taller: cfg.nombre_taller || CONFIG_DEFAULT.nombre_taller,
-      subtitulo: cfg.subtitulo || CONFIG_DEFAULT.subtitulo,
-      telefono: cfg.telefono || '',
-      direccion: cfg.direccion || '',
-      logo_url: cfg.logo_url || '',
-      tema_default: normalizarTema(cfg.tema_default),
-      google_maps_review_url: cfg.google_maps_review_url || '',
-      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
-      dominio_app: APP_DOMAIN
-    });
+    res.json(formatearConfigPublicaTaller(rows[0]));
   } catch (err) {
-    console.error('Error cargando config pública:', err.message);
-    res.json({
-      nombre_taller: CONFIG_DEFAULT.nombre_taller,
-      subtitulo: CONFIG_DEFAULT.subtitulo,
-      telefono: '',
-      direccion: '',
-      logo_url: '',
-      tema_default: CONFIG_DEFAULT.tema_default,
-      google_maps_review_url: '',
-      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
-      dominio_app: APP_DOMAIN
-    });
+    console.error('Error cargando config de mi-taller:', err.message);
+    res.status(500).json({ error: 'Error al cargar la configuración de tu taller.' });
   }
 });
 
-// Configuración completa del taller (solo admin: incluye comisión default y logo_public_id)
+// Configuración completa del taller actual (solo admin del taller: incluye comisión default, fiscal y logo_public_id)
 router.get('/api/config/taller', verificarToken, verificarAdmin, async (req, res) => {
   try {
-    const rows = await queryDB('SELECT * FROM configuracion WHERE id = $1', [1]);
+    const rows = await queryDB('SELECT * FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]);
     if (rows.length === 0) {
       return res.json({
         ...CONFIG_DEFAULT,
+        taller_id: req.tallerId,
+        nombre_taller: req.usuario.taller_nombre || CONFIG_DEFAULT.nombre_taller,
         codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
         dominio_app: APP_DOMAIN
       });
     }
     const cfg = rows[0];
     res.json({
-      nombre_taller: cfg.nombre_taller || CONFIG_DEFAULT.nombre_taller,
-      subtitulo: cfg.subtitulo || CONFIG_DEFAULT.subtitulo,
-      telefono: cfg.telefono || '',
-      direccion: cfg.direccion || '',
-      logo_url: cfg.logo_url || '',
+      ...formatearConfigPublicaTaller(cfg),
+      taller_id: req.tallerId,
       logo_public_id: cfg.logo_public_id || '',
-      tema_default: normalizarTema(cfg.tema_default),
-      comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
-      google_maps_review_url: cfg.google_maps_review_url || '',
-      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
-      dominio_app: APP_DOMAIN
+      comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0
     });
   } catch (err) {
     console.error('Error cargando config admin:', err.message);
@@ -94,12 +103,16 @@ router.get('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   }
 });
 
-// Actualizar configuración del taller (solo admin)
+// Actualizar configuración del taller actual (solo admin del taller)
 router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res) => {
   const nombre_taller = String(req.body.nombre_taller || '').trim().slice(0, 150);
   const subtitulo = String(req.body.subtitulo || '').trim().slice(0, 200);
   const telefono = String(req.body.telefono || '').trim().slice(0, 60);
   const direccion = String(req.body.direccion || '').trim().slice(0, 255);
+  const rfc = normalizarRFC(req.body.rfc);
+  const razon_social = String(req.body.razon_social || '').trim().slice(0, 255);
+  const regimen_fiscal = String(req.body.regimen_fiscal || '').trim().slice(0, 120);
+  const codigo_postal_fiscal = String(req.body.codigo_postal_fiscal || '').trim().replace(/\D/g, '').slice(0, 10);
   const logo_url = String(req.body.logo_url || '').trim();
   const logo_public_id = String(req.body.logo_public_id || '').trim().slice(0, 255);
   const tema_default = normalizarTema(req.body.tema_default);
@@ -109,6 +122,9 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   if (!nombre_taller) {
     return res.status(400).json({ error: 'El nombre del taller no puede quedar vacío.' });
   }
+  if (rfc && (rfc.length < 12 || rfc.length > 13)) {
+    return res.status(400).json({ error: 'El RFC del taller debe tener 12 o 13 caracteres (o dejarse vacío).' });
+  }
   if (logo_url && !esUrlImagenSegura(logo_url)) {
     return res.status(400).json({ error: 'La URL del logo no es válida.' });
   }
@@ -117,26 +133,61 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   }
 
   try {
-    const rows = await queryDB('SELECT id, logo_public_id FROM configuracion WHERE id = $1', [1]);
+    const rows = await queryDB('SELECT id, logo_public_id FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]);
     const prevLogoPublicId = rows.length > 0 ? String(rows[0].logo_public_id || '').trim() : '';
     const logoPublicIdSeguro = esPublicIdLogoValido(logo_public_id) ? logo_public_id : '';
 
     if (rows.length === 0) {
       await queryDB(
-        `INSERT INTO configuracion (id, nombre_taller, subtitulo, telefono, direccion, logo_url, logo_public_id, tema_default, comision_mecanico_default, google_maps_review_url)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [1, nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default, comision_mecanico_default, google_maps_review_url]
+        `INSERT INTO configuracion (id, taller_id, nombre_taller, subtitulo, telefono, direccion, rfc, razon_social, regimen_fiscal, codigo_postal_fiscal, logo_url, logo_public_id, tema_default, comision_mecanico_default, google_maps_review_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [
+          req.tallerId,
+          req.tallerId,
+          nombre_taller,
+          subtitulo,
+          telefono,
+          direccion,
+          rfc,
+          razon_social,
+          regimen_fiscal,
+          codigo_postal_fiscal,
+          logo_url,
+          logoPublicIdSeguro,
+          tema_default,
+          comision_mecanico_default,
+          google_maps_review_url
+        ]
       );
     } else {
       await queryDB(
         `UPDATE configuracion
          SET nombre_taller = $1, subtitulo = $2, telefono = $3, direccion = $4,
-             logo_url = $5, logo_public_id = $6, tema_default = $7,
-             comision_mecanico_default = $8, google_maps_review_url = $9
-         WHERE id = $10`,
-        [nombre_taller, subtitulo, telefono, direccion, logo_url, logoPublicIdSeguro, tema_default, comision_mecanico_default, google_maps_review_url, 1]
+             rfc = $5, razon_social = $6, regimen_fiscal = $7, codigo_postal_fiscal = $8,
+             logo_url = $9, logo_public_id = $10, tema_default = $11,
+             comision_mecanico_default = $12, google_maps_review_url = $13
+         WHERE taller_id = $14`,
+        [
+          nombre_taller,
+          subtitulo,
+          telefono,
+          direccion,
+          rfc,
+          razon_social,
+          regimen_fiscal,
+          codigo_postal_fiscal,
+          logo_url,
+          logoPublicIdSeguro,
+          tema_default,
+          comision_mecanico_default,
+          google_maps_review_url,
+          req.tallerId
+        ]
       );
     }
+
+    // Sincronizar nombre comercial en la tabla maestra de talleres
+    await execDB('UPDATE talleres SET nombre = $1 WHERE id = $2', [nombre_taller, req.tallerId]);
 
     if (prevLogoPublicId && prevLogoPublicId !== logoPublicIdSeguro) {
       destruirPublicIdSeguro(prevLogoPublicId, 'logo').catch(() => {});
@@ -146,7 +197,7 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
       req,
       accion: 'CONFIG_ACTUALIZADA',
       entidad: 'configuracion',
-      entidad_id: 1,
+      entidad_id: req.tallerId,
       detalle: `Nombre: "${nombre_taller}" · Tema: ${tema_default} · Comisión default: ${comision_mecanico_default}%`
     });
 
@@ -157,6 +208,10 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
         subtitulo,
         telefono,
         direccion,
+        rfc,
+        razon_social,
+        regimen_fiscal,
+        codigo_postal_fiscal,
         logo_url,
         logo_public_id: logoPublicIdSeguro,
         tema_default,
@@ -172,7 +227,7 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   }
 });
 
-// Subida de logo del taller (solo admin, con validación real por magic bytes)
+// Subida de logo del taller (solo admin del taller, con validación real por magic bytes)
 router.post('/api/config/logo', verificarToken, verificarAdmin, uploadLimiter, (req, res) => {
   if (!uploadMiddleware) {
     return res.status(500).json({ error: 'Módulo de subida (multer) no instalado.' });
@@ -190,7 +245,7 @@ router.post('/api/config/logo', verificarToken, verificarAdmin, uploadLimiter, (
     try {
       if (cloudinaryConfigurado) {
         const resultado = await subirBufferACloudinary(req.file.buffer, {
-          folder: PREFIJO_LOGOS_CLOUDINARY.replace(/\/$/, ''),
+          folder: `${PREFIJO_LOGOS_CLOUDINARY.replace(/\/$/, '')}/taller_${req.tallerId}`,
           maxWidth: 520
         });
 
@@ -220,7 +275,7 @@ router.post('/api/config/logo', verificarToken, verificarAdmin, uploadLimiter, (
   });
 });
 
-// Limpieza de logo temporal en Cloudinary si el admin cancela el modal sin guardar
+// Limpieza de logo temporal en Cloudinary si el admin cancela sin guardar (aislado a su taller)
 router.post('/api/config/logo/eliminar', verificarToken, verificarAdmin, async (req, res) => {
   const publicId = String(req.body.public_id || '').trim();
   if (!publicId) {
@@ -231,10 +286,10 @@ router.post('/api/config/logo/eliminar', verificarToken, verificarAdmin, async (
   }
 
   try {
-    const rows = await queryDB('SELECT logo_public_id FROM configuracion WHERE id = $1', [1]);
-    const activo = rows.length > 0 ? String(rows[0].logo_public_id || '').trim() : '';
-    if (activo && activo === publicId) {
-      return res.status(400).json({ error: 'No se puede eliminar un logo que está activo en la configuración.' });
+    // Impide borrar un logo activo de cualquier taller
+    const rows = await queryDB('SELECT taller_id FROM configuracion WHERE logo_public_id = $1 LIMIT 1', [publicId]);
+    if (rows.length > 0) {
+      return res.status(400).json({ error: 'No se puede eliminar un logo que está activo en una configuración.' });
     }
 
     await destruirPublicIdSeguro(publicId, 'logo');

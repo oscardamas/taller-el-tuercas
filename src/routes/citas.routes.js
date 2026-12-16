@@ -1,6 +1,6 @@
 const express = require('express');
 const { queryDB, withTransaction } = require('../db');
-const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { verificarToken, verificarTaller, verificarAdmin } = require('../middleware/auth');
 const { ESTADOS_CITA_VALIDOS } = require('../config/env');
 const {
   esFechaISOSimple,
@@ -13,10 +13,10 @@ const router = express.Router();
 const SQL_TELEFONO_NORMALIZADO = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telefono, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '+', '')`;
 const ESTADOS_CITA_OCUPAN_HORARIO = new Set(['Programada', 'Aprobada']);
 
-async function verificarEmpalmeMecanicoCita(execFn, { fecha, hora, mecanico, estado, excluirId = null }) {
+async function verificarEmpalmeMecanicoCita(execFn, { tallerId, fecha, hora, mecanico, estado, excluirId = null }) {
   const mec = String(mecanico || '').trim();
   if (!mec || !ESTADOS_CITA_OCUPAN_HORARIO.has(estado)) return;
-  const params = [fecha, hora, mec];
+  const params = [tallerId, fecha, hora, mec];
   let extra = '';
   if (excluirId) {
     params.push(excluirId);
@@ -24,8 +24,8 @@ async function verificarEmpalmeMecanicoCita(execFn, { fecha, hora, mecanico, est
   }
   const rows = await execFn(
     `SELECT id, cliente_nombre FROM citas
-     WHERE fecha = $1 AND hora = $2
-       AND LOWER(TRIM(COALESCE(mecanico_asignado, ''))) = LOWER($3)
+     WHERE taller_id = $1 AND fecha = $2 AND hora = $3
+       AND LOWER(TRIM(COALESCE(mecanico_asignado, ''))) = LOWER($4)
        AND estado IN ('Programada', 'Aprobada')${extra}
      LIMIT 1`,
     params
@@ -67,8 +67,8 @@ function esErrorUnico(err) {
   return err?.code === '23505' || msg.includes('unique') || msg.includes('duplicate');
 }
 
-// Listar citas con filtros y conteos por estado
-router.get('/api/citas', verificarToken, async (req, res) => {
+// Listar citas del taller actual
+router.get('/api/citas', verificarToken, verificarTaller, async (req, res) => {
   try {
     const estadoFiltro = String(req.query.estado || 'todas').trim();
     const desde = String(req.query.desde || '').trim();
@@ -76,8 +76,8 @@ router.get('/api/citas', verificarToken, async (req, res) => {
     const mecanico = String(req.query.mecanico || 'todos').trim();
     const q = String(req.query.q || '').trim();
 
-    const baseConds = [];
-    const baseParams = [];
+    const baseConds = ['c.taller_id = $1'];
+    const baseParams = [req.tallerId];
     const pushBase = (condSql, val) => {
       baseParams.push(val);
       baseConds.push(condSql.replace(/\?/g, `$${baseParams.length}`));
@@ -92,7 +92,7 @@ router.get('/api/citas', verificarToken, async (req, res) => {
     if (mecanico === '__SIN_ASIGNAR__') {
       baseConds.push(`TRIM(COALESCE(c.mecanico_asignado, '')) = ''`);
     } else if (mecanico && mecanico !== 'todos') {
-      pushBase('LOWER(TRIM(COALESCE(c.mecanico_asignado, \'\'))) = LOWER(?)', mecanico);
+      pushBase("LOWER(TRIM(COALESCE(c.mecanico_asignado, ''))) = LOWER(?)", mecanico);
     }
     if (q) {
       const patron = `%${escaparLike(q)}%`;
@@ -103,9 +103,8 @@ router.get('/api/citas', verificarToken, async (req, res) => {
       );
     }
 
-    const baseWhere = baseConds.length > 0 ? `WHERE ${baseConds.join(' AND ')}` : '';
+    const baseWhere = `WHERE ${baseConds.join(' AND ')}`;
 
-    // Conteos de resumen en el periodo/búsqueda actual (independiente de la pestaña de estado)
     const conteosRows = await queryDB(
       `SELECT c.estado, COUNT(*) AS total
        FROM citas c
@@ -142,7 +141,6 @@ router.get('/api/citas', verificarToken, async (req, res) => {
       }
     });
 
-    // Filtro de estado para el listado devuelto
     const listConds = [...baseConds];
     const listParams = [...baseParams];
     if (estadoFiltro === 'activas') {
@@ -152,7 +150,7 @@ router.get('/api/citas', verificarToken, async (req, res) => {
       listConds.push(`c.estado = $${listParams.length}`);
     }
 
-    const listWhere = listConds.length > 0 ? `WHERE ${listConds.join(' AND ')}` : '';
+    const listWhere = `WHERE ${listConds.join(' AND ')}`;
     const ordenSql =
       estadoFiltro === 'activas' || estadoFiltro === 'Programada' || estadoFiltro === 'Aprobada'
         ? 'ORDER BY c.fecha ASC, c.hora ASC, c.id DESC'
@@ -165,7 +163,7 @@ router.get('/api/citas', verificarToken, async (req, res) => {
               c.creado_por, c.editado_por, c.fecha_creacion,
               cl.es_flotilla
        FROM citas c
-       LEFT JOIN clientes cl ON cl.id = c.cliente_id
+       LEFT JOIN clientes cl ON cl.id = c.cliente_id AND cl.taller_id = c.taller_id
        ${listWhere}
        ${ordenSql}
        LIMIT 500`,
@@ -179,8 +177,8 @@ router.get('/api/citas', verificarToken, async (req, res) => {
   }
 });
 
-// Agendar nueva cita (soporta Cliente Existente con autocompletado o Cliente Nuevo con alta automática)
-router.post('/api/citas', verificarToken, async (req, res) => {
+// Agendar nueva cita aislada al taller actual
+router.post('/api/citas', verificarToken, verificarTaller, async (req, res) => {
   try {
     const tipoCliente = String(req.body.tipo_cliente || (req.body.cliente_id ? 'existente' : 'nuevo')).trim().toLowerCase();
     const fecha = String(req.body.fecha || '').trim();
@@ -233,6 +231,7 @@ router.post('/api/citas', verificarToken, async (req, res) => {
 
       const resultado = await withTransaction(async (tx) => {
         await verificarEmpalmeMecanicoCita(tx.query, {
+          tallerId: req.tallerId,
           fecha,
           hora,
           mecanico,
@@ -241,8 +240,8 @@ router.post('/api/citas', verificarToken, async (req, res) => {
 
         const digitosTel = normalizarDigitosTelefono(telefono);
         const dupTel = await tx.query(
-          `SELECT id, nombre FROM clientes WHERE ${SQL_TELEFONO_NORMALIZADO} = $1 OR telefono = $2 LIMIT 1`,
-          [digitosTel, telefono]
+          `SELECT id, nombre FROM clientes WHERE taller_id = $1 AND (${SQL_TELEFONO_NORMALIZADO} = $2 OR telefono = $3) LIMIT 1`,
+          [req.tallerId, digitosTel, telefono]
         );
         if (dupTel.length > 0) {
           const e = new Error(
@@ -253,8 +252,8 @@ router.post('/api/citas', verificarToken, async (req, res) => {
         }
 
         const insCliente = await tx.query(
-          'INSERT INTO clientes (nombre, telefono, email, notas) VALUES ($1, $2, $3, $4) RETURNING id',
-          [nombre, telefono, email, 'Registrado desde Agenda de Citas']
+          'INSERT INTO clientes (taller_id, nombre, telefono, email, notas) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+          [req.tallerId, nombre, telefono, email, 'Registrado desde Agenda de Citas']
         );
         const clienteId = insCliente[0]?.id;
 
@@ -263,15 +262,18 @@ router.post('/api/citas', verificarToken, async (req, res) => {
         let placasFinal = limpiarTexto(req.body.placas, 40).toUpperCase();
 
         if (quiereVehiculo) {
-          const dupPlaca = await tx.query('SELECT id FROM vehiculos WHERE UPPER(placas) = UPPER($1)', [vehPlacas]);
+          const dupPlaca = await tx.query(
+            'SELECT id FROM vehiculos WHERE taller_id = $1 AND UPPER(placas) = UPPER($2)',
+            [req.tallerId, vehPlacas]
+          );
           if (dupPlaca.length > 0) {
             const e = new Error(`Ya existe un vehículo registrado con las placas ${vehPlacas}.`);
             e.statusCode = 409;
             throw e;
           }
           const insVeh = await tx.query(
-            'INSERT INTO vehiculos (cliente_id, marca, modelo, anio, placas, kilometraje) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-            [clienteId, vehMarca, vehModelo, vehAnio, vehPlacas, 0]
+            'INSERT INTO vehiculos (taller_id, cliente_id, marca, modelo, anio, placas, kilometraje) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+            [req.tallerId, clienteId, vehMarca, vehModelo, vehAnio, vehPlacas, 0]
           );
           vehiculoId = insVeh[0]?.id || null;
           vehiculoDesc = formatearVehiculoDesc({ marca: vehMarca, modelo: vehModelo, anio: vehAnio });
@@ -280,11 +282,12 @@ router.post('/api/citas', verificarToken, async (req, res) => {
 
         const insCita = await tx.query(
           `INSERT INTO citas (
-            cliente_id, vehiculo_id, cliente_nombre, cliente_telefono,
+            taller_id, cliente_id, vehiculo_id, cliente_nombre, cliente_telefono,
             vehiculo_desc, placas, fecha, hora, motivo, mecanico_asignado,
             notas, estado, creado_por
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
           [
+            req.tallerId,
             clienteId,
             vehiculoId,
             nombre,
@@ -324,9 +327,12 @@ router.post('/api/citas', verificarToken, async (req, res) => {
       return res.status(400).json({ error: 'Busca y selecciona un cliente existente de la lista.' });
     }
 
-    const clienteRows = await queryDB('SELECT id, nombre, telefono FROM clientes WHERE id = $1', [clienteId]);
+    const clienteRows = await queryDB('SELECT id, nombre, telefono FROM clientes WHERE id = $1 AND taller_id = $2', [
+      clienteId,
+      req.tallerId
+    ]);
     if (clienteRows.length === 0) {
-      return res.status(404).json({ error: 'El cliente seleccionado no existe.' });
+      return res.status(404).json({ error: 'El cliente seleccionado no existe en tu taller.' });
     }
     const cliente = clienteRows[0];
 
@@ -336,8 +342,8 @@ router.post('/api/citas', verificarToken, async (req, res) => {
 
     if (vehiculoId) {
       const vehRows = await queryDB(
-        'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2',
-        [vehiculoId, clienteId]
+        'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2 AND taller_id = $3',
+        [vehiculoId, clienteId, req.tallerId]
       );
       if (vehRows.length > 0) {
         vehiculoDesc = limpiarTexto(formatearVehiculoDesc(vehRows[0]), 180);
@@ -351,6 +357,7 @@ router.post('/api/citas', verificarToken, async (req, res) => {
     const clienteTelSafe = limpiarTexto(cliente.telefono, 40);
 
     await verificarEmpalmeMecanicoCita(queryDB, {
+      tallerId: req.tallerId,
       fecha,
       hora,
       mecanico,
@@ -359,11 +366,12 @@ router.post('/api/citas', verificarToken, async (req, res) => {
 
     const insCita = await queryDB(
       `INSERT INTO citas (
-        cliente_id, vehiculo_id, cliente_nombre, cliente_telefono,
+        taller_id, cliente_id, vehiculo_id, cliente_nombre, cliente_telefono,
         vehiculo_desc, placas, fecha, hora, motivo, mecanico_asignado,
         notas, estado, creado_por
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
       [
+        req.tallerId,
         cliente.id,
         vehiculoId,
         clienteNombreSafe,
@@ -400,13 +408,16 @@ router.post('/api/citas', verificarToken, async (req, res) => {
   }
 });
 
-// Editar datos generales de una cita
-router.put('/api/citas/:id', verificarToken, async (req, res) => {
+// Editar datos generales de una cita del taller actual
+router.put('/api/citas/:id', verificarToken, verificarTaller, async (req, res) => {
   try {
     const id = parseEnteroPositivo(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
 
-    const existenteRows = await queryDB('SELECT * FROM citas WHERE id = $1', [id]);
+    const existenteRows = await queryDB('SELECT * FROM citas WHERE id = $1 AND taller_id = $2', [
+      id,
+      req.tallerId
+    ]);
     if (existenteRows.length === 0) {
       return res.status(404).json({ error: 'Cita no encontrada.' });
     }
@@ -433,14 +444,13 @@ router.put('/api/citas/:id', verificarToken, async (req, res) => {
       return res.status(400).json({ error: 'El motivo de la cita es obligatorio.' });
     }
 
-    // Solo sincroniza desde tabla vehiculos si se cambió/envió vehiculo_id explícitamente; valida propiedad
     if (envioVehiculoId && vehiculoId) {
       if (!actual.cliente_id) {
         return res.status(400).json({ error: 'Esta cita no está vinculada a un cliente para asignar un vehículo.' });
       }
       const vehRows = await queryDB(
-        'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2',
-        [vehiculoId, actual.cliente_id]
+        'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2 AND taller_id = $3',
+        [vehiculoId, actual.cliente_id, req.tallerId]
       );
       if (vehRows.length === 0) {
         return res.status(400).json({ error: 'El vehículo seleccionado no pertenece a este cliente.' });
@@ -450,6 +460,7 @@ router.put('/api/citas/:id', verificarToken, async (req, res) => {
     }
 
     await verificarEmpalmeMecanicoCita(queryDB, {
+      tallerId: req.tallerId,
       fecha,
       hora,
       mecanico,
@@ -462,8 +473,8 @@ router.put('/api/citas/:id', verificarToken, async (req, res) => {
        SET fecha = $1, hora = $2, motivo = $3, mecanico_asignado = $4,
            notas = $5, estado = $6, vehiculo_id = $7, vehiculo_desc = $8,
            placas = $9, editado_por = $10
-       WHERE id = $11`,
-      [fecha, hora, motivo, mecanico, notas, estado, vehiculoId, vehiculoDesc, placas, req.usuario?.username || 'sistema', id]
+       WHERE id = $11 AND taller_id = $12`,
+      [fecha, hora, motivo, mecanico, notas, estado, vehiculoId, vehiculoDesc, placas, req.usuario?.username || 'sistema', id, req.tallerId]
     );
 
     res.json({ id, message: 'Cita actualizada correctamente.' });
@@ -476,8 +487,8 @@ router.put('/api/citas/:id', verificarToken, async (req, res) => {
   }
 });
 
-// Cambio rápido de estado (Aprobada, Cumplida, No llegó, Programada, Cancelada)
-router.put('/api/citas/:id/estado', verificarToken, async (req, res) => {
+// Cambio rápido de estado de cita del taller actual
+router.put('/api/citas/:id/estado', verificarToken, verificarTaller, async (req, res) => {
   try {
     const id = parseEnteroPositivo(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
@@ -487,7 +498,10 @@ router.put('/api/citas/:id/estado', verificarToken, async (req, res) => {
       return res.status(400).json({ error: 'Estado de cita no válido.' });
     }
 
-    const existe = await queryDB('SELECT id, notas FROM citas WHERE id = $1', [id]);
+    const existe = await queryDB('SELECT id, notas FROM citas WHERE id = $1 AND taller_id = $2', [
+      id,
+      req.tallerId
+    ]);
     if (existe.length === 0) {
       return res.status(404).json({ error: 'Cita no encontrada.' });
     }
@@ -497,8 +511,8 @@ router.put('/api/citas/:id/estado', verificarToken, async (req, res) => {
       : existe[0].notas;
 
     await queryDB(
-      'UPDATE citas SET estado = $1, notas = $2, editado_por = $3 WHERE id = $4',
-      [nuevoEstado, notasNuevas, req.usuario?.username || 'sistema', id]
+      'UPDATE citas SET estado = $1, notas = $2, editado_por = $3 WHERE id = $4 AND taller_id = $5',
+      [nuevoEstado, notasNuevas, req.usuario?.username || 'sistema', id, req.tallerId]
     );
 
     res.json({ id, estado: nuevoEstado, message: `Cita marcada como "${nuevoEstado}".` });
@@ -508,8 +522,8 @@ router.put('/api/citas/:id/estado', verificarToken, async (req, res) => {
   }
 });
 
-// Reagendar una cita (especialmente útil para citas "No llegó", "Programada" o "Cancelada")
-router.put('/api/citas/:id/reagendar', verificarToken, async (req, res) => {
+// Reagendar una cita del taller actual
+router.put('/api/citas/:id/reagendar', verificarToken, verificarTaller, async (req, res) => {
   try {
     const id = parseEnteroPositivo(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
@@ -525,7 +539,7 @@ router.put('/api/citas/:id/reagendar', verificarToken, async (req, res) => {
       return res.status(400).json({ error: 'Selecciona una nueva hora válida (HH:MM).' });
     }
 
-    const rows = await queryDB('SELECT * FROM citas WHERE id = $1', [id]);
+    const rows = await queryDB('SELECT * FROM citas WHERE id = $1 AND taller_id = $2', [id, req.tallerId]);
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Cita no encontrada.' });
     }
@@ -535,6 +549,7 @@ router.put('/api/citas/:id/reagendar', verificarToken, async (req, res) => {
       ? limpiarTexto(req.body.mecanico_asignado, 120)
       : actual.mecanico_asignado;
     await verificarEmpalmeMecanicoCita(queryDB, {
+      tallerId: req.tallerId,
       fecha: nuevaFecha,
       hora: nuevaHora,
       mecanico,
@@ -563,7 +578,7 @@ router.put('/api/citas/:id/reagendar', verificarToken, async (req, res) => {
            notas = $7,
            veces_reagendada = $8,
            editado_por = $9
-       WHERE id = $10`,
+       WHERE id = $10 AND taller_id = $11`,
       [
         actual.fecha,
         actual.hora,
@@ -574,7 +589,8 @@ router.put('/api/citas/:id/reagendar', verificarToken, async (req, res) => {
         notasFinal,
         veces,
         req.usuario?.username || 'sistema',
-        id
+        id,
+        req.tallerId
       ]
     );
 
@@ -595,18 +611,21 @@ router.put('/api/citas/:id/reagendar', verificarToken, async (req, res) => {
   }
 });
 
-// Eliminar cita (solo administrador)
+// Eliminar cita del taller actual (solo admin del taller)
 router.delete('/api/citas/:id', verificarToken, verificarAdmin, async (req, res) => {
   try {
     const id = parseEnteroPositivo(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
 
-    const existe = await queryDB('SELECT id, cliente_nombre, fecha, hora FROM citas WHERE id = $1', [id]);
+    const existe = await queryDB(
+      'SELECT id, cliente_nombre, fecha, hora FROM citas WHERE id = $1 AND taller_id = $2',
+      [id, req.tallerId]
+    );
     if (existe.length === 0) {
       return res.status(404).json({ error: 'Cita no encontrada.' });
     }
 
-    await queryDB('DELETE FROM citas WHERE id = $1', [id]);
+    await queryDB('DELETE FROM citas WHERE id = $1 AND taller_id = $2', [id, req.tallerId]);
     await registrarAuditoria({
       req,
       accion: 'CITA_ELIMINADA',

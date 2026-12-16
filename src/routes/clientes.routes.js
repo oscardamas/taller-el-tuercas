@@ -1,6 +1,6 @@
 const express = require('express');
 const { usePostgres, queryDB, execDB, withTransaction } = require('../db');
-const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { verificarToken, verificarTaller, verificarAdmin } = require('../middleware/auth');
 const {
   extraerMapaCantidadesInventario,
   combinarMapasInventario,
@@ -19,8 +19,8 @@ const SQL_TELEFONO_NORMALIZADO = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALES
 
 const router = express.Router();
 
-// Buscador omnicanal (teléfono, nombre, email, RFC, razón social, contacto flotilla, placas, VIN, auto)
-router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
+// Buscador omnicanal aislado por taller_id
+router.get('/api/clientes/buscar', verificarToken, verificarTaller, async (req, res) => {
   const termino = String(req.query.q || req.query.telefono || '').trim();
   const soloFlotillas = req.query.flotilla === '1' || req.query.flotilla === 'true';
 
@@ -38,22 +38,23 @@ router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
                 c.rfc, c.razon_social, c.regimen_fiscal, c.codigo_postal_fiscal, c.uso_cfdi,
                 c.es_flotilla, c.empresa_contacto, c.limite_credito, c.dias_credito
          FROM clientes c
-         LEFT JOIN vehiculos v ON v.cliente_id = c.id
-         WHERE (
-            LOWER(COALESCE(c.telefono, '')) LIKE LOWER($1) ESCAPE '!'
-            OR LOWER(COALESCE(c.nombre, '')) LIKE LOWER($1) ESCAPE '!'
-            OR LOWER(COALESCE(c.email, '')) LIKE LOWER($1) ESCAPE '!'
-            OR LOWER(COALESCE(c.rfc, '')) LIKE LOWER($1) ESCAPE '!'
-            OR LOWER(COALESCE(c.razon_social, '')) LIKE LOWER($1) ESCAPE '!'
-            OR LOWER(COALESCE(c.empresa_contacto, '')) LIKE LOWER($1) ESCAPE '!'
-            OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($1) ESCAPE '!'
-            OR LOWER(COALESCE(v.vin, '')) LIKE LOWER($1) ESCAPE '!'
-            OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '')) LIKE LOWER($1) ESCAPE '!'
-         )
-         ${extraWhere}
+         LEFT JOIN vehiculos v ON v.cliente_id = c.id AND v.taller_id = c.taller_id
+         WHERE c.taller_id = $1
+           AND (
+              LOWER(COALESCE(c.telefono, '')) LIKE LOWER($2) ESCAPE '!'
+              OR LOWER(COALESCE(c.nombre, '')) LIKE LOWER($2) ESCAPE '!'
+              OR LOWER(COALESCE(c.email, '')) LIKE LOWER($2) ESCAPE '!'
+              OR LOWER(COALESCE(c.rfc, '')) LIKE LOWER($2) ESCAPE '!'
+              OR LOWER(COALESCE(c.razon_social, '')) LIKE LOWER($2) ESCAPE '!'
+              OR LOWER(COALESCE(c.empresa_contacto, '')) LIKE LOWER($2) ESCAPE '!'
+              OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($2) ESCAPE '!'
+              OR LOWER(COALESCE(v.vin, '')) LIKE LOWER($2) ESCAPE '!'
+              OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '')) LIKE LOWER($2) ESCAPE '!'
+           )
+           ${extraWhere}
          ORDER BY c.id DESC
          LIMIT 25`,
-        [patron]
+        [req.tallerId, patron]
       );
     } else {
       clientes = await queryDB(
@@ -61,9 +62,10 @@ router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
                 c.rfc, c.razon_social, c.regimen_fiscal, c.codigo_postal_fiscal, c.uso_cfdi,
                 c.es_flotilla, c.empresa_contacto, c.limite_credito, c.dias_credito
          FROM clientes c
-         WHERE COALESCE(c.es_flotilla, 0) = 1
+         WHERE c.taller_id = $1 AND COALESCE(c.es_flotilla, 0) = 1
          ORDER BY c.nombre ASC
-         LIMIT 50`
+         LIMIT 50`,
+        [req.tallerId]
       );
     }
 
@@ -75,14 +77,14 @@ router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
     let vehiculos = [];
     if (usePostgres) {
       vehiculos = await queryDB(
-        'SELECT id, cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor FROM vehiculos WHERE cliente_id = ANY($1::int[]) ORDER BY id DESC',
-        [clienteIds]
+        'SELECT id, cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor FROM vehiculos WHERE taller_id = $1 AND cliente_id = ANY($2::int[]) ORDER BY id DESC',
+        [req.tallerId, clienteIds]
       );
     } else {
       const placeholders = clienteIds.map(() => '?').join(',');
       vehiculos = await queryDB(
-        `SELECT id, cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor FROM vehiculos WHERE cliente_id IN (${placeholders}) ORDER BY id DESC`,
-        clienteIds
+        `SELECT id, cliente_id, marca, modelo, anio, placas, kilometraje, vin, motor FROM vehiculos WHERE taller_id = ? AND cliente_id IN (${placeholders}) ORDER BY id DESC`,
+        [req.tallerId, ...clienteIds]
       );
     }
 
@@ -101,17 +103,18 @@ router.get('/api/clientes/buscar', verificarToken, async (req, res) => {
   }
 });
 
-// Listado dedicado de Clientes Corporativos / Flotillas con resumen financiero consistente por orden
-router.get('/api/clientes/flotillas', verificarToken, async (req, res) => {
+// Listado dedicado de Clientes Corporativos / Flotillas del taller actual
+router.get('/api/clientes/flotillas', verificarToken, verificarTaller, async (req, res) => {
   try {
     const flotillas = await queryDB(
       `SELECT c.id, c.nombre, c.telefono, c.email, c.rfc, c.razon_social,
               c.empresa_contacto, c.limite_credito, c.dias_credito,
-              (SELECT COUNT(*) FROM vehiculos v WHERE v.cliente_id = c.id) AS total_vehiculos,
-              (SELECT COUNT(*) FROM servicios s JOIN vehiculos v ON s.vehiculo_id = v.id WHERE v.cliente_id = c.id AND s.estado IN ('Cotización', 'En Proceso', 'Completado')) AS ordenes_activas
+              (SELECT COUNT(*) FROM vehiculos v WHERE v.cliente_id = c.id AND v.taller_id = c.taller_id) AS total_vehiculos,
+              (SELECT COUNT(*) FROM servicios s JOIN vehiculos v ON s.vehiculo_id = v.id WHERE v.cliente_id = c.id AND s.taller_id = c.taller_id AND s.estado IN ('Cotización', 'En Proceso', 'Completado')) AS ordenes_activas
        FROM clientes c
-       WHERE COALESCE(c.es_flotilla, 0) = 1
-       ORDER BY c.nombre ASC`
+       WHERE c.taller_id = $1 AND COALESCE(c.es_flotilla, 0) = 1
+       ORDER BY c.nombre ASC`,
+      [req.tallerId]
     );
 
     if (flotillas.length === 0) return res.json([]);
@@ -122,22 +125,22 @@ router.get('/api/clientes/flotillas', verificarToken, async (req, res) => {
       ordenesFlotillas = await queryDB(
         `SELECT v.cliente_id, s.id,
                 (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) AS total_orden,
-                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0) AS total_pagado
+                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0) AS total_pagado
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
-         WHERE v.cliente_id = ANY($1::int[]) AND s.estado != 'Cotización'`,
-        [flotillaIds]
+         WHERE s.taller_id = $1 AND v.cliente_id = ANY($2::int[]) AND s.estado != 'Cotización'`,
+        [req.tallerId, flotillaIds]
       );
     } else {
       const ph = flotillaIds.map(() => '?').join(',');
       ordenesFlotillas = await queryDB(
         `SELECT v.cliente_id, s.id,
                 (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) AS total_orden,
-                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0) AS total_pagado
+                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0) AS total_pagado
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
-         WHERE v.cliente_id IN (${ph}) AND s.estado != 'Cotización'`,
-        flotillaIds
+         WHERE s.taller_id = ? AND v.cliente_id IN (${ph}) AND s.estado != 'Cotización'`,
+        [req.tallerId, ...flotillaIds]
       );
     }
 
@@ -176,12 +179,15 @@ router.get('/api/clientes/flotillas', verificarToken, async (req, res) => {
   }
 });
 
-router.get('/api/clientes/:id/completo', verificarToken, async (req, res) => {
+router.get('/api/clientes/:id/completo', verificarToken, verificarTaller, async (req, res) => {
   const clienteId = parseInt(req.params.id, 10);
   if (Number.isNaN(clienteId)) return res.status(400).json({ error: 'ID de cliente inválido.' });
 
   try {
-    const clientes = await queryDB('SELECT * FROM clientes WHERE id = $1', [clienteId]);
+    const clientes = await queryDB('SELECT * FROM clientes WHERE id = $1 AND taller_id = $2', [
+      clienteId,
+      req.tallerId
+    ]);
     if (clientes.length === 0) return res.status(404).json({ error: 'Cliente no encontrado.' });
     const cliente = {
       ...clientes[0],
@@ -190,7 +196,10 @@ router.get('/api/clientes/:id/completo', verificarToken, async (req, res) => {
       dias_credito: Number(clientes[0].dias_credito) || 0
     };
 
-    const vehiculos = await queryDB('SELECT * FROM vehiculos WHERE cliente_id = $1 ORDER BY id DESC', [clienteId]);
+    const vehiculos = await queryDB(
+      'SELECT * FROM vehiculos WHERE cliente_id = $1 AND taller_id = $2 ORDER BY id DESC',
+      [clienteId, req.tallerId]
+    );
     if (vehiculos.length === 0) {
       return res.json({
         ...cliente,
@@ -203,19 +212,19 @@ router.get('/api/clientes/:id/completo', verificarToken, async (req, res) => {
     let servicios = [];
     const selectServicios = `
       SELECT s.*,
-             COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0) AS total_pagado
+             COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0) AS total_pagado
       FROM servicios s`;
 
     if (usePostgres) {
       servicios = await queryDB(
-        `${selectServicios} WHERE s.vehiculo_id = ANY($1::int[]) ORDER BY s.fecha DESC, s.id DESC`,
-        [vehiculoIds]
+        `${selectServicios} WHERE s.taller_id = $1 AND s.vehiculo_id = ANY($2::int[]) ORDER BY s.fecha DESC, s.id DESC`,
+        [req.tallerId, vehiculoIds]
       );
     } else {
       const placeholders = vehiculoIds.map(() => '?').join(',');
       servicios = await queryDB(
-        `${selectServicios} WHERE s.vehiculo_id IN (${placeholders}) ORDER BY s.fecha DESC, s.id DESC`,
-        vehiculoIds
+        `${selectServicios} WHERE s.taller_id = ? AND s.vehiculo_id IN (${placeholders}) ORDER BY s.fecha DESC, s.id DESC`,
+        [req.tallerId, ...vehiculoIds]
       );
     }
 
@@ -275,7 +284,7 @@ function extraerCamposCliente(body = {}) {
   };
 }
 
-router.post('/api/clientes', verificarToken, async (req, res) => {
+router.post('/api/clientes', verificarToken, verificarTaller, async (req, res) => {
   const esAdmin = req.usuario?.rol === 'admin';
   const c = extraerCamposCliente(req.body);
   if (!esAdmin) {
@@ -295,20 +304,21 @@ router.post('/api/clientes', verificarToken, async (req, res) => {
     const digitosTel = normalizarDigitosTelefono(c.telefono);
     if (digitosTel) {
       const dup = await queryDB(
-        `SELECT id, nombre FROM clientes WHERE ${SQL_TELEFONO_NORMALIZADO} = $1 LIMIT 1`,
-        [digitosTel]
+        `SELECT id, nombre FROM clientes WHERE taller_id = $1 AND ${SQL_TELEFONO_NORMALIZADO} = $2 LIMIT 1`,
+        [req.tallerId, digitosTel]
       );
       if (dup.length > 0) {
         return res.status(400).json({
-          error: `Ese número de teléfono ya está registrado (cliente: ${dup[0].nombre}).`
+          error: `Ese número de teléfono ya está registrado en tu taller (cliente: ${dup[0].nombre}).`
         });
       }
     }
 
     const rows = await queryDB(
-      `INSERT INTO clientes (nombre, telefono, email, notas, rfc, razon_social, regimen_fiscal, codigo_postal_fiscal, uso_cfdi, es_flotilla, empresa_contacto, limite_credito, dias_credito)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      `INSERT INTO clientes (taller_id, nombre, telefono, email, notas, rfc, razon_social, regimen_fiscal, codigo_postal_fiscal, uso_cfdi, es_flotilla, empresa_contacto, limite_credito, dias_credito)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
       [
+        req.tallerId,
         c.nombre,
         c.telefono,
         c.email,
@@ -334,7 +344,7 @@ router.post('/api/clientes', verificarToken, async (req, res) => {
   }
 });
 
-router.put('/api/clientes/:id', verificarToken, async (req, res) => {
+router.put('/api/clientes/:id', verificarToken, verificarTaller, async (req, res) => {
   const esAdmin = req.usuario?.rol === 'admin';
   const clienteId = parseInt(req.params.id, 10);
   const c = extraerCamposCliente(req.body);
@@ -350,8 +360,8 @@ router.put('/api/clientes/:id', verificarToken, async (req, res) => {
     const digitosTel = normalizarDigitosTelefono(c.telefono);
     if (digitosTel) {
       const dup = await queryDB(
-        `SELECT id, nombre FROM clientes WHERE ${SQL_TELEFONO_NORMALIZADO} = $1 AND id != $2 LIMIT 1`,
-        [digitosTel, clienteId]
+        `SELECT id, nombre FROM clientes WHERE taller_id = $1 AND ${SQL_TELEFONO_NORMALIZADO} = $2 AND id != $3 LIMIT 1`,
+        [req.tallerId, digitosTel, clienteId]
       );
       if (dup.length > 0) {
         return res.status(400).json({
@@ -362,8 +372,8 @@ router.put('/api/clientes/:id', verificarToken, async (req, res) => {
 
     if (!esAdmin) {
       const prev = await queryDB(
-        'SELECT es_flotilla, limite_credito, dias_credito FROM clientes WHERE id = $1',
-        [clienteId]
+        'SELECT es_flotilla, limite_credito, dias_credito FROM clientes WHERE id = $1 AND taller_id = $2',
+        [clienteId, req.tallerId]
       );
       if (prev.length === 0) {
         return res.status(404).json({ error: 'Cliente no encontrado.' });
@@ -378,7 +388,7 @@ router.put('/api/clientes/:id', verificarToken, async (req, res) => {
        SET nombre = $1, telefono = $2, email = $3, notas = $4,
            rfc = $5, razon_social = $6, regimen_fiscal = $7, codigo_postal_fiscal = $8, uso_cfdi = $9,
            es_flotilla = $10, empresa_contacto = $11, limite_credito = $12, dias_credito = $13
-       WHERE id = $14`,
+       WHERE id = $14 AND taller_id = $15`,
       [
         c.nombre,
         c.telefono,
@@ -393,7 +403,8 @@ router.put('/api/clientes/:id', verificarToken, async (req, res) => {
         c.empresa_contacto,
         c.limite_credito,
         c.dias_credito,
-        clienteId
+        clienteId,
+        req.tallerId
       ]
     );
     if (result.rowCount === 0) {
@@ -409,7 +420,7 @@ router.put('/api/clientes/:id', verificarToken, async (req, res) => {
   }
 });
 
-// Eliminar cliente (solo admin, con devolución transaccional de stock y limpieza de evidencias)
+// Eliminar cliente (solo admin del taller, con devolución transaccional de stock y limpieza de evidencias)
 router.delete('/api/clientes/:id', verificarToken, verificarAdmin, async (req, res) => {
   const clienteId = parseInt(req.params.id, 10);
   if (Number.isNaN(clienteId)) {
@@ -418,7 +429,10 @@ router.delete('/api/clientes/:id', verificarToken, verificarAdmin, async (req, r
 
   try {
     const { publicIdsLimpiar, nombreEliminado } = await withTransaction(async (tx) => {
-      const clientes = await tx.query('SELECT id, nombre FROM clientes WHERE id = $1', [clienteId]);
+      const clientes = await tx.query('SELECT id, nombre FROM clientes WHERE id = $1 AND taller_id = $2', [
+        clienteId,
+        req.tallerId
+      ]);
       if (clientes.length === 0) {
         const err = new Error('Cliente no encontrado.');
         err.statusCode = 404;
@@ -429,8 +443,8 @@ router.delete('/api/clientes/:id', verificarToken, verificarAdmin, async (req, r
         `SELECT s.id, s.refacciones, s.evidencias, s.stock_descontado
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
-         WHERE v.cliente_id = $1`,
-        [clienteId]
+         WHERE v.cliente_id = $1 AND s.taller_id = $2`,
+        [clienteId, req.tallerId]
       );
 
       const mapasDevolver = [];
@@ -444,10 +458,10 @@ router.delete('/api/clientes/:id', verificarToken, verificarAdmin, async (req, r
 
       const mapaTotal = combinarMapasInventario(mapasDevolver);
       if (mapaTotal.size > 0) {
-        await ajustarStockInventarioTx(tx, mapaTotal, new Map());
+        await ajustarStockInventarioTx(tx, mapaTotal, new Map(), req.tallerId);
       }
 
-      await tx.exec('DELETE FROM clientes WHERE id = $1', [clienteId]);
+      await tx.exec('DELETE FROM clientes WHERE id = $1 AND taller_id = $2', [clienteId, req.tallerId]);
       return { publicIdsLimpiar: publicIds, nombreEliminado: clientes[0].nombre };
     });
 

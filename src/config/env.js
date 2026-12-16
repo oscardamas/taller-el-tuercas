@@ -59,6 +59,8 @@ const CODIGO_PAIS_WHATSAPP = String(process.env.WHATSAPP_COUNTRY_CODE || '52').r
 const APP_DOMAIN = String(process.env.APP_DOMAIN || 'tutallermecanicomx.com').trim();
 const APP_BRAND_NAME = String(process.env.APP_BRAND_NAME || 'Tu Taller Mecánico').trim();
 const APP_FOOTER_TEXT = String(process.env.APP_FOOTER_TEXT || 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ').trim();
+const SUPERADMIN_USERNAME = String(process.env.SUPERADMIN_USERNAME || 'superadmin').trim() || 'superadmin';
+const SUPERADMIN_VAULT_KEY = String(process.env.SUPERADMIN_VAULT_KEY || '').trim();
 const CLOUDINARY_FOLDER_PREFIX =
   String(process.env.CLOUDINARY_FOLDER_PREFIX || 'tutallermecanicomx')
     .trim()
@@ -101,10 +103,15 @@ function normalizarTema(tema) {
 
 const CONFIG_DEFAULT = {
   id: 1,
+  taller_id: 1,
   nombre_taller: APP_BRAND_NAME,
   subtitulo: `${APP_FOOTER_TEXT} — ${APP_DOMAIN.toUpperCase()}`,
   telefono: '',
   direccion: '',
+  rfc: '',
+  razon_social: '',
+  regimen_fiscal: '',
+  codigo_postal_fiscal: '',
   logo_url: '',
   logo_public_id: '',
   tema_default: 'slate',
@@ -134,6 +141,8 @@ module.exports = {
   APP_DOMAIN,
   APP_BRAND_NAME,
   APP_FOOTER_TEXT,
+  SUPERADMIN_USERNAME,
+  SUPERADMIN_VAULT_KEY,
   CLOUDINARY_FOLDER_PREFIX,
   PREFIJO_EVIDENCIAS_CLOUDINARY,
   PREFIJO_LOGOS_CLOUDINARY,

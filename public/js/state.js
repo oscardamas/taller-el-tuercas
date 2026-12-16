@@ -13,6 +13,10 @@ export const state = {
   token: localStorage.getItem('taller_token'),
   rolUsuario: localStorage.getItem('taller_rol'),
   usuarioActual: '',
+  tallerIdActual: null,
+  tallerNombreActual: '',
+  onboardingCompletado: true,
+  loginModo: 'taller',
 
   clienteActualId: null,
   clienteDataGlobal: null,
@@ -86,6 +90,10 @@ export const state = {
     subtitulo: 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM',
     telefono: '',
     direccion: '',
+    rfc: '',
+    razon_social: '',
+    regimen_fiscal: '',
+    codigo_postal_fiscal: '',
     logo_url: '',
     logo_public_id: '',
     tema_default: 'slate',
@@ -104,6 +112,9 @@ export function resetearEstadoSesion() {
   state.token = null;
   state.rolUsuario = null;
   state.usuarioActual = '';
+  state.tallerIdActual = null;
+  state.tallerNombreActual = '';
+  state.onboardingCompletado = true;
   state.clienteActualId = null;
   state.clienteDataGlobal = null;
   state.vehiculoSeleccionadoId = null;

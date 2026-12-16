@@ -36,7 +36,15 @@ export async function fetchSeguro(url, options = {}) {
   }
   if (res.status === 403) {
     const errData = await leerJsonSeguro(res);
-    mostrarToast(errData.error || 'No tienes permisos para realizar esta acción.', 'error', 4500);
+    if (
+      (errData.codigo === 'TALLER_BLOQUEADO' ||
+        errData.codigo === 'USUARIO_BLOQUEADO' ||
+        errData.codigo === 'TALLER_INEXISTENTE') &&
+      onUnauthorizedCallback
+    ) {
+      onUnauthorizedCallback();
+    }
+    mostrarToast(errData.error || 'No tienes permisos para realizar esta acción.', 'error', 5000);
     throw new Error('Sin permisos');
   }
   return res;

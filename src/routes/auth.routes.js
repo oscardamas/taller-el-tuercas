@@ -8,6 +8,7 @@ const {
   verificarToken,
   verificarAdmin
 } = require('../middleware/auth');
+const { cifrarPasswordVault } = require('../utils/crypto');
 const { registrarAuditoria } = require('../services/audit.service');
 
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]+$/;
@@ -17,47 +18,111 @@ const router = express.Router();
 router.post('/api/login', loginLimiter, async (req, res) => {
   const username = String(req.body.username || '').trim();
   const password = String(req.body.password || '');
+  const modo = String(req.body.modo || 'taller').trim().toLowerCase();
 
   if (!username || !password) {
     return res.status(400).json({ error: 'Ingresa usuario y contraseña.' });
   }
 
   try {
-    const users = await queryDB('SELECT * FROM usuarios WHERE username = $1', [username]);
+    const users = await queryDB(
+      `SELECT u.*, t.id AS taller_existe, t.nombre AS taller_nombre, t.activo AS taller_activo,
+              t.onboarding_completado, t.motivo_bloqueo
+       FROM usuarios u
+       LEFT JOIN talleres t ON t.id = u.taller_id
+       WHERE LOWER(u.username) = LOWER($1)
+       LIMIT 1`,
+      [username]
+    );
     if (users.length === 0) return res.status(401).json({ error: 'Credenciales incorrectas.' });
 
     const user = users[0];
     const passwordValida = await bcrypt.compare(password, user.password);
     if (!passwordValida) return res.status(401).json({ error: 'Credenciales incorrectas.' });
 
+    if (Number(user.activo) === 0) {
+      return res.status(403).json({ error: 'Tu usuario ha sido suspendido por el administrador.' });
+    }
+
+    const esSuper = user.rol === 'superadmin';
+    if (modo === 'superadmin' && !esSuper) {
+      return res.status(403).json({
+        error: 'Esta cuenta pertenece a un taller y no tiene permisos de Administración del Sistema.'
+      });
+    }
+
+    if (!esSuper) {
+      if (!user.taller_id || !user.taller_existe) {
+        return res.status(403).json({ error: 'El taller asignado a esta cuenta ya no está disponible.' });
+      }
+      if (Number(user.taller_activo) !== 1) {
+        const motivo = String(user.motivo_bloqueo || '').trim();
+        return res.status(403).json({
+          error: motivo
+            ? `El acceso de este taller está bloqueado: ${motivo}`
+            : 'El acceso de este taller ha sido suspendido por el administrador del sistema.'
+        });
+      }
+      // Si el usuario legado no tenía bóveda cifrada aún, guardarla de forma segura al iniciar sesión
+      if (!user.password_enc) {
+        const enc = cifrarPasswordVault(password);
+        if (enc) {
+          execDB('UPDATE usuarios SET password_enc = $1 WHERE id = $2', [enc, Number(user.id)]).catch(() => {});
+        }
+      }
+    }
+
     const token = firmarTokenUsuario(user);
     registrarAuditoria({
       req,
+      taller_id: esSuper ? null : Number(user.taller_id),
       usuario: user.username,
       rol: user.rol,
       accion: 'LOGIN_OK',
       entidad: 'sesion',
-      detalle: 'Inicio de sesión exitoso.'
+      detalle: esSuper
+        ? 'Inicio de sesión en Administración del Sistema.'
+        : `Inicio de sesión exitoso en taller "${user.taller_nombre}".`
     });
-    res.json({ token, username: user.username, rol: user.rol });
+
+    res.json({
+      token,
+      username: user.username,
+      rol: user.rol,
+      taller_id: esSuper ? null : Number(user.taller_id),
+      taller_nombre: esSuper ? 'Administración del Sistema' : String(user.taller_nombre || ''),
+      onboarding_completado: esSuper ? true : Number(user.onboarding_completado) === 1,
+      es_principal: Number(user.es_principal) === 1
+    });
   } catch (err) {
     console.error('Error en /api/login:', err.message);
     res.status(500).json({ error: 'Error interno al iniciar sesión.' });
   }
 });
 
-// Verifica sesión y devuelve perfil real desde la BD (evita confiar en localStorage.taller_rol)
+// Verifica sesión y devuelve perfil real + estado de taller/onboarding desde BD
 router.get('/api/auth/me', verificarToken, (req, res) => {
   res.json({
     id: req.usuario.id,
     username: req.usuario.username,
-    rol: req.usuario.rol
+    rol: req.usuario.rol,
+    taller_id: req.usuario.taller_id,
+    taller_nombre: req.usuario.taller_nombre,
+    onboarding_completado: req.usuario.onboarding_completado,
+    es_principal: req.usuario.es_principal
   });
 });
 
+// Listado de usuarios del taller actual (solo admin del taller, nunca muestra superadmin ni otros talleres)
 router.get('/api/usuarios', verificarToken, verificarAdmin, async (req, res) => {
   try {
-    const users = await queryDB('SELECT id, username, rol FROM usuarios ORDER BY id DESC');
+    const users = await queryDB(
+      `SELECT id, username, rol, es_principal, activo
+       FROM usuarios
+       WHERE taller_id = $1 AND rol != 'superadmin'
+       ORDER BY es_principal DESC, id DESC`,
+      [req.tallerId]
+    );
     res.json(users);
   } catch (err) {
     console.error('Error en GET /api/usuarios:', err.message);
@@ -65,6 +130,7 @@ router.get('/api/usuarios', verificarToken, verificarAdmin, async (req, res) => 
   }
 });
 
+// Crear usuario asistente o co-administrador dentro del taller actual
 router.post('/api/usuarios', verificarToken, verificarAdmin, async (req, res) => {
   const username = String(req.body.username || '').trim();
   const password = String(req.body.password || '');
@@ -82,15 +148,20 @@ router.post('/api/usuarios', verificarToken, verificarAdmin, async (req, res) =>
   try {
     const dup = await queryDB('SELECT id FROM usuarios WHERE LOWER(username) = LOWER($1) LIMIT 1', [username]);
     if (dup.length > 0) {
-      return res.status(400).json({ error: 'Ese nombre de usuario ya existe.' });
+      return res.status(400).json({ error: 'Ese nombre de usuario ya existe en el sistema. Elige otro.' });
     }
     const hash = await bcrypt.hash(password, 10);
-    await queryDB('INSERT INTO usuarios (username, password, rol) VALUES ($1, $2, $3)', [username, hash, rol]);
+    const passEnc = cifrarPasswordVault(password);
+    await queryDB(
+      `INSERT INTO usuarios (taller_id, username, password, rol, es_principal, activo, password_enc)
+       VALUES ($1, $2, $3, $4, 0, 1, $5)`,
+      [req.tallerId, username, hash, rol, passEnc]
+    );
     await registrarAuditoria({
       req,
       accion: 'USUARIO_CREADO',
       entidad: 'usuario',
-      detalle: `Usuario "${username}" (${rol}) creado.`
+      detalle: `Usuario "${username}" (${rol}) creado en taller #${req.tallerId}.`
     });
     res.json({ message: 'Usuario creado exitosamente.' });
   } catch (err) {
@@ -99,6 +170,7 @@ router.post('/api/usuarios', verificarToken, verificarAdmin, async (req, res) =>
   }
 });
 
+// Cambio de contraseña propia (funciona para admin, empleado y superadmin; actualiza bóveda para soporte superadmin)
 router.put('/api/usuarios/cambiar-password', verificarToken, passwordLimiter, async (req, res) => {
   const passwordActual = String(req.body.password_actual || '');
   const passwordNueva = String(req.body.password_nueva || '');
@@ -114,7 +186,10 @@ router.put('/api/usuarios/cambiar-password', verificarToken, passwordLimiter, as
   }
 
   try {
-    const users = await queryDB('SELECT id, username, rol, password FROM usuarios WHERE id = $1', [Number(req.usuario.id)]);
+    const users = await queryDB(
+      'SELECT id, username, rol, taller_id, password FROM usuarios WHERE id = $1',
+      [Number(req.usuario.id)]
+    );
     if (users.length === 0) {
       return res.status(404).json({ error: 'Usuario no encontrado.' });
     }
@@ -126,7 +201,13 @@ router.put('/api/usuarios/cambiar-password', verificarToken, passwordLimiter, as
     }
 
     const nuevoHash = await bcrypt.hash(passwordNueva, 10);
-    await queryDB('UPDATE usuarios SET password = $1 WHERE id = $2', [nuevoHash, Number(user.id)]);
+    const nuevaEnc = user.rol === 'superadmin' ? '' : cifrarPasswordVault(passwordNueva);
+    await queryDB('UPDATE usuarios SET password = $1, password_enc = $2 WHERE id = $3', [
+      nuevoHash,
+      nuevaEnc,
+      Number(user.id)
+    ]);
+
     await registrarAuditoria({
       req,
       accion: 'PASSWORD_ACTUALIZADA',
@@ -135,7 +216,6 @@ router.put('/api/usuarios/cambiar-password', verificarToken, passwordLimiter, as
       detalle: 'El usuario actualizó su propia contraseña.'
     });
 
-    // Se emite un nuevo token para la sesión actual; todas las sesiones previas quedan revocadas al cambiar el hash
     const nuevoToken = firmarTokenUsuario({ ...user, password: nuevoHash });
     res.json({
       message: 'Contraseña actualizada correctamente. Las sesiones anteriores en otros dispositivos fueron cerradas.',
@@ -147,6 +227,7 @@ router.put('/api/usuarios/cambiar-password', verificarToken, passwordLimiter, as
   }
 });
 
+// Restablecer contraseña de un usuario del mismo taller (solo admin del taller)
 router.put('/api/usuarios/:id/password', verificarToken, verificarAdmin, async (req, res) => {
   const targetId = parseInt(req.params.id, 10);
   const passwordNueva = String(req.body.password_nueva || '');
@@ -159,13 +240,22 @@ router.put('/api/usuarios/:id/password', verificarToken, verificarAdmin, async (
   }
 
   try {
-    const users = await queryDB('SELECT id, username, rol FROM usuarios WHERE id = $1', [targetId]);
+    const users = await queryDB(
+      `SELECT id, username, rol, taller_id FROM usuarios WHERE id = $1 AND taller_id = $2 AND rol != 'superadmin'`,
+      [targetId, req.tallerId]
+    );
     if (users.length === 0) {
-      return res.status(404).json({ error: 'Usuario no encontrado.' });
+      return res.status(404).json({ error: 'Usuario no encontrado en tu taller.' });
     }
     const targetUser = users[0];
     const nuevoHash = await bcrypt.hash(passwordNueva, 10);
-    await queryDB('UPDATE usuarios SET password = $1 WHERE id = $2', [nuevoHash, targetId]);
+    const nuevaEnc = cifrarPasswordVault(passwordNueva);
+    await queryDB('UPDATE usuarios SET password = $1, password_enc = $2 WHERE id = $3 AND taller_id = $4', [
+      nuevoHash,
+      nuevaEnc,
+      targetId,
+      req.tallerId
+    ]);
 
     await registrarAuditoria({
       req,
@@ -186,6 +276,7 @@ router.put('/api/usuarios/:id/password', verificarToken, verificarAdmin, async (
   }
 });
 
+// Eliminar usuario del mismo taller (solo admin del taller; protege al admin principal)
 router.delete('/api/usuarios/:id', verificarToken, verificarAdmin, async (req, res) => {
   const targetId = parseInt(req.params.id, 10);
   if (Number.isNaN(targetId)) return res.status(400).json({ error: 'ID de usuario inválido.' });
@@ -194,16 +285,26 @@ router.delete('/api/usuarios/:id', verificarToken, verificarAdmin, async (req, r
     if (targetId === Number(req.usuario.id)) {
       return res.status(400).json({ error: 'No puedes borrar tu propio usuario.' });
     }
-    const resDel = await execDB('DELETE FROM usuarios WHERE id = $1', [targetId]);
-    if (resDel.rowCount === 0) {
-      return res.status(404).json({ error: 'Usuario no encontrado.' });
+    const targetRows = await queryDB(
+      `SELECT id, username, es_principal FROM usuarios WHERE id = $1 AND taller_id = $2 AND rol != 'superadmin'`,
+      [targetId, req.tallerId]
+    );
+    if (targetRows.length === 0) {
+      return res.status(404).json({ error: 'Usuario no encontrado en tu taller.' });
     }
+    if (Number(targetRows[0].es_principal) === 1) {
+      return res.status(403).json({
+        error: 'No puedes eliminar al administrador principal asignado por el administrador del sistema.'
+      });
+    }
+
+    await execDB('DELETE FROM usuarios WHERE id = $1 AND taller_id = $2', [targetId, req.tallerId]);
     await registrarAuditoria({
       req,
       accion: 'USUARIO_ELIMINADO',
       entidad: 'usuario',
       entidad_id: targetId,
-      detalle: `Usuario #${targetId} eliminado.`
+      detalle: `Usuario "${targetRows[0].username}" (#${targetId}) eliminado.`
     });
     res.json({ message: 'Usuario eliminado y sesiones revocadas.' });
   } catch (err) {

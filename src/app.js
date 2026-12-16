@@ -6,6 +6,8 @@ const { verificarConexionDB, usePostgres } = require('./db');
 const configRoutes = require('./routes/config.routes');
 const authRoutes = require('./routes/auth.routes');
 const adminRoutes = require('./routes/admin.routes');
+const superadminRoutes = require('./routes/superadmin.routes');
+const onboardingRoutes = require('./routes/onboarding.routes');
 const clientesRoutes = require('./routes/clientes.routes');
 const vehiculosRoutes = require('./routes/vehiculos.routes');
 const inventarioRoutes = require('./routes/inventario.routes');
@@ -60,6 +62,7 @@ function crearApp() {
   // Límite estricto por defecto (1 MB) y ampliado (5 MB) solo donde hay evidencias/logos Base64
   app.use('/api/servicios', express.json({ limit: '5mb' }));
   app.use('/api/config/taller', express.json({ limit: '5mb' }));
+  app.use('/api/onboarding/completar', express.json({ limit: '5mb' }));
   app.use(express.json({ limit: '1mb' }));
 
   // Healthcheck público para Render / monitoreo (verifica conectividad real de BD)
@@ -94,6 +97,8 @@ function crearApp() {
   app.use(configRoutes);
   app.use(authRoutes);
   app.use(adminRoutes);
+  app.use(superadminRoutes);
+  app.use(onboardingRoutes);
   app.use(clientesRoutes);
   app.use(vehiculosRoutes);
   app.use(inventarioRoutes);

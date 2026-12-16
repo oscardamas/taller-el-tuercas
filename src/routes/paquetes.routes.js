@@ -1,6 +1,6 @@
 const express = require('express');
 const { queryDB, execDB } = require('../db');
-const { verificarToken, verificarAdmin } = require('../middleware/auth');
+const { verificarToken, verificarTaller, verificarAdmin } = require('../middleware/auth');
 const {
   sanitizarRefaccionesLista,
   calcularCostoPiezasDesdeRefacciones,
@@ -11,11 +11,12 @@ const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
-// Consulta de paquetes reutilizables ("Canned Jobs") — disponible para todo el equipo
-router.get('/api/paquetes', verificarToken, async (req, res) => {
+// Consulta de paquetes reutilizables del taller actual
+router.get('/api/paquetes', verificarToken, verificarTaller, async (req, res) => {
   try {
     const rows = await queryDB(
-      'SELECT id, nombre, descripcion_diagnostico, trabajo_realizado, costo_mano_obra, refacciones, proximo_meses, proximo_km_delta, proximo_motivo, fecha_actualizacion FROM paquetes_servicio ORDER BY nombre ASC, id DESC'
+      'SELECT id, nombre, descripcion_diagnostico, trabajo_realizado, costo_mano_obra, refacciones, proximo_meses, proximo_km_delta, proximo_motivo, fecha_actualizacion FROM paquetes_servicio WHERE taller_id = $1 ORDER BY nombre ASC, id DESC',
+      [req.tallerId]
     );
     res.json(
       rows.map(r => {
@@ -61,9 +62,10 @@ router.post('/api/paquetes', verificarToken, verificarAdmin, async (req, res) =>
 
   try {
     const rows = await queryDB(
-      `INSERT INTO paquetes_servicio (nombre, descripcion_diagnostico, trabajo_realizado, costo_mano_obra, refacciones, proximo_meses, proximo_km_delta, proximo_motivo)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      `INSERT INTO paquetes_servicio (taller_id, nombre, descripcion_diagnostico, trabajo_realizado, costo_mano_obra, refacciones, proximo_meses, proximo_km_delta, proximo_motivo)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
+        req.tallerId,
         p.nombre,
         p.descripcion_diagnostico,
         p.trabajo_realizado,
@@ -101,7 +103,7 @@ router.put('/api/paquetes/:id', verificarToken, verificarAdmin, async (req, res)
        SET nombre = $1, descripcion_diagnostico = $2, trabajo_realizado = $3,
            costo_mano_obra = $4, refacciones = $5, proximo_meses = $6,
            proximo_km_delta = $7, proximo_motivo = $8, fecha_actualizacion = CURRENT_TIMESTAMP
-       WHERE id = $9`,
+       WHERE id = $9 AND taller_id = $10`,
       [
         p.nombre,
         p.descripcion_diagnostico,
@@ -111,7 +113,8 @@ router.put('/api/paquetes/:id', verificarToken, verificarAdmin, async (req, res)
         p.proximo_meses,
         p.proximo_km_delta,
         p.proximo_motivo,
-        pkgId
+        pkgId,
+        req.tallerId
       ]
     );
     if (result.rowCount === 0) {
@@ -138,7 +141,10 @@ router.delete('/api/paquetes/:id', verificarToken, verificarAdmin, async (req, r
   }
 
   try {
-    const result = await execDB('DELETE FROM paquetes_servicio WHERE id = $1', [pkgId]);
+    const result = await execDB('DELETE FROM paquetes_servicio WHERE id = $1 AND taller_id = $2', [
+      pkgId,
+      req.tallerId
+    ]);
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Paquete de servicio no encontrado.' });
     }

@@ -22,10 +22,14 @@ import {
   subirLogoTaller,
   guardarConfigTaller,
   limpiarLogoTemporalSiNoGuardado,
-  cargarEstadoInfraestructura
+  cargarEstadoInfraestructura,
+  agregarMecanicoConfig,
+  eliminarMecanicoConfig
 } from './branding.js';
 import {
   verificarSesionActiva,
+  entrarAlTallerOperativo,
+  cambiarModoLogin,
   iniciarSesion,
   cerrarSesion,
   abrirModalUsuarios,
@@ -184,12 +188,43 @@ import {
   cargarAuditoriaDebounced,
   descargarRespaldoJSON
 } from './admin.js';
+import {
+  cargarPanelSuperAdmin,
+  cambiarTabSuperAdmin,
+  renderizarTablaTalleres,
+  abrirModalSaTaller,
+  guardarSaTaller,
+  abrirModalBloquearTaller,
+  confirmarBloquearTaller,
+  desbloquearTaller,
+  eliminarTallerPorId,
+  abrirModalUsuariosTaller,
+  toggleVisibilidadPasswordSa,
+  copiarPasswordSa,
+  limpiarFormularioUsuarioSa,
+  cargarUsuarioEnFormularioSa,
+  guardarUsuarioSa,
+  eliminarUsuarioSa,
+  cargarAuditoriaSuperAdmin,
+  cargarAuditoriaSuperAdminDebounced
+} from './superadmin.js';
+import {
+  registrarOnOnboardingCompletado,
+  subirLogoOnboarding,
+  quitarLogoOnboarding,
+  avanzarPasoOnboarding,
+  retrocederPasoOnboarding,
+  agregarMecanicoOnboarding,
+  eliminarMecanicoOnboarding,
+  finalizarOnboarding
+} from './onboarding.js';
 
 // Aplicar tema de inmediato para evitar parpadeos al cargar
 inicializarTema();
 
 // Conectar callbacks entre módulos (sin dependencias circulares)
 registrarOnUnauthorized(cerrarSesion);
+registrarOnOnboardingCompletado(entrarAlTallerOperativo);
 registrarOnRefaccionesActualizadas(renderizarRefaccionesFormulario);
 registrarCallbacksServicio({
   recargarClienteActual: recargarClienteYVistaActual,
@@ -277,10 +312,17 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- SELECTORES DE TEMA ---
   document.getElementById('select-tema-login')?.addEventListener('change', (e) => cambiarTema(e.target.value));
   document.getElementById('select-tema-app')?.addEventListener('change', (e) => cambiarTema(e.target.value));
+  document.getElementById('select-tema-superadmin')?.addEventListener('change', (e) => cambiarTema(e.target.value));
+  document.getElementById('onb-tema')?.addEventListener('change', (e) => cambiarTema(e.target.value));
+
+  // --- MODO LOGIN (TALLER vs ADMINISTRACIÓN DEL SISTEMA) ---
+  document.getElementById('login-mode-taller')?.addEventListener('click', () => cambiarModoLogin('taller'));
+  document.getElementById('login-mode-superadmin')?.addEventListener('click', () => cambiarModoLogin('superadmin'));
 
   // --- FORMULARIOS ---
   document.getElementById('form-login')?.addEventListener('submit', iniciarSesion);
   document.getElementById('form-config-taller')?.addEventListener('submit', guardarConfigTaller);
+  document.getElementById('btn-cfg-add-mec')?.addEventListener('click', agregarMecanicoConfig);
   document.getElementById('form-cambiar-password')?.addEventListener('submit', cambiarPasswordPropia);
   document.getElementById('form-reset-password')?.addEventListener('submit', confirmarResetPasswordUsuario);
   document.getElementById('form-nuevo-usuario')?.addEventListener('submit', crearUsuario);
@@ -295,6 +337,29 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('form-reagendar-cita')?.addEventListener('submit', confirmarReagendarCita);
   document.getElementById('form-nuevo-pago')?.addEventListener('submit', registrarNuevoPago);
   document.getElementById('form-dvi')?.addEventListener('submit', guardarInspeccionDVI);
+  document.getElementById('form-sa-taller')?.addEventListener('submit', guardarSaTaller);
+  document.getElementById('form-sa-bloquear')?.addEventListener('submit', confirmarBloquearTaller);
+  document.getElementById('form-sa-usuario')?.addEventListener('submit', guardarUsuarioSa);
+  document.getElementById('form-onboarding')?.addEventListener('submit', finalizarOnboarding);
+
+  // --- SUPER-ADMIN Y ONBOARDING ---
+  document.getElementById('btn-sa-nuevo-taller')?.addEventListener('click', () => abrirModalSaTaller());
+  document.getElementById('btn-sa-actualizar')?.addEventListener('click', cargarPanelSuperAdmin);
+  document.getElementById('btn-sa-cambiar-pass')?.addEventListener('click', abrirModalCambiarPassword);
+  document.getElementById('btn-sa-logout')?.addEventListener('click', cerrarSesion);
+  document.getElementById('sa-filtro-estado')?.addEventListener('change', renderizarTablaTalleres);
+  document.getElementById('sa-filtro-buscar')?.addEventListener('input', renderizarTablaTalleres);
+  document.getElementById('sa-audit-buscar')?.addEventListener('input', cargarAuditoriaSuperAdminDebounced);
+  document.getElementById('btn-sa-audit-actualizar')?.addEventListener('click', cargarAuditoriaSuperAdmin);
+  document.getElementById('btn-cancelar-edit-sa-usuario')?.addEventListener('click', limpiarFormularioUsuarioSa);
+
+  document.getElementById('btn-onb-subir-logo')?.addEventListener('click', subirLogoOnboarding);
+  document.getElementById('btn-onb-quitar-logo')?.addEventListener('click', quitarLogoOnboarding);
+  document.getElementById('btn-onb-anterior')?.addEventListener('click', retrocederPasoOnboarding);
+  document.getElementById('btn-onb-siguiente')?.addEventListener('click', avanzarPasoOnboarding);
+  document.getElementById('btn-onb-add-mec')?.addEventListener('click', agregarMecanicoOnboarding);
+  document.getElementById('btn-onb-logout')?.addEventListener('click', cerrarSesion);
+  document.getElementById('btn-onb-espera-logout')?.addEventListener('click', cerrarSesion);
 
   // --- BOTONES FIJOS DE BARRA Y MODALES ---
   document.getElementById('btn-logout')?.addEventListener('click', cerrarSesion);
@@ -673,6 +738,42 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'rep-pagina':
         cambiarPaginaReporteOrdenes(Number(actionEl.dataset.pagina));
+        break;
+      case 'cfg-del-mecanico':
+        eliminarMecanicoConfig(Number(actionEl.dataset.mecanicoId));
+        break;
+      case 'onb-del-mecanico':
+        eliminarMecanicoOnboarding(Number(actionEl.dataset.index));
+        break;
+      case 'sa-tab':
+        cambiarTabSuperAdmin(actionEl.dataset.tab);
+        break;
+      case 'sa-usuarios-taller':
+        abrirModalUsuariosTaller(Number(actionEl.dataset.tallerId));
+        break;
+      case 'sa-editar-taller':
+        abrirModalSaTaller(Number(actionEl.dataset.tallerId));
+        break;
+      case 'sa-bloquear-taller':
+        abrirModalBloquearTaller(Number(actionEl.dataset.tallerId));
+        break;
+      case 'sa-desbloquear-taller':
+        desbloquearTaller(Number(actionEl.dataset.tallerId));
+        break;
+      case 'sa-eliminar-taller':
+        eliminarTallerPorId(Number(actionEl.dataset.tallerId));
+        break;
+      case 'sa-toggle-pass':
+        toggleVisibilidadPasswordSa(Number(actionEl.dataset.userId));
+        break;
+      case 'sa-copiar-pass':
+        copiarPasswordSa(Number(actionEl.dataset.userId));
+        break;
+      case 'sa-editar-usuario':
+        cargarUsuarioEnFormularioSa(Number(actionEl.dataset.userId));
+        break;
+      case 'sa-eliminar-usuario':
+        eliminarUsuarioSa(Number(actionEl.dataset.userId));
         break;
       default:
         break;

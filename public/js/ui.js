@@ -20,8 +20,10 @@ export function aplicarTema(tema, guardarPreferencia = true) {
 
   const selLogin = document.getElementById('select-tema-login');
   const selApp = document.getElementById('select-tema-app');
+  const selSa = document.getElementById('select-tema-superadmin');
   if (selLogin) selLogin.value = temaFinal;
   if (selApp) selApp.value = temaFinal;
+  if (selSa) selSa.value = temaFinal;
 }
 
 export function cambiarTema(tema) {

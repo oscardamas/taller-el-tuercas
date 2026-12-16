@@ -25,8 +25,8 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
     return res.status(400).json({ error: 'Fecha "hasta" inválida. Usa formato AAAA-MM-DD.' });
   }
 
-  const condiciones = [];
-  const params = [];
+  const condiciones = ['s.taller_id = $1'];
+  const params = [req.tallerId];
 
   if (desdeRaw) {
     params.push(desdeRaw);
@@ -49,11 +49,11 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
     }
   }
 
-  const whereSQL = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
+  const whereSQL = `WHERE ${condiciones.join(' AND ')}`;
 
-  // Pagos filtrados por fecha real de cobro (p.fecha) + mismo estado/mecánico; excluye cotizaciones si estado='todos'
-  const pagosCond = [];
-  const pagosParams = [];
+  // Pagos filtrados por fecha real de cobro (p.fecha) + mismo taller/estado/mecánico
+  const pagosCond = ['p.taller_id = $1', 's.taller_id = $1'];
+  const pagosParams = [req.tallerId];
   if (desdeRaw) {
     pagosParams.push(desdeRaw);
     pagosCond.push(`p.fecha >= $${pagosParams.length}`);
@@ -76,12 +76,12 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
       pagosCond.push(`LOWER(TRIM(COALESCE(s.mecanico_asignado, ''))) = $${pagosParams.length}`);
     }
   }
-  const pagosWhereSQL = pagosCond.length > 0 ? `WHERE ${pagosCond.join(' AND ')}` : '';
+  const pagosWhereSQL = `WHERE ${pagosCond.join(' AND ')}`;
 
-  // Gastos: si el reporte está filtrado por mecánico o estado específico, solo incluye gastos ligados a esas órdenes
+  // Gastos: aislados al taller_id actual
   const filtradoPorDimension = estado !== 'todos' || (mecanicoFiltro && mecanicoFiltro !== 'todos');
-  const gastosCond = [];
-  const gastosParams = [];
+  const gastosCond = ['g.taller_id = $1'];
+  const gastosParams = [req.tallerId];
   if (desdeRaw) {
     gastosParams.push(desdeRaw);
     gastosCond.push(`g.fecha >= $${gastosParams.length}`);
@@ -104,19 +104,19 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
       }
     }
   }
-  const gastosWhereSQL = gastosCond.length > 0 ? `WHERE ${gastosCond.join(' AND ')}` : '';
+  const gastosWhereSQL = `WHERE ${gastosCond.join(' AND ')}`;
   const gastosFromSQL = filtradoPorDimension
-    ? 'FROM gastos_taller g JOIN servicios s ON g.servicio_id = s.id'
+    ? 'FROM gastos_taller g JOIN servicios s ON g.servicio_id = s.id AND s.taller_id = g.taller_id'
     : 'FROM gastos_taller g';
 
   try {
     const [cfgRows, ordenes, pagosRows, gastosRows] = await Promise.all([
-      queryDB('SELECT comision_mecanico_default FROM configuracion WHERE id = $1', [1]),
+      queryDB('SELECT comision_mecanico_default FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]),
       queryDB(
         `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
                 s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
                 s.tiempo_inicio, s.tiempo_segundos, s.porcentaje_comision,
-                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id), 0) AS total_pagado,
+                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0) AS total_pagado,
                 v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas,
                 c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.es_flotilla
          FROM servicios s
