@@ -30,6 +30,7 @@ import {
   verificarSesionActiva,
   entrarAlTallerOperativo,
   cambiarModoLogin,
+  limpiarAvisoBloqueoLogin,
   iniciarSesion,
   cerrarSesion,
   abrirModalUsuarios,
@@ -318,6 +319,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- MODO LOGIN (TALLER vs ADMINISTRACIÓN DEL SISTEMA) ---
   document.getElementById('login-mode-taller')?.addEventListener('click', () => cambiarModoLogin('taller'));
   document.getElementById('login-mode-superadmin')?.addEventListener('click', () => cambiarModoLogin('superadmin'));
+  document.getElementById('login-user')?.addEventListener('input', limpiarAvisoBloqueoLogin);
+  document.getElementById('login-pass')?.addEventListener('input', limpiarAvisoBloqueoLogin);
 
   // --- FORMULARIOS ---
   document.getElementById('form-login')?.addEventListener('submit', iniciarSesion);

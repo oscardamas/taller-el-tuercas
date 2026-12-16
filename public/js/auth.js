@@ -6,7 +6,7 @@ import {
   leerJsonSeguro,
   escapeHtml
 } from './utils.js';
-import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
+import { cerrarModales, confirmarAccion, mostrarToast, limpiarToasts } from './ui.js';
 import { navegarA } from './navigation.js';
 import { cargarAlertasMantenimiento, cargarPostServicio } from './alertas.js';
 import {
@@ -22,7 +22,38 @@ import { cargarCitas } from './citas.js';
 import { cargarPanelSuperAdmin } from './superadmin.js';
 import { iniciarAsistenteOnboarding } from './onboarding.js';
 
+export function limpiarAvisoBloqueoLogin() {
+  const box = document.getElementById('login-bloqueo-aviso');
+  if (box) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+  }
+}
+
+export function mostrarAvisoBloqueoLogin(info = {}) {
+  const box = document.getElementById('login-bloqueo-aviso');
+  if (!box) return;
+  const esUsuarioBloq = info.codigo === 'USUARIO_BLOQUEADO';
+  const tallerNombre = String(info.taller_nombre || '').trim();
+  const motivo = String(info.motivo_bloqueo || '').trim();
+  const titulo = esUsuarioBloq
+    ? '🔒 Cuenta de Usuario Suspendida'
+    : tallerNombre
+      ? `🔒 Acceso Bloqueado — ${tallerNombre}`
+      : '🔒 Acceso al Taller Bloqueado';
+  const detalle = motivo
+    ? `Motivo: ${motivo}`
+    : String(info.error || 'El acceso de este taller ha sido suspendido por el administrador del sistema.');
+
+  box.innerHTML = `
+    <div class="login-bloqueo-titulo">${escapeHtml(titulo)}</div>
+    <div class="login-bloqueo-detalle">${escapeHtml(detalle)}</div>
+  `;
+  box.classList.remove('hidden');
+}
+
 export function cambiarModoLogin(modo) {
+  limpiarAvisoBloqueoLogin();
   const esSuper = modo === 'superadmin';
   state.loginModo = esSuper ? 'superadmin' : 'taller';
 
@@ -90,6 +121,7 @@ function aplicarVisibilidadRol(rol) {
 }
 
 export function entrarAlTallerOperativo() {
+  limpiarAvisoBloqueoLogin();
   const loginOverlay = document.getElementById('login-overlay');
   const mainContainer = document.getElementById('main-container');
   const saContainer = document.getElementById('superadmin-container');
@@ -134,8 +166,16 @@ export async function verificarSesionActiva() {
     });
     if (res.status === 401 || res.status === 403) {
       const errData = await leerJsonSeguro(res);
-      cerrarSesion();
-      if (errData?.error) mostrarToast(errData.error, 'warning', 5000);
+      const esBloqueo =
+        errData?.codigo === 'TALLER_BLOQUEADO' ||
+        errData?.codigo === 'USUARIO_BLOQUEADO' ||
+        errData?.codigo === 'TALLER_INEXISTENTE';
+      if (esBloqueo) {
+        cerrarSesion({ avisoBloqueo: errData });
+      } else {
+        cerrarSesion();
+        if (errData?.error) mostrarToast(errData.error, 'warning', 4500);
+      }
       return;
     }
     if (res.ok) {
@@ -175,6 +215,8 @@ export async function verificarSesionActiva() {
 
 export async function iniciarSesion(e) {
   e.preventDefault();
+  limpiarAvisoBloqueoLogin();
+  limpiarToasts();
   const username = getValorElemento('login-user').trim();
   const password = getValorElemento('login-pass');
   const btn = document.querySelector('#form-login button[type="submit"]');
@@ -189,6 +231,8 @@ export async function iniciarSesion(e) {
     const data = await leerJsonSeguro(res);
 
     if (res.ok) {
+      limpiarAvisoBloqueoLogin();
+      limpiarToasts();
       state.token = data.token;
       state.rolUsuario = data.rol;
       state.usuarioActual = data.username || username;
@@ -204,8 +248,15 @@ export async function iniciarSesion(e) {
           ? 'Bienvenido al Panel de Administración del Sistema.'
           : `Bienvenido a ${data.taller_nombre || 'tu taller'}, ${state.usuarioActual}.`;
       mostrarToast(destinoMsg, 'success', 3000);
+    } else if (
+      data.codigo === 'TALLER_BLOQUEADO' ||
+      data.codigo === 'USUARIO_BLOQUEADO' ||
+      data.codigo === 'TALLER_INEXISTENTE'
+    ) {
+      // El aviso del motivo de bloqueo se muestra EXCLUSIVAMENTE en la pantalla de login para este usuario
+      mostrarAvisoBloqueoLogin(data);
     } else {
-      mostrarToast(data.error || 'Error al iniciar sesión.', 'error', 5000);
+      mostrarToast(data.error || 'Error al iniciar sesión.', 'error', 4500);
     }
   } catch (error) {
     console.error('Error en login:', error);
@@ -215,8 +266,10 @@ export async function iniciarSesion(e) {
   }
 }
 
-export function cerrarSesion() {
+export function cerrarSesion(opciones = {}) {
   cerrarModales();
+  limpiarToasts();
+  limpiarAvisoBloqueoLogin();
   resetearEstadoSesion();
   // Limpiar contenedores sensibles del DOM para evitar fugas entre talleres/usuarios
   [
@@ -251,6 +304,9 @@ export function cerrarSesion() {
   const mainContainer = document.getElementById('main-container');
   if (mainContainer) mainContainer.style.display = 'none';
   cargarConfiguracionPublica();
+  if (opciones && opciones.avisoBloqueo) {
+    mostrarAvisoBloqueoLogin(opciones.avisoBloqueo);
+  }
 }
 
 export async function abrirModalUsuarios() {

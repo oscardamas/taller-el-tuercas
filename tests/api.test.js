@@ -1415,6 +1415,17 @@ test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, cla
     body: { username: 'admin_norte', password: 'NorteNueva2026!', modo: 'taller' }
   });
   assert.equal(loginBloqueado.status, 403);
+  assert.equal(loginBloqueado.data.codigo, 'TALLER_BLOQUEADO');
+  assert.equal(loginBloqueado.data.motivo_bloqueo, 'Pago pendiente');
+
+  // Mientras Taller #2 está bloqueado, Taller #1 inicia sesión y opera sin aviso de bloqueo alguno
+  const loginT1Ok = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'admin', password: 'AdminPasswordNueva2026!', modo: 'taller' }
+  });
+  assert.equal(loginT1Ok.status, 200);
+  assert.equal(loginT1Ok.data.motivo_bloqueo, undefined);
+  assert.equal(loginT1Ok.data.codigo, undefined);
 
   // 8. Super-Admin desbloquea Taller #2 -> vuelve a operar inmediatamente
   const desbloqRes = await reqJson(`/api/superadmin/talleres/${taller2Id}/estado`, {

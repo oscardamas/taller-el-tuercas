@@ -127,7 +127,10 @@ const verificarToken = async (req, res, next) => {
           error: motivo
             ? `El acceso de este taller está bloqueado: ${motivo}`
             : 'El acceso de este taller ha sido suspendido por el administrador del sistema.',
-          codigo: 'TALLER_BLOQUEADO'
+          codigo: 'TALLER_BLOQUEADO',
+          taller_id: Number(user.taller_id),
+          taller_nombre: String(user.taller_nombre || ''),
+          motivo_bloqueo: motivo
         });
       }
     }

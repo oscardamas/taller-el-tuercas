@@ -41,7 +41,10 @@ router.post('/api/login', loginLimiter, async (req, res) => {
     if (!passwordValida) return res.status(401).json({ error: 'Credenciales incorrectas.' });
 
     if (Number(user.activo) === 0) {
-      return res.status(403).json({ error: 'Tu usuario ha sido suspendido por el administrador.' });
+      return res.status(403).json({
+        error: 'Tu usuario ha sido suspendido por el administrador.',
+        codigo: 'USUARIO_BLOQUEADO'
+      });
     }
 
     const esSuper = user.rol === 'superadmin';
@@ -60,7 +63,11 @@ router.post('/api/login', loginLimiter, async (req, res) => {
         return res.status(403).json({
           error: motivo
             ? `El acceso de este taller está bloqueado: ${motivo}`
-            : 'El acceso de este taller ha sido suspendido por el administrador del sistema.'
+            : 'El acceso de este taller ha sido suspendido por el administrador del sistema.',
+          codigo: 'TALLER_BLOQUEADO',
+          taller_id: Number(user.taller_id),
+          taller_nombre: String(user.taller_nombre || ''),
+          motivo_bloqueo: motivo
         });
       }
       // Si el usuario legado no tenía bóveda cifrada aún, guardarla de forma segura al iniciar sesión

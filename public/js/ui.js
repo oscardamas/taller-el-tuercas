@@ -40,6 +40,11 @@ export function inicializarTema() {
 }
 
 // --- NOTIFICACIONES TOAST (reemplazo moderno de alert()) ---
+export function limpiarToasts() {
+  const contenedor = document.getElementById('toast-container');
+  if (contenedor) contenedor.innerHTML = '';
+}
+
 export function mostrarToast(mensaje, tipo = 'info', duracionMs = 4000) {
   const contenedor = document.getElementById('toast-container');
   if (!contenedor) {

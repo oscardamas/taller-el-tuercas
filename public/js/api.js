@@ -15,15 +15,22 @@ export async function fetchSeguro(url, options = {}) {
     throw new Error('Sin sesión activa');
   }
 
+  const tokenUsado = state.token;
   const esFormData = options.body instanceof FormData;
   const headers = {
-    Authorization: `Bearer ${state.token}`,
+    Authorization: `Bearer ${tokenUsado}`,
     ...(esFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers || {})
   };
   const config = { ...options, headers };
 
   const res = await fetch(url, config);
+
+  // Ignorar respuestas tardías de una sesión o taller anterior para jamás mezclar avisos entre talleres
+  if (state.token !== tokenUsado) {
+    throw new Error('No autorizado');
+  }
+
   if (res.status === 401) {
     const errData = await leerJsonSeguro(res);
     if (onUnauthorizedCallback) onUnauthorizedCallback();
@@ -36,15 +43,19 @@ export async function fetchSeguro(url, options = {}) {
   }
   if (res.status === 403) {
     const errData = await leerJsonSeguro(res);
-    if (
-      (errData.codigo === 'TALLER_BLOQUEADO' ||
-        errData.codigo === 'USUARIO_BLOQUEADO' ||
-        errData.codigo === 'TALLER_INEXISTENTE') &&
-      onUnauthorizedCallback
-    ) {
-      onUnauthorizedCallback();
+    const esBloqueoCuentaOTaller =
+      errData.codigo === 'TALLER_BLOQUEADO' ||
+      errData.codigo === 'USUARIO_BLOQUEADO' ||
+      errData.codigo === 'TALLER_INEXISTENTE';
+
+    if (esBloqueoCuentaOTaller) {
+      if (onUnauthorizedCallback) {
+        onUnauthorizedCallback({ avisoBloqueo: errData });
+      }
+      throw new Error('Sin permisos');
     }
-    mostrarToast(errData.error || 'No tienes permisos para realizar esta acción.', 'error', 5000);
+
+    mostrarToast(errData.error || 'No tienes permisos para realizar esta acción.', 'error', 4500);
     throw new Error('Sin permisos');
   }
   return res;
