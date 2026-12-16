@@ -10,6 +10,7 @@ const {
 } = require('../utils/validators');
 const { ajustarStockInventarioTx } = require('../services/inventory.service');
 const { destruirEvidenciasEnLote } = require('../services/cloudinary.service');
+const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
@@ -194,7 +195,13 @@ router.delete('/api/vehiculos/:id', verificarToken, verificarAdmin, async (req, 
     });
 
     destruirEvidenciasEnLote(publicIdsLimpiar).catch(() => {});
-    console.log(`[AUDIT] Vehículo #${vehId} (${placas}) eliminado por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'VEHICULO_ELIMINADO',
+      entidad: 'vehiculos',
+      entidad_id: vehId,
+      detalle: `Vehículo #${vehId} (${placas}) eliminado junto con su historial.`
+    });
     res.json({ message: 'Vehículo y su historial eliminados correctamente.' });
   } catch (err) {
     if (err.statusCode) {

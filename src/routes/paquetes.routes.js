@@ -7,6 +7,7 @@ const {
   parseEnteroNoNegativo,
   parseNumeroNoNegativo
 } = require('../utils/validators');
+const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
@@ -73,7 +74,13 @@ router.post('/api/paquetes', verificarToken, verificarAdmin, async (req, res) =>
         p.proximo_motivo
       ]
     );
-    console.log(`[AUDIT] Paquete "${p.nombre}" creado por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'PAQUETE_CREADO',
+      entidad: 'paquetes',
+      entidad_id: rows[0]?.id,
+      detalle: `Paquete "${p.nombre}" creado.`
+    });
     res.json({ id: rows[0]?.id, message: 'Paquete de servicio creado correctamente.' });
   } catch (err) {
     console.error('Error en POST /api/paquetes:', err.message);
@@ -110,7 +117,13 @@ router.put('/api/paquetes/:id', verificarToken, verificarAdmin, async (req, res)
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Paquete de servicio no encontrado.' });
     }
-    console.log(`[AUDIT] Paquete #${pkgId} ("${p.nombre}") actualizado por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'PAQUETE_EDITADO',
+      entidad: 'paquetes',
+      entidad_id: pkgId,
+      detalle: `Paquete #${pkgId} ("${p.nombre}") actualizado.`
+    });
     res.json({ message: 'Paquete de servicio actualizado.' });
   } catch (err) {
     console.error('Error en PUT /api/paquetes/:id:', err.message);
@@ -129,7 +142,13 @@ router.delete('/api/paquetes/:id', verificarToken, verificarAdmin, async (req, r
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Paquete de servicio no encontrado.' });
     }
-    console.log(`[AUDIT] Paquete #${pkgId} eliminado por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'PAQUETE_ELIMINADO',
+      entidad: 'paquetes',
+      entidad_id: pkgId,
+      detalle: `Paquete #${pkgId} eliminado.`
+    });
     res.json({ message: 'Paquete de servicio eliminado.' });
   } catch (err) {
     console.error('Error en DELETE /api/paquetes/:id:', err.message);

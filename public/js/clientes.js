@@ -408,7 +408,6 @@ export async function crearCliente(e) {
     const result = await leerJsonSeguro(res);
     if (res.ok) {
       document.getElementById('form-cliente')?.reset();
-      state.vistaActual = 'vista-menu';
       mostrarToast('Cliente registrado correctamente.', 'success');
       cargarExpedienteCompleto(result.id, true);
     } else {

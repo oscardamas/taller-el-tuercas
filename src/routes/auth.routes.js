@@ -8,6 +8,9 @@ const {
   verificarToken,
   verificarAdmin
 } = require('../middleware/auth');
+const { registrarAuditoria } = require('../services/audit.service');
+
+const USERNAME_REGEX = /^[a-zA-Z0-9._-]+$/;
 
 const router = express.Router();
 
@@ -28,6 +31,14 @@ router.post('/api/login', loginLimiter, async (req, res) => {
     if (!passwordValida) return res.status(401).json({ error: 'Credenciales incorrectas.' });
 
     const token = firmarTokenUsuario(user);
+    registrarAuditoria({
+      req,
+      usuario: user.username,
+      rol: user.rol,
+      accion: 'LOGIN_OK',
+      entidad: 'sesion',
+      detalle: 'Inicio de sesión exitoso.'
+    });
     res.json({ token, username: user.username, rol: user.rol });
   } catch (err) {
     console.error('Error en /api/login:', err.message);
@@ -59,17 +70,28 @@ router.post('/api/usuarios', verificarToken, verificarAdmin, async (req, res) =>
   const password = String(req.body.password || '');
   const rol = ['admin', 'empleado'].includes(req.body.rol) ? req.body.rol : 'empleado';
 
-  if (username.length < 3 || username.length > 50) {
-    return res.status(400).json({ error: 'El usuario debe tener entre 3 y 50 caracteres.' });
+  if (username.length < 3 || username.length > 40 || !USERNAME_REGEX.test(username)) {
+    return res.status(400).json({
+      error: 'El usuario debe tener entre 3 y 40 caracteres y solo puede contener letras, números, punto, guion o guion bajo.'
+    });
   }
   if (password.length < 6 || password.length > 100) {
     return res.status(400).json({ error: 'La contraseña debe tener entre 6 y 100 caracteres.' });
   }
 
   try {
+    const dup = await queryDB('SELECT id FROM usuarios WHERE LOWER(username) = LOWER($1) LIMIT 1', [username]);
+    if (dup.length > 0) {
+      return res.status(400).json({ error: 'Ese nombre de usuario ya existe.' });
+    }
     const hash = await bcrypt.hash(password, 10);
     await queryDB('INSERT INTO usuarios (username, password, rol) VALUES ($1, $2, $3)', [username, hash, rol]);
-    console.log(`[AUDIT] Usuario "${username}" (${rol}) creado por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'USUARIO_CREADO',
+      entidad: 'usuario',
+      detalle: `Usuario "${username}" (${rol}) creado.`
+    });
     res.json({ message: 'Usuario creado exitosamente.' });
   } catch (err) {
     console.error('Error en POST /api/usuarios:', err.message);
@@ -105,6 +127,13 @@ router.put('/api/usuarios/cambiar-password', verificarToken, passwordLimiter, as
 
     const nuevoHash = await bcrypt.hash(passwordNueva, 10);
     await queryDB('UPDATE usuarios SET password = $1 WHERE id = $2', [nuevoHash, Number(user.id)]);
+    await registrarAuditoria({
+      req,
+      accion: 'PASSWORD_ACTUALIZADA',
+      entidad: 'usuario',
+      entidad_id: user.id,
+      detalle: 'El usuario actualizó su propia contraseña.'
+    });
 
     // Se emite un nuevo token para la sesión actual; todas las sesiones previas quedan revocadas al cambiar el hash
     const nuevoToken = firmarTokenUsuario({ ...user, password: nuevoHash });
@@ -138,7 +167,13 @@ router.put('/api/usuarios/:id/password', verificarToken, verificarAdmin, async (
     const nuevoHash = await bcrypt.hash(passwordNueva, 10);
     await queryDB('UPDATE usuarios SET password = $1 WHERE id = $2', [nuevoHash, targetId]);
 
-    console.log(`[AUDIT] Contraseña de "${targetUser.username}" restablecida por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'PASSWORD_RESTABLECIDA',
+      entidad: 'usuario',
+      entidad_id: targetId,
+      detalle: `Contraseña de "${targetUser.username}" restablecida.`
+    });
 
     const respuesta = { message: 'Contraseña del usuario restablecida correctamente.' };
     if (targetId === Number(req.usuario.id)) {
@@ -163,7 +198,13 @@ router.delete('/api/usuarios/:id', verificarToken, verificarAdmin, async (req, r
     if (resDel.rowCount === 0) {
       return res.status(404).json({ error: 'Usuario no encontrado.' });
     }
-    console.log(`[AUDIT] Usuario #${targetId} eliminado por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'USUARIO_ELIMINADO',
+      entidad: 'usuario',
+      entidad_id: targetId,
+      detalle: `Usuario #${targetId} eliminado.`
+    });
     res.json({ message: 'Usuario eliminado y sesiones revocadas.' });
   } catch (err) {
     console.error('Error en DELETE /api/usuarios:', err.message);

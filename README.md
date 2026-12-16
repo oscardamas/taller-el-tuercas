@@ -1,37 +1,43 @@
-# Tu Taller Mecánico — Sistema de Administración Automotriz
+# Tu Taller Mecánico — Sistema de Administración Automotriz (v2.4 Enterprise)
 
-Aplicación web full-stack para gestionar un taller mecánico: clientes, vehículos, órdenes de servicio y cotizaciones, tablero Kanban de patio, control de inventarios con descuento transaccional de stock, asignación de mecánicos, evidencias fotográficas, recordatorios de mantenimiento por WhatsApp, generación de PDFs reales y reportes financieros.
+Aplicación web full-stack empresarial diseñada para talleres mecánicos automotrices en entorno de escritorio (PC / laptop): gestión de clientes y flotillas, parque vehicular con decodificador VIN, agenda de citas, tablero Kanban de control de patio, inventario con descuento atómico de stock, paquetes reutilizables, gastos del taller, pagos parciales, inspecciones digitales multipunto (DVI), radar preventivo y post-servicio, reportes financieros ejecutivos, bitácora de auditoría y respaldo completo en JSON.
 
 ## Características principales
 
-- **Buscador omnicanal**: localiza clientes y vehículos por teléfono, nombre, correo, RFC, razón social, placas, VIN, marca o modelo.
-- **Modo Flotillas y Datos Fiscales opcionales**: cuentas corporativas con contacto, límite/días de crédito, estado de cuenta PDF multi-vehículo y campos fiscales CFDI (RFC, Razón Social, Régimen Fiscal, CP y Uso CFDI).
+- **Buscador omnicanal**: localiza clientes y vehículos por teléfono, nombre, correo, RFC, razón social, contacto de flotilla, placas, VIN, marca o modelo.
+- **Agenda de Citas**: alta inteligente que permite buscar y autocompletar clientes existentes (con selector de vehículo) o registrar un cliente nuevo y su vehículo en el mismo flujo; control de estados (*Programada*, *Aprobada*, *Cumplida*, *No llegó*, *Cancelada*), protección contra empalmes de horario por mecánico, reagendado con historial y recordatorio directo por WhatsApp.
+- **Control de Patio (Kanban y Lista)**: tablero visual con drag & drop, filtros por mecánico, búsqueda rápida, semáforo de cobro en entregados (*Por pagar* / *Pagado*) y cambio de estado transaccional con descuento/devolución automática de inventario.
+- **Modo Flotillas y Datos Fiscales CFDI**: cuentas corporativas con contacto, límite y días de crédito, saldos consistentes por orden, estado de cuenta PDF multi-vehículo y datos fiscales opcionales (RFC, Razón Social, Régimen Fiscal, CP y Uso CFDI).
 - **Decodificador automático de VIN**: consulta la API gratuita de NHTSA al capturar un VIN de 17 caracteres para autocompletar Marca, Modelo, Año y Motor.
-- **Paquetes de servicio reutilizables ("Canned Jobs")**: plantillas prearmadas de trabajos frecuentes con refacciones, mano de obra y recordatorios automáticos aplicables en 1 clic.
-- **Pagos parciales y corte de caja**: registro de anticipos y abonos por método de pago (Efectivo, Tarjeta, Transferencia SPEI, Otro), control de saldo pendiente y desglose financiero.
-- **Inspección Digital Multipunto (DVI)**: checklist tipo semáforo (🟢 Bien / 🟡 Vigilar / 🔴 Urgente), combustible, testigos y accesorios recibidos, con exportación a PDF y resumen directo por WhatsApp.
-- **Comisiones y control de tiempos por mecánico**: cronómetro integrado (▶ Iniciar / ⏸ Pausar con auto-pausa al terminar) y cálculo automático de horas trabajadas, tarifa efectiva/hora y comisiones en reportes.
-- **Radar de mantenimiento y seguimiento post-servicio + Google Maps**: recordatorios preventivos y seguimiento a vehículos entregados con enlace directo para solicitar reseñas en Google Maps por WhatsApp.
-- **Reportes financieros y operativos (Admin)**: KPIs, gráfica de tendencia, resumen por estado, productividad por mecánico, órdenes por usuario, top de refacciones y exportación a PDF y Excel (CSV protegido contra inyección de fórmulas).
-- **Personalización del taller (Admin)**: nombre, subtítulo, teléfono, dirección, logo y tema por defecto (**Industrial**, **Oscuro**, **Claro**, **Futurista** y **Clásico Windows 95**).
-- **Seguridad reforzada**: JWT con revocación inmediata al cambiar contraseña o eliminar usuario, `bcrypt`, `helmet` con **Content Security Policy (CSP)** activa, rate limiting en login solo sobre intentos fallidos, notificaciones Toast y modales accesibles (cierre con `Escape` y contraseña enmascarada al restablecer).
+- **Paquetes de servicio reutilizables ("Canned Jobs")**: plantillas de trabajos frecuentes con refacciones, mano de obra y recordatorios preventivos aplicables en 1 clic (con aviso de stock insuficiente y confirmación contra duplicado accidental).
+- **Pagos parciales y corte de caja**: registro transaccional de anticipos y abonos por método de pago (*Efectivo*, *Tarjeta*, *Transferencia*, *Otro*), protección contra sobrecobro y contra órdenes de `$0.00`.
+- **Gastos del Taller**: registro de egresos generales o vinculados a una orden/vehículo con categoría, motivo, proveedor, comprobante y exportación a CSV; integrado automáticamente en la Utilidad Neta (Caja) y Utilidad Operativa.
+- **Inspección Digital Multipunto (DVI)**: checklist tipo semáforo (🟢 Bien / 🟡 Vigilar / 🔴 Urgente), nivel de combustible, testigos y accesorios recibidos, con PDF y envío por WhatsApp.
+- **Radar Preventivo y Post-Servicio + Google Maps**: recordatorios preventivos filtrables por horizonte (30 días, 45 días por defecto, 3 meses, 6 meses o todos) y seguimiento post-servicio con enlace directo para solicitar reseñas en Google Maps.
+- **Reportes Financieros y Comisiones (Admin)**: 8 KPIs ejecutivos, composición de ingresos, tendencia diaria/mensual, corte de caja por método de pago, gastos, productividad y comisiones por mecánico, detalle paginado y exportación a PDF y CSV (protegido contra inyección de fórmulas).
+- **Auditoría Persistente y Respaldo JSON (Admin)**: bitácora consultable en `audit_logs` de acciones críticas (logins, usuarios, pagos, gastos, eliminaciones, ajustes de stock, configuración) y descarga de respaldo completo de la base de datos en JSON sin hashes de contraseñas.
+- **Marca Blanca y Temas Corporativos**: configuración de nombre, subtítulo, dominio (`APP_DOMAIN`), logo y 3 temas profesionales (**Claro**, **Oscuro** y **Gris Oscuro**).
+- **Seguridad comercial reforzada**: JWT con revocación inmediata al cambiar contraseña o eliminar usuario, `bcrypt`, `helmet` con **Content Security Policy (CSP)** estricta sin handlers inline, RBAC estricto (`admin` vs `empleado`), protección contra IDOR en Cloudinary, validación real de imágenes por magic bytes y rate limiting diferenciado.
+- **Manual Operativo en PDF**: documentación operativa actualizada en [`docs/Manual_Operativo_Sistema_Taller.pdf`](docs/Manual_Operativo_Sistema_Taller.pdf).
 
 ## Arquitectura del proyecto
 
 ```text
-server.js                     # Punto de entrada y cierre ordenado (SIGTERM/SIGINT)
+server.js                     # Punto de entrada y cierre ordenado (SIGTERM/SIGINT con timeout)
 src/
-  app.js                      # Configuración de Express, Helmet CSP, /health y manejo global de errores
-  config/env.js               # Carga automática de .env y validación de variables
-  db/index.js                 # Adaptador PostgreSQL/SQLite con transacciones reales (withTransaction)
-  middleware/                 # auth.js (JWT + revocación + rate limits), upload.js (multer + magic bytes)
-  services/                   # inventory.service.js (stock atómico), cloudinary.service.js
-  routes/                     # Rutas separadas por dominio (auth, config, clientes, vehiculos, inventario, servicios, reportes)
-  utils/validators.js         # Sanitización, fechas, validación de archivos y costos
+  app.js                      # Express, Helmet CSP, límites JSON/Base64, /health y manejo de errores
+  config/env.js               # Carga automática de .env, marca blanca y validación de secretos
+  db/index.js                 # Adaptador PostgreSQL/SQLite serializado con transacciones (withTransaction)
+  middleware/                 # auth.js (JWT + RBAC + rate limits), upload.js (multer + magic bytes)
+  services/                   # audit.service.js, inventory.service.js, cloudinary.service.js
+  routes/                     # Rutas por dominio (auth, admin, config, clientes, vehiculos, citas, gastos, inventario, paquetes, pagos, servicios, reportes)
+  utils/validators.js         # Sanitización, fechas reales, teléfonos normalizados y costos
 public/
-  index.html                  # Interfaz SPA sin scripts/handlers inline (compatible con CSP)
-  style.css                   # Estilos multi-tema (5 temas) + Toasts y modales
+  index.html                  # Interfaz SPA de ancho completo sin scripts/handlers inline
+  style.css                   # Diseño corporativo con 3 temas (Claro, Oscuro, Gris Oscuro)
   js/                         # Frontend en ES Modules nativos (sin build step)
+docs/
+  Manual_Operativo_Sistema_Taller.pdf  # Manual operativo completo del sistema
 tests/                        # Pruebas automatizadas con node:test (SQLite temporal aislado)
 ```
 
@@ -41,7 +47,7 @@ tests/                        # Pruebas automatizadas con node:test (SQLite temp
    ```bash
    npm install
    ```
-2. Crea tu archivo `.env` tomando como base `.env.example` (opcional en local; se carga automáticamente al iniciar y sin `DATABASE_URL` usa SQLite en `taller.db`):
+2. Crea tu archivo `.env` tomando como base `.env.example` (opcional en local; sin `DATABASE_URL` usa SQLite en `taller.db`):
    ```bash
    cp .env.example .env
    ```
@@ -64,9 +70,14 @@ Consulta [`.env.example`](.env.example) para ver todas las variables soportadas:
 | :--- | :--- | :--- |
 | `PORT` | No | Puerto HTTP (default `3000`). |
 | `NODE_ENV` | En prod | Usar `production` en servidor productivo. |
+| `TRUST_PROXY_HOPS` | No | Saltos de proxy confiables para rate limiting (default `1`). |
 | `SECRET_KEY` | **Sí en prod** | Clave JWT aleatoria de mínimo 24 caracteres. |
 | `TZ_TALLER` | No | Zona horaria IANA (default `America/Mexico_City`). |
 | `WHATSAPP_COUNTRY_CODE` | No | Código de país para enlaces `wa.me` (default `52`). |
+| `APP_DOMAIN` | No | Dominio de marca blanca mostrado en login y subtítulo default. |
+| `APP_BRAND_NAME` | No | Nombre comercial por defecto en instalaciones nuevas. |
+| `APP_FOOTER_TEXT` | No | Texto institucional por defecto del subtítulo. |
+| `CLOUDINARY_FOLDER_PREFIX` | No | Prefijo de carpeta en Cloudinary para aislar evidencias y logos por cliente. |
 | `ADMIN_INITIAL_PASSWORD` | No | Contraseña inicial para `admin` en BD vacía. |
 | `DATABASE_URL` | En prod | URL de PostgreSQL. Sin ella usa SQLite local. |
 | `CLOUDINARY_CLOUD_NAME` | No | Nombre de cuenta Cloudinary para fotos y logos. |
@@ -75,15 +86,15 @@ Consulta [`.env.example`](.env.example) para ver todas las variables soportadas:
 
 ## Despliegue en Render y diagnóstico
 
-1. Configura un Web Service en Render con `npm install` como Build Command y `npm start` como Start Command.
-2. Configura `/health` como **Health Check Path** en Render si deseas monitoreo automático de BD.
+1. Configura un Web Service en Render con `npm install --omit=dev` (o `npm install`) como Build Command y `npm start` como Start Command.
+2. Configura `/health` como **Health Check Path** en Render.
 3. Agrega `NODE_ENV=production`, `SECRET_KEY` (mín. 24 caracteres), `DATABASE_URL` y las credenciales de Cloudinary en **Environment Variables**.
-4. Para verificar la configuración DNS/HTTPS del dominio personalizado, ejecuta:
+4. Para verificar DNS/HTTPS de cualquier dominio personalizado:
    ```bash
-   node verificar-dominio.js
+   node verificar-dominio.js tu-dominio.com
    ```
 
 ## Roles del sistema
 
-- **Empleado (`empleado`)**: búsqueda, clientes (alta/edición), vehículos (alta/edición), órdenes/cotizaciones, evidencias, radar de mantenimiento, control de patio, consulta de inventario y cambio de su propia contraseña.
-- **Administrador (`admin`)**: todo lo anterior más gestión completa de inventario (alta, edición, ajustes y borrado), eliminación segura de clientes/vehículos/órdenes con devolución de stock, reportes financieros, administración de usuarios (crear, restablecer contraseña y borrar) y personalización del taller/logo.
+- **Operador / Empleado (`empleado`)**: búsqueda, clientes (alta/edición particular), vehículos (alta/edición), agenda de citas, órdenes y cotizaciones activas (con precios autoritativos de inventario), evidencias nuevas, pagos/abonos, gastos propios operativos, radar de mantenimiento/post-servicio, control de patio, consulta de inventario/paquetes y cambio de contraseña propia.
+- **Administrador (`admin`)**: todo lo anterior más gestión completa de flotillas y líneas de crédito, modificación/reversión de órdenes entregadas, gestión de inventario y paquetes, edición/borrado de gastos y pagos, eliminación segura de clientes/vehículos/órdenes/citas con devolución de stock, reportes financieros y comisiones, administración de usuarios, configuración de marca blanca, **Auditoría Persistente** y **Respaldo JSON**.

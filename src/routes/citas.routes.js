@@ -4,10 +4,40 @@ const { verificarToken, verificarAdmin } = require('../middleware/auth');
 const { ESTADOS_CITA_VALIDOS } = require('../config/env');
 const {
   esFechaISOSimple,
-  escaparLike
+  escaparLike,
+  normalizarDigitosTelefono
 } = require('../utils/validators');
+const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
+const SQL_TELEFONO_NORMALIZADO = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telefono, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '+', '')`;
+const ESTADOS_CITA_OCUPAN_HORARIO = new Set(['Programada', 'Aprobada']);
+
+async function verificarEmpalmeMecanicoCita(execFn, { fecha, hora, mecanico, estado, excluirId = null }) {
+  const mec = String(mecanico || '').trim();
+  if (!mec || !ESTADOS_CITA_OCUPAN_HORARIO.has(estado)) return;
+  const params = [fecha, hora, mec];
+  let extra = '';
+  if (excluirId) {
+    params.push(excluirId);
+    extra = ` AND id != $${params.length}`;
+  }
+  const rows = await execFn(
+    `SELECT id, cliente_nombre FROM citas
+     WHERE fecha = $1 AND hora = $2
+       AND LOWER(TRIM(COALESCE(mecanico_asignado, ''))) = LOWER($3)
+       AND estado IN ('Programada', 'Aprobada')${extra}
+     LIMIT 1`,
+    params
+  );
+  if (rows.length > 0) {
+    const err = new Error(
+      `El mecánico "${mec}" ya tiene una cita activa el ${fecha} a las ${hora} (Cita #${rows[0].id} — ${rows[0].cliente_nombre}). Elige otro horario o mecánico.`
+    );
+    err.statusCode = 409;
+    throw err;
+  }
+}
 
 function esFechaISOValida(valor) {
   return esFechaISOSimple(valor);
@@ -202,7 +232,18 @@ router.post('/api/citas', verificarToken, async (req, res) => {
       }
 
       const resultado = await withTransaction(async (tx) => {
-        const dupTel = await tx.query('SELECT id, nombre FROM clientes WHERE telefono = $1', [telefono]);
+        await verificarEmpalmeMecanicoCita(tx.query, {
+          fecha,
+          hora,
+          mecanico,
+          estado: estadoInicial
+        });
+
+        const digitosTel = normalizarDigitosTelefono(telefono);
+        const dupTel = await tx.query(
+          `SELECT id, nombre FROM clientes WHERE ${SQL_TELEFONO_NORMALIZADO} = $1 OR telefono = $2 LIMIT 1`,
+          [digitosTel, telefono]
+        );
         if (dupTel.length > 0) {
           const e = new Error(
             `Ya existe el cliente "${dupTel[0].nombre}" con ese teléfono. Selecciona "Cliente Existente" para buscarlo y autocompletar sus datos.`
@@ -309,6 +350,13 @@ router.post('/api/citas', verificarToken, async (req, res) => {
     const clienteNombreSafe = limpiarTexto(cliente.nombre, 160);
     const clienteTelSafe = limpiarTexto(cliente.telefono, 40);
 
+    await verificarEmpalmeMecanicoCita(queryDB, {
+      fecha,
+      hora,
+      mecanico,
+      estado: estadoInicial
+    });
+
     const insCita = await queryDB(
       `INSERT INTO citas (
         cliente_id, vehiculo_id, cliente_nombre, cliente_telefono,
@@ -401,6 +449,14 @@ router.put('/api/citas/:id', verificarToken, async (req, res) => {
       placas = limpiarTexto(String(vehRows[0].placas || '').toUpperCase(), 40);
     }
 
+    await verificarEmpalmeMecanicoCita(queryDB, {
+      fecha,
+      hora,
+      mecanico,
+      estado,
+      excluirId: id
+    });
+
     await queryDB(
       `UPDATE citas
        SET fecha = $1, hora = $2, motivo = $3, mecanico_asignado = $4,
@@ -412,6 +468,9 @@ router.put('/api/citas/:id', verificarToken, async (req, res) => {
 
     res.json({ id, message: 'Cita actualizada correctamente.' });
   } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     console.error('Error editando cita:', err);
     res.status(500).json({ error: 'Error al actualizar la cita.' });
   }
@@ -475,12 +534,21 @@ router.put('/api/citas/:id/reagendar', verificarToken, async (req, res) => {
     const mecanico = req.body.mecanico_asignado !== undefined
       ? limpiarTexto(req.body.mecanico_asignado, 120)
       : actual.mecanico_asignado;
-    const motivoReagendo = limpiarTexto(req.body.notas, 800);
-    const notasFinal = motivoReagendo
+    await verificarEmpalmeMecanicoCita(queryDB, {
+      fecha: nuevaFecha,
+      hora: nuevaHora,
+      mecanico,
+      estado: nuevoEstado,
+      excluirId: id
+    });
+
+    const motivoReagendo = limpiarTexto(req.body.notas, 400);
+    const notasFinal = (motivoReagendo
       ? actual.notas
         ? `${actual.notas} | Reagendada: ${motivoReagendo}`
         : `Reagendada: ${motivoReagendo}`
-      : actual.notas;
+      : String(actual.notas || '')
+    ).slice(0, 800);
 
     const veces = (parseInt(actual.veces_reagendada, 10) || 0) + 1;
 
@@ -519,6 +587,9 @@ router.put('/api/citas/:id/reagendar', verificarToken, async (req, res) => {
       message: `Cita reagendada para el ${nuevaFecha} a las ${nuevaHora}.`
     });
   } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     console.error('Error reagendando cita:', err);
     res.status(500).json({ error: 'No se pudo reagendar la cita.' });
   }
@@ -530,12 +601,19 @@ router.delete('/api/citas/:id', verificarToken, verificarAdmin, async (req, res)
     const id = parseEnteroPositivo(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
 
-    const existe = await queryDB('SELECT id FROM citas WHERE id = $1', [id]);
+    const existe = await queryDB('SELECT id, cliente_nombre, fecha, hora FROM citas WHERE id = $1', [id]);
     if (existe.length === 0) {
       return res.status(404).json({ error: 'Cita no encontrada.' });
     }
 
     await queryDB('DELETE FROM citas WHERE id = $1', [id]);
+    await registrarAuditoria({
+      req,
+      accion: 'CITA_ELIMINADA',
+      entidad: 'citas',
+      entidad_id: id,
+      detalle: `Cita #${id} de "${existe[0].cliente_nombre}" (${existe[0].fecha} ${existe[0].hora}) eliminada.`
+    });
     res.json({ message: 'Cita eliminada correctamente.' });
   } catch (err) {
     console.error('Error eliminando cita:', err);

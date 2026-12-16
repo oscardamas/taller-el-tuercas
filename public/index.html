@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=30">
+  <link rel="stylesheet" href="style.css?v=31">
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"
@@ -71,8 +71,8 @@
         </div>
 
         <div class="login-brand-foot">
-          <span>TUTALLERMECANICOMX.COM</span>
-          <span>v2.3 Enterprise</span>
+          <span id="login-brand-domain">TUTALLERMECANICOMX.COM</span>
+          <span>v2.4 Enterprise</span>
         </div>
       </aside>
 
@@ -239,6 +239,15 @@
                 <line x1="6" y1="20" x2="6" y2="14" />
               </svg>
               <span class="nav-label">Reportes y Finanzas</span>
+            </button>
+            <button type="button" id="nav-auditoria" class="nav-item hidden" data-action="navegar"
+              data-vista="vista-auditoria">
+              <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+              <span class="nav-label">Auditoría y Respaldo</span>
             </button>
             <button type="button" id="btn-admin-usuarios" class="nav-item hidden">
               <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -737,12 +746,12 @@
           <section id="vista-radar" class="app-view hidden">
             <div class="card">
               <div class="report-tabs" role="tablist" aria-label="Secciones del radar">
-                <button type="button" id="radar-tab-btn-mantenimiento" class="report-tab-btn active"
-                  data-action="radar-tab" data-tab="mantenimiento">
+                <button type="button" id="radar-tab-btn-mantenimiento" class="report-tab-btn active" role="tab"
+                  aria-selected="true" data-action="radar-tab" data-tab="mantenimiento">
                   Mantenimiento Preventivo <span id="contador-alertas" class="tab-count">0</span>
                 </button>
-                <button type="button" id="radar-tab-btn-postservicio" class="report-tab-btn" data-action="radar-tab"
-                  data-tab="postservicio">
+                <button type="button" id="radar-tab-btn-postservicio" class="report-tab-btn" role="tab"
+                  aria-selected="false" data-action="radar-tab" data-tab="postservicio">
                   Post-Servicio y Reseñas Google <span id="contador-postservicio" class="tab-count">0</span>
                 </button>
               </div>
@@ -1130,23 +1139,24 @@
               </div>
 
               <div id="citas-tabs-estado" class="report-tabs" role="tablist" aria-label="Filtrar citas por estado">
-                <button type="button" class="report-tab-btn active" data-action="cita-estado-tab"
-                  data-estado="todas">Todas <span id="cita-tab-count-todas" class="tab-count">0</span></button>
-                <button type="button" class="report-tab-btn" data-action="cita-estado-tab"
-                  data-estado="Programada">🕒 Programadas <span id="cita-tab-count-programadas"
+                <button type="button" class="report-tab-btn active" role="tab" aria-selected="true"
+                  data-action="cita-estado-tab" data-estado="todas">Todas <span id="cita-tab-count-todas"
                     class="tab-count">0</span></button>
-                <button type="button" class="report-tab-btn" data-action="cita-estado-tab"
-                  data-estado="Aprobada">✔ Aprobadas <span id="cita-tab-count-aprobadas"
-                    class="tab-count">0</span></button>
-                <button type="button" class="report-tab-btn" data-action="cita-estado-tab"
-                  data-estado="Cumplida">✅ Cumplidas <span id="cita-tab-count-cumplidas"
-                    class="tab-count">0</span></button>
-                <button type="button" class="report-tab-btn" data-action="cita-estado-tab"
-                  data-estado="No llegó">❌ No llegaron <span id="cita-tab-count-no-llego"
-                    class="tab-count">0</span></button>
-                <button type="button" class="report-tab-btn" data-action="cita-estado-tab"
-                  data-estado="Cancelada">Canceladas <span id="cita-tab-count-canceladas"
-                    class="tab-count">0</span></button>
+                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
+                  data-action="cita-estado-tab" data-estado="Programada">🕒 Programadas <span
+                    id="cita-tab-count-programadas" class="tab-count">0</span></button>
+                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
+                  data-action="cita-estado-tab" data-estado="Aprobada">✔ Aprobadas <span
+                    id="cita-tab-count-aprobadas" class="tab-count">0</span></button>
+                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
+                  data-action="cita-estado-tab" data-estado="Cumplida">✅ Cumplidas <span
+                    id="cita-tab-count-cumplidas" class="tab-count">0</span></button>
+                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
+                  data-action="cita-estado-tab" data-estado="No llegó">❌ No llegaron <span
+                    id="cita-tab-count-no-llego" class="tab-count">0</span></button>
+                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
+                  data-action="cita-estado-tab" data-estado="Cancelada">Canceladas <span
+                    id="cita-tab-count-canceladas" class="tab-count">0</span></button>
               </div>
 
               <div class="report-filters-panel" style="margin-bottom: 14px;">
@@ -1261,11 +1271,12 @@
               <div id="rep-composicion-bar" class="composition-card hidden"></div>
 
               <div class="report-tabs" role="tablist" aria-label="Secciones del reporte">
-                <button type="button" class="report-tab-btn active" data-action="rep-tab" data-tab="resumen">Resumen,
-                  Caja y Tendencia</button>
-                <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="equipo">Mecánicos y
-                  Comisiones</button>
-                <button type="button" class="report-tab-btn" data-action="rep-tab" data-tab="ordenes">Detalle de Órdenes
+                <button type="button" class="report-tab-btn active" role="tab" aria-selected="true"
+                  data-action="rep-tab" data-tab="resumen">Resumen, Caja y Tendencia</button>
+                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
+                  data-action="rep-tab" data-tab="equipo">Mecánicos y Comisiones</button>
+                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
+                  data-action="rep-tab" data-tab="ordenes">Detalle de Órdenes
                   <span id="rep-tab-count-ordenes" class="tab-count">0</span></button>
               </div>
 
@@ -1330,6 +1341,60 @@
                   <div id="rep-paginacion-ordenes" class="pagination-bar"></div>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               PANTALLA 5B: AUDITORÍA PERSISTENTE Y RESPALDO JSON (ADMIN)
+               ========================================================= -->
+          <section id="vista-auditoria" class="app-view hidden">
+            <div class="card">
+              <div class="patio-topbar">
+                <div>
+                  <h2 style="margin: 0;">Bitácora de Auditoría y Respaldo</h2>
+                  <p class="patio-subtitle">Registro persistente de inicios de sesión, eliminaciones, pagos, ajustes de
+                    stock y cambios administrativos. Descarga una copia íntegra en JSON en 1 clic.</p>
+                </div>
+                <div class="patio-topbar-actions">
+                  <button type="button" id="btn-descargar-respaldo" class="btn btn-sm">⬇ Descargar Respaldo Completo
+                    (JSON)</button>
+                  <button type="button" id="btn-actualizar-auditoria" class="btn btn-secondary btn-sm">Actualizar</button>
+                </div>
+              </div>
+
+              <div class="report-filters-panel" style="margin-bottom: 14px;">
+                <div class="report-filters-grid">
+                  <div>
+                    <label for="audit-filtro-entidad" style="margin-top: 0;">Módulo / Entidad</label>
+                    <select id="audit-filtro-entidad">
+                      <option value="todas" selected>Todos los módulos</option>
+                      <option value="sesion">Inicios de Sesión</option>
+                      <option value="usuario">Usuarios y Accesos</option>
+                      <option value="servicios">Órdenes de Servicio</option>
+                      <option value="pagos">Pagos y Abonos</option>
+                      <option value="gastos">Gastos del Taller</option>
+                      <option value="clientes">Clientes</option>
+                      <option value="vehiculos">Vehículos</option>
+                      <option value="inventario">Inventario</option>
+                      <option value="paquetes">Paquetes de Servicio</option>
+                      <option value="citas">Agenda de Citas</option>
+                      <option value="configuracion">Configuración</option>
+                      <option value="sistema">Respaldos del Sistema</option>
+                    </select>
+                  </div>
+                  <div style="grid-column: span 2;">
+                    <label for="audit-filtro-buscar" style="margin-top: 0;">Buscar en bitácora</label>
+                    <input type="text" id="audit-filtro-buscar"
+                      placeholder="Usuario, acción, folio, concepto, IP...">
+                  </div>
+                </div>
+                <div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center;">
+                  <span id="auditoria-resumen-count" class="report-panel-sub"></span>
+                  <span class="report-panel-sub">Los respaldos JSON excluyen hashes de contraseñas por seguridad.</span>
+                </div>
+              </div>
+
+              <div id="auditoria-tabla-contenedor" class="table-responsive"></div>
             </div>
           </section>
 
@@ -1764,7 +1829,7 @@
         <textarea id="srv-trabajo" rows="2" maxlength="1000"
           placeholder="Observaciones adicionales, estado del vehículo, etc."></textarea>
 
-        <label style="color: var(--accent); margin-top: 15px;">🛠️ Refacciones / Piezas Utilizadas</label>
+        <label for="ref-inv-producto" style="color: var(--accent); margin-top: 15px;">🛠️ Refacciones / Piezas Utilizadas</label>
 
         <div class="inv-picker-box">
           <div style="font-size: 0.8rem; font-weight: 700; color: var(--evidence-title); margin-bottom: 6px;">📦
@@ -1969,7 +2034,7 @@
         <textarea id="pkg-trabajo" rows="2" maxlength="1000"
           placeholder="Ej. Cambio de aceite, filtro de aceite, filtro de aire, revisión de niveles"></textarea>
 
-        <label style="color: var(--accent); margin-top: 12px;">🛠️ Refacciones Incluidas en el Paquete</label>
+        <label for="pkg-inv-producto" style="color: var(--accent); margin-top: 12px;">🛠️ Refacciones Incluidas en el Paquete</label>
         <div class="inv-picker-box">
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
             <select id="pkg-inv-producto" aria-label="Producto de inventario para paquete"
@@ -2441,7 +2506,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=30"></script>
+  <script type="module" src="js/main.js?v=31"></script>
 </body>
 
 </html>

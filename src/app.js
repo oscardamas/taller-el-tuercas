@@ -1,10 +1,11 @@
 const express = require('express');
 const path = require('path');
-const { ES_PRODUCCION } = require('./config/env');
+const { ES_PRODUCCION, TRUST_PROXY_HOPS } = require('./config/env');
 const { verificarConexionDB, usePostgres } = require('./db');
 
 const configRoutes = require('./routes/config.routes');
 const authRoutes = require('./routes/auth.routes');
+const adminRoutes = require('./routes/admin.routes');
 const clientesRoutes = require('./routes/clientes.routes');
 const vehiculosRoutes = require('./routes/vehiculos.routes');
 const inventarioRoutes = require('./routes/inventario.routes');
@@ -25,8 +26,8 @@ try {
 function crearApp() {
   const app = express();
 
-  // Confiar en el proxy inverso de Render para identificar correctamente las IPs
-  app.set('trust proxy', 1);
+  // Proxy inverso configurable (ej. Render = 1, Cloudflare + Render = 2)
+  app.set('trust proxy', TRUST_PROXY_HOPS);
 
   if (helmet) {
     const cspDirectives = {
@@ -65,11 +66,15 @@ function crearApp() {
   const handleHealth = async (req, res) => {
     try {
       await verificarConexionDB();
-      res.status(200).json({
-        status: 'ok',
-        db: usePostgres ? 'postgresql' : 'sqlite',
-        uptime: Math.round(process.uptime())
-      });
+      res.status(200).json(
+        ES_PRODUCCION
+          ? { status: 'ok' }
+          : {
+              status: 'ok',
+              db: usePostgres ? 'postgresql' : 'sqlite',
+              uptime: Math.round(process.uptime())
+            }
+      );
     } catch (err) {
       console.error('Error en healthcheck:', err.message);
       res.status(503).json({
@@ -88,6 +93,7 @@ function crearApp() {
   // Rutas de API modulares
   app.use(configRoutes);
   app.use(authRoutes);
+  app.use(adminRoutes);
   app.use(clientesRoutes);
   app.use(vehiculosRoutes);
   app.use(inventarioRoutes);

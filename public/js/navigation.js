@@ -47,6 +47,10 @@ const META_VISTAS = {
     titulo: 'Reportes Financieros y Comisiones',
     subtitulo: 'Facturación, flujo de caja por método de pago, gastos y productividad'
   },
+  'vista-auditoria': {
+    titulo: 'Auditoría y Respaldo de Datos',
+    subtitulo: 'Bitácora persistente de acciones críticas y descarga de respaldo completo en JSON'
+  },
   'vista-expediente': {
     titulo: 'Expediente del Cliente',
     subtitulo: 'Datos fiscales, estado de cuenta y parque vehicular asociado'

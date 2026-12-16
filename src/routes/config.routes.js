@@ -3,8 +3,10 @@ const {
   normalizarTema,
   CONFIG_DEFAULT,
   CODIGO_PAIS_WHATSAPP,
+  APP_DOMAIN,
   PREFIJO_LOGOS_CLOUDINARY
 } = require('../config/env');
+const { registrarAuditoria } = require('../services/audit.service');
 const { queryDB, usePostgres } = require('../db');
 const { verificarToken, verificarAdmin, uploadLimiter } = require('../middleware/auth');
 const { uploadMiddleware, validarImagenReal } = require('../middleware/upload');
@@ -29,7 +31,8 @@ router.get('/api/config/publica', async (req, res) => {
     if (rows.length === 0) {
       return res.json({
         ...CONFIG_DEFAULT,
-        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
+        dominio_app: APP_DOMAIN
       });
     }
     const cfg = rows[0];
@@ -41,7 +44,8 @@ router.get('/api/config/publica', async (req, res) => {
       logo_url: cfg.logo_url || '',
       tema_default: normalizarTema(cfg.tema_default),
       google_maps_review_url: cfg.google_maps_review_url || '',
-      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
+      dominio_app: APP_DOMAIN
     });
   } catch (err) {
     console.error('Error cargando config pública:', err.message);
@@ -53,7 +57,8 @@ router.get('/api/config/publica', async (req, res) => {
       logo_url: '',
       tema_default: CONFIG_DEFAULT.tema_default,
       google_maps_review_url: '',
-      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
+      dominio_app: APP_DOMAIN
     });
   }
 });
@@ -65,7 +70,8 @@ router.get('/api/config/taller', verificarToken, verificarAdmin, async (req, res
     if (rows.length === 0) {
       return res.json({
         ...CONFIG_DEFAULT,
-        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
+        dominio_app: APP_DOMAIN
       });
     }
     const cfg = rows[0];
@@ -79,7 +85,8 @@ router.get('/api/config/taller', verificarToken, verificarAdmin, async (req, res
       tema_default: normalizarTema(cfg.tema_default),
       comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
       google_maps_review_url: cfg.google_maps_review_url || '',
-      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+      codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
+      dominio_app: APP_DOMAIN
     });
   } catch (err) {
     console.error('Error cargando config admin:', err.message);
@@ -135,6 +142,14 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
       destruirPublicIdSeguro(prevLogoPublicId, 'logo').catch(() => {});
     }
 
+    await registrarAuditoria({
+      req,
+      accion: 'CONFIG_ACTUALIZADA',
+      entidad: 'configuracion',
+      entidad_id: 1,
+      detalle: `Nombre: "${nombre_taller}" · Tema: ${tema_default} · Comisión default: ${comision_mecanico_default}%`
+    });
+
     res.json({
       message: 'Configuración del taller guardada correctamente.',
       config: {
@@ -147,7 +162,8 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
         tema_default,
         comision_mecanico_default,
         google_maps_review_url,
-        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP
+        codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
+        dominio_app: APP_DOMAIN
       }
     });
   } catch (err) {

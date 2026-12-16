@@ -91,8 +91,10 @@ export const state = {
     tema_default: 'slate',
     comision_mecanico_default: 0,
     google_maps_review_url: '',
-    codigo_pais_whatsapp: '52'
+    codigo_pais_whatsapp: '52',
+    dominio_app: 'tutallermecanicomx.com'
   },
+  iniciandoAltaFlotilla: false,
 
   vistaActual: 'vista-menu',
   vistaAnterior: 'vista-menu'

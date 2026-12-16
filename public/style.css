@@ -425,7 +425,7 @@ hr {
   justify-content: space-between;
   align-items: center;
   font-size: 0.76rem;
-  color: #64748b;
+  color: #94a3b8;
   letter-spacing: 0.05em;
   padding-top: 20px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
@@ -1507,15 +1507,6 @@ textarea:focus {
   margin-bottom: 12px;
 }
 
-.service-details {
-  background: var(--bg-details);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 10px 12px;
-  margin: 10px 0;
-  font-size: 0.85rem;
-}
-
 /* =========================================================
    PLACAS, BADGES Y PILLS
    ========================================================= */
@@ -2224,12 +2215,6 @@ textarea:focus {
 .report-panel-sub {
   font-size: 0.78rem;
   color: var(--text-muted);
-}
-
-.report-grid-2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
 }
 
 .report-grid-3 {
@@ -3113,7 +3098,6 @@ textarea:focus {
   .form-two-col,
   .expediente-split-grid,
   .kanban-board,
-  .report-grid-2,
   .report-grid-3,
   .report-grid-team,
   .results-grid-2 {

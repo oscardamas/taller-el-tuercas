@@ -400,14 +400,13 @@ test('Flotillas, datos fiscales, paquetes reutilizables, pagos parciales, DVI, c
   assert.equal(dviRes.status, 200);
   assert.equal(dviRes.data.inspeccion_dvi.puntos.length, 2);
 
-  // 6. Control de tiempos del mecánico (ajustar a 120 min = 2 horas)
+  // 6. Endpoint de cronómetro de mecánicos retirado en v2.4 (410 Gone)
   const timeRes = await reqJson(`/api/servicios/${srv.data.id}/tiempo`, {
     method: 'PUT',
     token: adminToken,
     body: { accion: 'ajustar', minutos_manuales: 120 }
   });
-  assert.equal(timeRes.status, 200);
-  assert.equal(timeRes.data.tiempo_segundos, 7200);
+  assert.equal(timeRes.status, 410);
 
   // 7. Pagos parciales (anticipo $600 Transferencia + validación de no sobrecobro)
   const pago1 = await reqJson(`/api/servicios/${srv.data.id}/pagos`, {
@@ -452,9 +451,8 @@ test('Flotillas, datos fiscales, paquetes reutilizables, pagos parciales, DVI, c
   assert.equal(rep.data.resumen.total_cobrado, 600);
   assert.equal(rep.data.resumen.total_comisiones, 200); // 20% de $1,000 mano de obra
   const mecLuis = rep.data.por_mecanico.find((m) => m.mecanico === 'Luis');
-  assert.equal(mecLuis.horas_trabajadas, 2);
   assert.equal(mecLuis.comision_total, 200);
-  assert.equal(mecLuis.tarifa_efectiva_hora, 500);
+  assert.equal(mecLuis.ordenes, 1);
 });
 
 test('Regresión QA: búsqueda con guion bajo (_) y comodines (%) + favicons 200', async () => {
@@ -1108,6 +1106,151 @@ test('Integridad Comercial P0/P1: RBAC financiero, flujo de caja real por fecha 
   // Limpiar empleado temporal
   const listaU = await reqJson('/api/usuarios', { token: adminToken });
   const empRow = listaU.data.find((u) => u.username === 'emp_rbac_test');
+  await reqJson(`/api/usuarios/${empRow.id}`, { method: 'DELETE', token: adminToken });
+});
+
+test('P2/P3: Auditoría persistente, Respaldo JSON sin hashes, teléfono normalizado, empalme de citas y marca blanca', async () => {
+  // 1. Configuración pública incluye dominio_app (marca blanca)
+  const pubCfg = await reqJson('/api/config/publica');
+  assert.equal(pubCfg.status, 200);
+  assert.ok(typeof pubCfg.data.dominio_app === 'string' && pubCfg.data.dominio_app.length > 0);
+
+  // 2. Crear empleado temporal para verificar RBAC en auditoría/respaldo y validación de username
+  const badUser = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: adminToken,
+    body: { username: 'usuario invalido!', password: 'Password123!', rol: 'empleado' }
+  });
+  assert.equal(badUser.status, 400);
+
+  const dupCaseUser = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: adminToken,
+    body: { username: 'ADMIN', password: 'Password123!', rol: 'empleado' }
+  });
+  assert.equal(dupCaseUser.status, 400);
+
+  const empCreate = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: adminToken,
+    body: { username: 'emp_p2_check', password: 'EmpP2Password!', rol: 'empleado' }
+  });
+  assert.equal(empCreate.status, 200);
+
+  const empLogin = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'emp_p2_check', password: 'EmpP2Password!' }
+  });
+  assert.equal(empLogin.status, 200);
+  const empToken = empLogin.data.token;
+
+  // Empleado no puede leer auditoría ni descargar respaldo (403)
+  const audEmp = await reqJson('/api/admin/auditoria', { token: empToken });
+  assert.equal(audEmp.status, 403);
+  const respEmp = await reqJson('/api/admin/respaldo', { token: empToken });
+  assert.equal(respEmp.status, 403);
+
+  // 3. Teléfono normalizado bloquea duplicados con espacios/guiones/paréntesis
+  const cliBase = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Tel Normalizado', telefono: '5511223344' }
+  });
+  assert.equal(cliBase.status, 200);
+
+  const cliDupFmt = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Tel Con Guiones', telefono: '(55) 1122-3344' }
+  });
+  assert.equal(cliDupFmt.status, 400);
+
+  const citaDupFmt = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'nuevo',
+      cliente_nombre: 'Duplicado En Cita',
+      cliente_telefono: '55-1122-3344',
+      fecha: '2026-12-28',
+      hora: '10:00',
+      motivo: 'Diagnóstico general'
+    }
+  });
+  assert.equal(citaDupFmt.status, 409);
+
+  // 4. Empalme de mecánico en citas (misma fecha, hora y mecánico -> 409)
+  const c1 = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'existente',
+      cliente_id: cliBase.data.id,
+      fecha: '2026-12-29',
+      hora: '11:00',
+      estado: 'Programada',
+      mecanico_asignado: 'Pedro Mecánico',
+      motivo: 'Cambio de frenos'
+    }
+  });
+  assert.equal(c1.status, 201);
+
+  const cEmpalme = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'existente',
+      cliente_id: cliBase.data.id,
+      fecha: '2026-12-29',
+      hora: '11:00',
+      estado: 'Aprobada',
+      mecanico_asignado: 'pedro mecánico',
+      motivo: 'Otra cita mismo horario'
+    }
+  });
+  assert.equal(cEmpalme.status, 409);
+
+  // Otro horario u otro mecánico sí se permite
+  const cLibre = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'existente',
+      cliente_id: cliBase.data.id,
+      fecha: '2026-12-29',
+      hora: '12:00',
+      estado: 'Programada',
+      mecanico_asignado: 'Pedro Mecánico',
+      motivo: 'Horario siguiente'
+    }
+  });
+  assert.equal(cLibre.status, 201);
+
+  // Reagendar cLibre al horario ocupado de c1 también devuelve 409
+  const cReagEmp = await reqJson(`/api/citas/${cLibre.data.id}/reagendar`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { nueva_fecha: '2026-12-29', nueva_hora: '11:00', notas: 'Intento empalme' }
+  });
+  assert.equal(cReagEmp.status, 409);
+
+  // 5. Respaldo JSON completo sin password hashes + Auditoría persistente
+  const respAdmin = await reqJson('/api/admin/respaldo', { token: adminToken });
+  assert.equal(respAdmin.status, 200);
+  assert.ok(respAdmin.data.datos);
+  assert.ok(Array.isArray(respAdmin.data.datos.usuarios));
+  assert.ok(respAdmin.data.datos.usuarios.length >= 1);
+  assert.equal('password' in respAdmin.data.datos.usuarios[0], false);
+
+  const audAdmin = await reqJson('/api/admin/auditoria?limit=50', { token: adminToken });
+  assert.equal(audAdmin.status, 200);
+  assert.ok(Array.isArray(audAdmin.data.items));
+  assert.ok(audAdmin.data.items.some((e) => e.accion === 'RESPALDO_DESCARGADO'));
+  assert.ok(audAdmin.data.items.some((e) => e.accion === 'USUARIO_CREADO'));
+
+  // Limpiar empleado temporal
+  const listaU = await reqJson('/api/usuarios', { token: adminToken });
+  const empRow = listaU.data.find((u) => u.username === 'emp_p2_check');
   await reqJson(`/api/usuarios/${empRow.id}`, { method: 'DELETE', token: adminToken });
 });
 

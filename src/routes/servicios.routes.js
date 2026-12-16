@@ -35,6 +35,7 @@ const {
   destruirPublicIdSeguro,
   destruirEvidenciasEnLote
 } = require('../services/cloudinary.service');
+const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
@@ -461,6 +462,14 @@ router.put('/api/servicios/:id', verificarToken, async (req, res) => {
       destruirEvidenciasEnLote(publicIdsRemovidos).catch(() => {});
     }
 
+    await registrarAuditoria({
+      req,
+      accion: 'ORDEN_EDITADA',
+      entidad: 'servicios',
+      entidad_id: srvId,
+      detalle: `Orden #${srvId} actualizada · Estado: ${estado} · Mano de obra: $${costo_mano_obra.toFixed(2)}`
+    });
+
     res.json({ message: 'Servicio actualizado.' });
   } catch (err) {
     if (err.statusCode) {
@@ -548,6 +557,14 @@ router.put('/api/servicios/:id/estado', verificarToken, async (req, res) => {
       );
     });
 
+    await registrarAuditoria({
+      req,
+      accion: 'ORDEN_ESTADO',
+      entidad: 'servicios',
+      entidad_id: srvId,
+      detalle: `Orden #${srvId} cambió a estado "${estado}".`
+    });
+
     res.json({
       message: `Estado actualizado a ${estado}.`,
       stock_descontado: nuevoDescontado ? 1 : 0
@@ -596,74 +613,11 @@ router.put('/api/servicios/:id/dvi', verificarToken, async (req, res) => {
   }
 });
 
-// Control de tiempos / cronómetro del mecánico en una orden
-router.put('/api/servicios/:id/tiempo', verificarToken, async (req, res) => {
-  const srvId = parseInt(req.params.id, 10);
-  const accion = String(req.body.accion || '').trim().toLowerCase();
-
-  if (Number.isNaN(srvId) || !['iniciar', 'pausar', 'reiniciar', 'ajustar'].includes(accion)) {
-    return res.status(400).json({ error: 'Acción de cronómetro inválida (usa iniciar, pausar, reiniciar o ajustar).' });
-  }
-
-  try {
-    const resultado = await withTransaction(async (tx) => {
-      const selectSql = tx.usePostgres
-        ? 'SELECT id, tiempo_inicio, tiempo_segundos FROM servicios WHERE id = $1 FOR UPDATE'
-        : 'SELECT id, tiempo_inicio, tiempo_segundos FROM servicios WHERE id = $1';
-
-      const rows = await tx.query(selectSql, [srvId]);
-      if (rows.length === 0) {
-        const err = new Error('Orden de servicio no encontrada.');
-        err.statusCode = 404;
-        throw err;
-      }
-
-      const srv = rows[0];
-      let tiempoInicio = String(srv.tiempo_inicio || '').trim();
-      let tiempoSegundos = Math.max(0, parseInt(srv.tiempo_segundos, 10) || 0);
-
-      if (accion === 'iniciar') {
-        if (!tiempoInicio) {
-          tiempoInicio = new Date().toISOString();
-        }
-      } else if (accion === 'pausar') {
-        if (tiempoInicio) {
-          tiempoSegundos = calcularSegundosTotalesServicio(srv);
-          tiempoInicio = '';
-        }
-      } else if (accion === 'reiniciar') {
-        tiempoInicio = '';
-        tiempoSegundos = 0;
-      } else if (accion === 'ajustar') {
-        const minutos = parseNumeroNoNegativo(req.body.minutos_manuales, 0, 100000);
-        tiempoInicio = '';
-        tiempoSegundos = Math.round(minutos * 60);
-      }
-
-      await tx.exec(
-        'UPDATE servicios SET tiempo_inicio = $1, tiempo_segundos = $2 WHERE id = $3',
-        [tiempoInicio, tiempoSegundos, srvId]
-      );
-
-      return {
-        servicio_id: srvId,
-        tiempo_inicio: tiempoInicio,
-        tiempo_segundos: tiempoSegundos,
-        corriendo: Boolean(tiempoInicio)
-      };
-    });
-
-    res.json({
-      message: resultado.corriendo ? 'Cronómetro iniciado.' : 'Tiempo actualizado.',
-      ...resultado
-    });
-  } catch (err) {
-    if (err.statusCode) {
-      return res.status(err.statusCode).json({ error: err.message });
-    }
-    console.error('Error actualizando cronómetro:', err.message);
-    res.status(500).json({ error: 'Error al actualizar el tiempo de trabajo.' });
-  }
+// Endpoint retirado: la función de cronómetro de mecánicos fue deshabilitada en v2.4 (las columnas se conservan por compatibilidad DB)
+router.put('/api/servicios/:id/tiempo', verificarToken, (req, res) => {
+  return res.status(410).json({
+    error: 'La función de cronómetro de mecánicos fue retirada del sistema.'
+  });
 });
 
 // Eliminar orden de servicio (solo admin; devuelve stock si fue descontado y limpia fotos en Cloudinary)
@@ -699,7 +653,13 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
     });
 
     destruirEvidenciasEnLote(publicIdsLimpiar).catch(() => {});
-    console.log(`[AUDIT] Orden #${srvId} eliminada por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'ORDEN_ELIMINADA',
+      entidad: 'servicios',
+      entidad_id: srvId,
+      detalle: `Orden #${srvId} eliminada permanentemente.`
+    });
     res.json({ message: 'Orden eliminada correctamente.' });
   } catch (err) {
     if (err.statusCode) {

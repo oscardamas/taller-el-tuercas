@@ -8,6 +8,7 @@ const {
   parseNumeroNoNegativo,
   escaparLike
 } = require('../utils/validators');
+const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
@@ -329,7 +330,13 @@ router.post('/api/gastos', verificarToken, async (req, res) => {
     );
 
     const id = result.rows?.[0]?.id || result.insertId;
-    console.log(`[AUDIT] Gasto #${id} "${d.concepto}" ($${d.monto.toFixed(2)}, ${d.categoria}) registrado por ${registrado_por}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'GASTO_CREADO',
+      entidad: 'gastos',
+      entidad_id: id,
+      detalle: `Gasto #${id} "${d.concepto}" ($${d.monto.toFixed(2)}, ${d.categoria}).`
+    });
     res.json({
       id,
       message: 'Gasto registrado correctamente.',
@@ -384,7 +391,13 @@ router.put('/api/gastos/:id', verificarToken, verificarAdmin, async (req, res) =
       return res.status(404).json({ error: 'Gasto no encontrado.' });
     }
 
-    console.log(`[AUDIT] Gasto #${gastoId} actualizado ($${d.monto.toFixed(2)}) por ${editado_por}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'GASTO_EDITADO',
+      entidad: 'gastos',
+      entidad_id: gastoId,
+      detalle: `Gasto #${gastoId} actualizado ("${d.concepto}", $${d.monto.toFixed(2)}).`
+    });
     res.json({ message: 'Gasto actualizado correctamente.', gasto: { id: gastoId, ...d, editado_por } });
   } catch (err) {
     console.error('Error actualizando gasto:', err.message);
@@ -404,7 +417,13 @@ router.delete('/api/gastos/:id', verificarToken, verificarAdmin, async (req, res
     if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Gasto no encontrado.' });
     }
-    console.log(`[AUDIT] Gasto #${gastoId} eliminado por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'GASTO_ELIMINADO',
+      entidad: 'gastos',
+      entidad_id: gastoId,
+      detalle: `Gasto #${gastoId} eliminado.`
+    });
     res.json({ message: 'Gasto eliminado correctamente.' });
   } catch (err) {
     console.error('Error eliminando gasto:', err.message);

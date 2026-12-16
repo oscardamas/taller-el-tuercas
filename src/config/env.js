@@ -53,8 +53,12 @@ cargarArchivoEnv();
 
 const PORT = Number(process.env.PORT) || 3000;
 const ES_PRODUCCION = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+const TRUST_PROXY_HOPS = Math.max(0, parseInt(process.env.TRUST_PROXY_HOPS, 10) || 1);
 const ZONA_HORARIA_TALLER = process.env.TZ_TALLER || 'America/Mexico_City';
 const CODIGO_PAIS_WHATSAPP = String(process.env.WHATSAPP_COUNTRY_CODE || '52').replace(/\D/g, '') || '52';
+const APP_DOMAIN = String(process.env.APP_DOMAIN || 'tutallermecanicomx.com').trim();
+const APP_BRAND_NAME = String(process.env.APP_BRAND_NAME || 'Tu Taller Mecánico').trim();
+const APP_FOOTER_TEXT = String(process.env.APP_FOOTER_TEXT || 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ').trim();
 const CLOUDINARY_FOLDER_PREFIX =
   String(process.env.CLOUDINARY_FOLDER_PREFIX || 'tutallermecanicomx')
     .trim()
@@ -97,8 +101,8 @@ function normalizarTema(tema) {
 
 const CONFIG_DEFAULT = {
   id: 1,
-  nombre_taller: 'Tu Taller Mecánico',
-  subtitulo: 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM',
+  nombre_taller: APP_BRAND_NAME,
+  subtitulo: `${APP_FOOTER_TEXT} — ${APP_DOMAIN.toUpperCase()}`,
   telefono: '',
   direccion: '',
   logo_url: '',
@@ -124,8 +128,12 @@ module.exports = {
   cargarArchivoEnv,
   PORT,
   ES_PRODUCCION,
+  TRUST_PROXY_HOPS,
   ZONA_HORARIA_TALLER,
   CODIGO_PAIS_WHATSAPP,
+  APP_DOMAIN,
+  APP_BRAND_NAME,
+  APP_FOOTER_TEXT,
   CLOUDINARY_FOLDER_PREFIX,
   PREFIJO_EVIDENCIAS_CLOUDINARY,
   PREFIJO_LOGOS_CLOUDINARY,

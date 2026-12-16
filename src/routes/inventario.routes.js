@@ -2,6 +2,7 @@ const express = require('express');
 const { queryDB, execDB, withTransaction } = require('../db');
 const { verificarToken, verificarAdmin } = require('../middleware/auth');
 const { parseEnteroNoNegativo, parseNumeroNoNegativo } = require('../utils/validators');
+const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
@@ -51,7 +52,13 @@ router.post('/api/inventario', verificarToken, verificarAdmin, async (req, res) 
        VALUES ($1, $2, $3, $4, $5, $6)`,
       [codigo, nombre, categoria, precio, cantidad, stock_minimo]
     );
-    console.log(`[AUDIT] Inventario alta "${nombre}" (cant: ${cantidad}, precio: ${precio}) por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'INVENTARIO_ALTA',
+      entidad: 'inventario',
+      entidad_id: rows[0]?.id,
+      detalle: `Alta "${nombre}" (cant: ${cantidad}, precio: $${precio.toFixed(2)}).`
+    });
     res.json({ id: rows[0]?.id, message: 'Producto agregado al inventario.' });
   } catch (err) {
     console.error('Error en POST /api/inventario:', err.message);
@@ -104,7 +111,13 @@ router.put('/api/inventario/:id', verificarToken, verificarAdmin, async (req, re
         [codigo, nombre, categoria, precio, cantidad, stock_minimo, prodId]
       );
     });
-    console.log(`[AUDIT] Inventario editado #${prodId} ("${nombre}", cant: ${cantidad}, precio: ${precio}) por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'INVENTARIO_EDITADO',
+      entidad: 'inventario',
+      entidad_id: prodId,
+      detalle: `Producto #${prodId} ("${nombre}", cant: ${cantidad}, precio: $${precio.toFixed(2)}) editado.`
+    });
     res.json({ message: 'Producto actualizado correctamente.' });
   } catch (err) {
     if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
@@ -139,7 +152,13 @@ router.patch('/api/inventario/:id/stock', verificarToken, verificarAdmin, async 
       const rows = await tx.query('SELECT id, nombre, cantidad FROM inventario WHERE id = $1', [prodId]);
       return rows[0];
     });
-    console.log(`[AUDIT] Stock producto #${prodId} ("${prod?.nombre}") ajustado delta ${delta} -> ${prod?.cantidad} por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'INVENTARIO_STOCK',
+      entidad: 'inventario',
+      entidad_id: prodId,
+      detalle: `Stock producto #${prodId} ("${prod?.nombre}") delta ${delta > 0 ? '+' : ''}${delta} -> ${prod?.cantidad}.`
+    });
     res.json({
       id: prodId,
       cantidad: Number(prod?.cantidad) || 0,
@@ -165,7 +184,13 @@ router.delete('/api/inventario/:id', verificarToken, verificarAdmin, async (req,
       return res.status(404).json({ error: 'Producto no encontrado.' });
     }
     await execDB('DELETE FROM inventario WHERE id = $1', [prodId]);
-    console.log(`[AUDIT] Producto inventario #${prodId} ("${existe[0].nombre}") eliminado por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'INVENTARIO_ELIMINADO',
+      entidad: 'inventario',
+      entidad_id: prodId,
+      detalle: `Producto #${prodId} ("${existe[0].nombre}") eliminado.`
+    });
     res.json({ message: 'Producto eliminado del inventario.' });
   } catch (err) {
     console.error('Error en DELETE /api/inventario/:id:', err.message);

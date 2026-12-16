@@ -38,7 +38,8 @@ export function aplicarBrandingTaller(cfg = {}) {
     comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
     google_maps_review_url: String(cfg.google_maps_review_url || '').trim(),
     codigo_pais_whatsapp:
-      String(cfg.codigo_pais_whatsapp || state.configTallerGlobal.codigo_pais_whatsapp || '52').replace(/\D/g, '') || '52'
+      String(cfg.codigo_pais_whatsapp || state.configTallerGlobal.codigo_pais_whatsapp || '52').replace(/\D/g, '') || '52',
+    dominio_app: String(cfg.dominio_app || state.configTallerGlobal.dominio_app || 'tutallermecanicomx.com').trim()
   };
 
   const nombre = obtenerNombreTaller();
@@ -78,6 +79,11 @@ export function aplicarBrandingTaller(cfg = {}) {
 
   const loginBrandNombre = document.getElementById('login-brand-nombre');
   if (loginBrandNombre) loginBrandNombre.innerText = nombre;
+
+  const loginBrandDomain = document.getElementById('login-brand-domain');
+  if (loginBrandDomain && state.configTallerGlobal.dominio_app) {
+    loginBrandDomain.innerText = state.configTallerGlobal.dominio_app.toUpperCase();
+  }
 
   const headerSub = document.getElementById('header-taller-subtitulo');
   if (headerSub) headerSub.innerText = subtitulo;

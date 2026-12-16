@@ -2,10 +2,10 @@
 const dns = require('dns').promises;
 const https = require('https');
 
-// --- PARÁMETROS CONFIGURABLES ---
-const DOMINIO_RAIZ = 'tutallermecanicomx.com';
-const DOMINIO_WWW = 'www.tutallermecanicomx.com';
-const IP_ESPERADA_RENDER = '216.24.57.1';
+// --- PARÁMETROS CONFIGURABLES (puedes pasar dominio como argumento o env APP_DOMAIN) ---
+const DOMINIO_RAIZ = String(process.argv[2] || process.env.APP_DOMAIN || 'tutallermecanicomx.com').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+const DOMINIO_WWW = `www.${DOMINIO_RAIZ.replace(/^www\./i, '')}`;
+const IP_ESPERADA_RENDER = String(process.env.RENDER_EXPECTED_IP || '216.24.57.1').trim();
 
 async function diagnosticarDominio() {
   console.log('====================================================');

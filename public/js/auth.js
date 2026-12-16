@@ -25,6 +25,7 @@ function aplicarVisibilidadRol(rol) {
     'tile-admin-config',
     'tile-reportes',
     'nav-reportes',
+    'nav-auditoria',
     'sidebar-admin-group'
   ];
   idsAdmin.forEach((id) => {
@@ -138,6 +139,7 @@ export function cerrarSesion() {
     'rep-tabla-ordenes',
     'gastos-tabla-contenedor',
     'citas-lista-contenedor',
+    'auditoria-tabla-contenedor',
     'exp-datos',
     'exp-vehiculos',
     'hist-lista-servicios'

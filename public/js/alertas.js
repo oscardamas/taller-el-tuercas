@@ -42,8 +42,16 @@ export function cambiarTabRadar(tab) {
   state.radarTabActiva = tab === 'postservicio' ? 'postservicio' : 'mantenimiento';
   const esPost = state.radarTabActiva === 'postservicio';
 
-  document.getElementById('radar-tab-btn-mantenimiento')?.classList.toggle('active', !esPost);
-  document.getElementById('radar-tab-btn-postservicio')?.classList.toggle('active', esPost);
+  const btnMant = document.getElementById('radar-tab-btn-mantenimiento');
+  const btnPost = document.getElementById('radar-tab-btn-postservicio');
+  if (btnMant) {
+    btnMant.classList.toggle('active', !esPost);
+    btnMant.setAttribute('aria-selected', !esPost ? 'true' : 'false');
+  }
+  if (btnPost) {
+    btnPost.classList.toggle('active', esPost);
+    btnPost.setAttribute('aria-selected', esPost ? 'true' : 'false');
+  }
   document.getElementById('radar-panel-mantenimiento')?.classList.toggle('hidden', esPost);
   document.getElementById('radar-panel-postservicio')?.classList.toggle('hidden', !esPost);
 
@@ -105,7 +113,8 @@ export function renderizarAlertasMantenimiento() {
     .map(alerta => {
       const dias = calcularDiasDiferencia(alerta.proximo_servicio_fecha);
       const yaAvisado = Number(alerta.aviso_enviado) === 1;
-      const urlWhatsApp = generarEnlaceWhatsApp(alerta);
+      const tieneTelValido = String(alerta.cliente_telefono || '').replace(/\D/g, '').length >= 7;
+      const urlWhatsApp = tieneTelValido ? generarEnlaceWhatsApp(alerta) : '';
 
       let etiquetaTiempo = '';
       let claseTarjeta = 'alert-card';
@@ -132,7 +141,11 @@ export function renderizarAlertasMantenimiento() {
               ${yaAvisado ? '<span class="badge badge-Completado" style="margin-left: 6px;">✔ Avisado</span>' : ''}
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <a href="${urlWhatsApp}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" data-action="marcar-aviso" data-servicio-id="${Number(alerta.servicio_id)}" data-enviado="true">💬 Enviar WhatsApp</a>
+              ${
+                urlWhatsApp
+                  ? `<a href="${urlWhatsApp}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" data-action="marcar-aviso" data-servicio-id="${Number(alerta.servicio_id)}" data-enviado="true">💬 Enviar WhatsApp</a>`
+                  : `<span class="badge badge-warning" title="Agrega un teléfono válido al cliente para enviar WhatsApp">Sin teléfono WA</span>`
+              }
               ${
                 !yaAvisado
                   ? `<button type="button" class="btn btn-secondary btn-sm" data-action="marcar-aviso" data-servicio-id="${Number(alerta.servicio_id)}" data-enviado="true">✔ Marcar Avisado</button>`
@@ -215,7 +228,8 @@ export function renderizarPostServicio() {
       const yaEnviado = Number(item.seguimiento_enviado) === 1;
       const fechaEnt = item.fecha_entrega_efectiva || item.fecha_entrega || item.fecha;
       const diasDesdeEntrega = Math.max(0, -calcularDiasDiferencia(fechaEnt));
-      const urlWa = generarEnlaceWhatsAppPostServicio(item);
+      const tieneTelValido = String(item.cliente_telefono || '').replace(/\D/g, '').length >= 7;
+      const urlWa = tieneTelValido ? generarEnlaceWhatsAppPostServicio(item) : '';
       const badgeDias =
         diasDesdeEntrega >= 2
           ? `<span class="badge badge-Completado" style="margin-left: 8px;">⭐ Hace ${diasDesdeEntrega} día(s) — Momento ideal</span>`
@@ -230,7 +244,11 @@ export function renderizarPostServicio() {
               ${yaEnviado ? '<span class="badge badge-Completado" style="margin-left: 6px;">✔ Seguimiento enviado</span>' : ''}
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <a href="${urlWa}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" data-action="marcar-seguimiento" data-servicio-id="${Number(item.servicio_id)}" data-enviado="true">⭐ Pedir Reseña WA</a>
+              ${
+                urlWa
+                  ? `<a href="${urlWa}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" data-action="marcar-seguimiento" data-servicio-id="${Number(item.servicio_id)}" data-enviado="true">⭐ Pedir Reseña WA</a>`
+                  : `<span class="badge badge-warning" title="Agrega un teléfono válido al cliente para enviar WhatsApp">Sin teléfono WA</span>`
+              }
               ${
                 !yaEnviado
                   ? `<button type="button" class="btn btn-secondary btn-sm" data-action="marcar-seguimiento" data-servicio-id="${Number(item.servicio_id)}" data-enviado="true">✔ Marcar Enviado</button>`

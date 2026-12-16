@@ -118,7 +118,9 @@ function actualizarChipsRangoCitas(rango) {
 
 function actualizarTabsEstadoCitas(estado) {
   document.querySelectorAll('#citas-tabs-estado [data-estado]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.estado === estado);
+    const activa = btn.dataset.estado === estado;
+    btn.classList.toggle('active', activa);
+    btn.setAttribute('aria-selected', activa ? 'true' : 'false');
   });
 }
 

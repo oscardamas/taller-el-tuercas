@@ -12,6 +12,8 @@ import {
 } from './utils.js';
 import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
 
+let gastosReqSeq = 0;
+
 function esAdmin() {
   return state.rolUsuario === 'admin';
 }
@@ -116,6 +118,7 @@ export function sincronizarVehiculoDesdeOrdenGasto() {
 }
 
 export async function cargarGastos() {
+  const seq = ++gastosReqSeq;
   const tablaCont = document.getElementById('gastos-tabla-contenedor');
   const params = new URLSearchParams();
 
@@ -136,6 +139,7 @@ export async function cargarGastos() {
   try {
     const res = await fetchSeguro(`/api/gastos?${params.toString()}`);
     const data = await leerJsonSeguro(res);
+    if (seq !== gastosReqSeq) return;
     if (!res.ok) {
       mostrarToast(data.error || 'No se pudieron cargar los gastos.', 'error');
       return;

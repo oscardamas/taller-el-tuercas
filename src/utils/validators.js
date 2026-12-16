@@ -275,6 +275,10 @@ function normalizarRFC(rfc) {
   return String(rfc || '').trim().toUpperCase().replace(/[^A-ZÑ&0-9]/g, '').slice(0, 15);
 }
 
+function normalizarDigitosTelefono(telefono) {
+  return String(telefono || '').replace(/\D/g, '');
+}
+
 const ESTADOS_DVI_VALIDOS = new Set(['verde', 'amarillo', 'rojo', 'na']);
 
 function sanitizarInspeccionDVI(raw) {
@@ -352,6 +356,7 @@ module.exports = {
   esPublicIdLogoValido,
   esVinValido,
   normalizarRFC,
+  normalizarDigitosTelefono,
   detectarTipoImagenPorBytes,
   generarHuellaPassword,
   sanitizarRefaccionesLista,

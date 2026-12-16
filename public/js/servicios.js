@@ -27,6 +27,7 @@ let callbacksServicio = {
   recargarClienteActual: null,
   recargarPatio: null
 };
+const paquetesAplicadosEnModal = new Set();
 
 export function registrarCallbacksServicio(cbs) {
   callbacksServicio = { ...callbacksServicio, ...cbs };
@@ -260,6 +261,7 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
   state.evidenciasSubidasEnSesion = [];
   state.evidenciasEliminadasPendientes = [];
   state.servicioEditandoStockOriginal = new Map();
+  paquetesAplicadosEnModal.clear();
 
   const estadoSubidaEl = document.getElementById('evi-estado-subida');
   if (estadoSubidaEl) estadoSubidaEl.innerText = '';
@@ -339,7 +341,7 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
 }
 
 // Aplica un paquete reutilizable al formulario actual de orden en 1 clic
-export function aplicarPaqueteEnModalOrden() {
+export async function aplicarPaqueteEnModalOrden() {
   const pkgId = parseInt(getValorElemento('srv-paquete-select'), 10);
   if (Number.isNaN(pkgId) || pkgId <= 0) {
     mostrarToast('Selecciona un paquete de servicio primero.', 'warning');
@@ -350,6 +352,18 @@ export function aplicarPaqueteEnModalOrden() {
   if (!pkg) {
     mostrarToast('Paquete no encontrado.', 'error');
     return;
+  }
+
+  if (paquetesAplicadosEnModal.has(pkgId)) {
+    const repetir = await confirmarAccion({
+      titulo: 'Paquete ya aplicado',
+      mensaje: `El paquete "${pkg.nombre}" ya fue aplicado a esta orden. ¿Deseas volver a sumar su mano de obra y refacciones?`,
+      textoConfirmar: 'Sí, sumar de nuevo'
+    });
+    if (!repetir) {
+      setValorElemento('srv-paquete-select', '');
+      return;
+    }
   }
 
   if (pkg.descripcion_diagnostico && !getValorElemento('srv-diagnostico').trim()) {
@@ -363,7 +377,11 @@ export function aplicarPaqueteEnModalOrden() {
 
   if (pkg.trabajo_realizado) {
     const trabActual = getValorElemento('srv-trabajo').trim();
-    setValorElemento('srv-trabajo', trabActual ? `${trabActual}\n${pkg.trabajo_realizado}` : pkg.trabajo_realizado);
+    if (!trabActual) {
+      setValorElemento('srv-trabajo', pkg.trabajo_realizado);
+    } else if (!trabActual.includes(pkg.trabajo_realizado)) {
+      setValorElemento('srv-trabajo', `${trabActual}\n${pkg.trabajo_realizado}`);
+    }
   }
 
   const obraActual = Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0);
@@ -371,6 +389,7 @@ export function aplicarPaqueteEnModalOrden() {
 
   if (!Array.isArray(state.refaccionesTemporales)) state.refaccionesTemporales = [];
   const refsPkg = Array.isArray(pkg.refacciones) ? pkg.refacciones : [];
+  const alertasStock = [];
   refsPkg.forEach(item => {
     const prodId = Number(item.producto_id);
     if (prodId > 0) {
@@ -379,10 +398,12 @@ export function aplicarPaqueteEnModalOrden() {
       const unit = prodInv ? Number(prodInv.precio) || 0 : Number(item.precio_unitario) || 0;
       const desc = prodInv ? prodInv.nombre : item.descripcion;
       const existente = state.refaccionesTemporales.find(r => Number(r.producto_id) === prodId);
+      let cantidadFinal = cant;
       if (existente) {
         existente.cantidad = (parseInt(existente.cantidad, 10) || 1) + cant;
         existente.precio_unitario = unit;
         existente.precio = Number((existente.cantidad * unit).toFixed(2));
+        cantidadFinal = existente.cantidad;
       } else {
         state.refaccionesTemporales.push({
           producto_id: prodId,
@@ -391,6 +412,13 @@ export function aplicarPaqueteEnModalOrden() {
           precio_unitario: unit,
           precio: Number((unit * cant).toFixed(2))
         });
+      }
+      if (prodInv) {
+        const stockOriginal = state.servicioEditandoStockOriginal.get(prodId) || 0;
+        const disponible = (Number(prodInv.cantidad) || 0) + stockOriginal;
+        if (cantidadFinal > disponible) {
+          alertasStock.push(`${desc} (req: ${cantidadFinal}, disp: ${disponible})`);
+        }
       }
     } else {
       state.refaccionesTemporales.push({
@@ -414,9 +442,18 @@ export function aplicarPaqueteEnModalOrden() {
     setValorElemento('srv-proximo-motivo', pkg.proximo_motivo);
   }
 
+  paquetesAplicadosEnModal.add(pkgId);
   setValorElemento('srv-paquete-select', '');
   renderizarRefaccionesFormulario();
-  mostrarToast(`Paquete "${pkg.nombre}" aplicado a la orden.`, 'success', 3000);
+  if (alertasStock.length > 0) {
+    mostrarToast(
+      `Paquete "${pkg.nombre}" aplicado con aviso de stock insuficiente: ${alertasStock.join(', ')}.`,
+      'warning',
+      5500
+    );
+  } else {
+    mostrarToast(`Paquete "${pkg.nombre}" aplicado a la orden.`, 'success', 3000);
+  }
 }
 
 export async function guardarServicio(e) {

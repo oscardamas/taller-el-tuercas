@@ -3,6 +3,7 @@ const { METODOS_PAGO_VALIDOS } = require('../config/env');
 const { queryDB, execDB, withTransaction } = require('../db');
 const { verificarToken, verificarAdmin } = require('../middleware/auth');
 const { obtenerFechaLocalISO, esFechaISOSimple, parseNumeroNoNegativo } = require('../utils/validators');
+const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
 
@@ -127,7 +128,13 @@ router.post('/api/servicios/:id/pagos', verificarToken, async (req, res) => {
       };
     });
 
-    console.log(`[AUDIT] Pago de $${monto.toFixed(2)} (${metodo_pago}) registrado en orden #${srvId} por ${registrado_por}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'PAGO_REGISTRADO',
+      entidad: 'pagos',
+      entidad_id: resultado.pago_id,
+      detalle: `Pago de $${monto.toFixed(2)} (${metodo_pago}) en orden #${srvId}.`
+    });
     res.json({
       message: 'Pago registrado correctamente.',
       ...resultado
@@ -154,9 +161,13 @@ router.delete('/api/pagos/:id', verificarToken, verificarAdmin, async (req, res)
       return res.status(404).json({ error: 'Pago no encontrado.' });
     }
     await execDB('DELETE FROM pagos_servicio WHERE id = $1', [pagoId]);
-    console.log(
-      `[AUDIT] Pago #${pagoId} ($${Number(existentes[0].monto).toFixed(2)} ${existentes[0].metodo_pago}, orden #${existentes[0].servicio_id}) eliminado por ${req.usuario.username}.`
-    );
+    await registrarAuditoria({
+      req,
+      accion: 'PAGO_ELIMINADO',
+      entidad: 'pagos',
+      entidad_id: pagoId,
+      detalle: `Pago #${pagoId} ($${Number(existentes[0].monto).toFixed(2)} ${existentes[0].metodo_pago}, orden #${existentes[0].servicio_id}) eliminado.`
+    });
     res.json({ message: 'Pago eliminado correctamente.' });
   } catch (err) {
     console.error('Error en DELETE /api/pagos/:id:', err.message);

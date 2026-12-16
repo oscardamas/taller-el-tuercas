@@ -8,9 +8,12 @@ import {
   getValorElemento,
   setValorElemento,
   leerJsonSeguro,
-  escapeHtml
+  escapeHtml,
+  escapeCSV
 } from './utils.js';
 import { mostrarToast } from './ui.js';
+
+let reporteReqSeq = 0;
 
 const ETIQUETAS_RANGO_REPORTE = {
   hoy: 'Hoy',
@@ -46,8 +49,10 @@ export function cambiarTabReporte(tab) {
   const tabsValidas = ['resumen', 'equipo', 'ordenes'];
   state.reporteTabActiva = tabsValidas.includes(tab) ? tab : 'resumen';
 
-  document.querySelectorAll('.report-tab-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.tab === state.reporteTabActiva);
+  document.querySelectorAll('#vista-reportes .report-tab-btn').forEach(btn => {
+    const activa = btn.dataset.tab === state.reporteTabActiva;
+    btn.classList.toggle('active', activa);
+    btn.setAttribute('aria-selected', activa ? 'true' : 'false');
   });
   tabsValidas.forEach(t => {
     const el = document.getElementById(`rep-tab-${t}`);
@@ -115,6 +120,7 @@ export function aplicarRangoReporte(tipo) {
 }
 
 export async function cargarReporteFinanciero() {
+  const seq = ++reporteReqSeq;
   const desde = getValorElemento('rep-desde');
   const hasta = getValorElemento('rep-hasta');
   const estado = getValorElemento('rep-estado', 'todos');
@@ -132,6 +138,7 @@ export async function cargarReporteFinanciero() {
   try {
     const res = await fetchSeguro(`/api/reportes/financiero?${params.toString()}`);
     const data = await leerJsonSeguro(res);
+    if (seq !== reporteReqSeq) return;
     if (!res.ok) {
       mostrarToast(data.error || 'No se pudo cargar el reporte.', 'error');
       return;
@@ -548,13 +555,6 @@ export function exportarReporteCSV() {
     return;
   }
 
-  const escaparCSV = (val) => {
-    let texto = String(val ?? '');
-    if (/^[=+\-@\t\r]/.test(texto)) {
-      texto = `'${texto}`;
-    }
-    return `"${texto.replace(/"/g, '""')}"`;
-  };
   const encabezados = [
     'Fecha',
     'Folio',
@@ -572,7 +572,7 @@ export function exportarReporteCSV() {
     'Saldo Pendiente',
     'Registrado Por'
   ];
-  const lineas = [encabezados.map(escaparCSV).join(',')];
+  const lineas = [encabezados.map(escapeCSV).join(',')];
 
   state.reporteActualGlobal.ordenes.forEach(o => {
     lineas.push(
@@ -593,12 +593,12 @@ export function exportarReporteCSV() {
         (Number(o.saldo_pendiente) || 0).toFixed(2),
         o.creado_por
       ]
-        .map(escaparCSV)
+        .map(escapeCSV)
         .join(',')
     );
   });
 
-  const blob = new Blob(['\uFEFF' + lineas.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(['\uFEFF' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = objectUrl;

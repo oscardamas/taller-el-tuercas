@@ -179,6 +179,11 @@ import {
   exportarReporteCSV
 } from './reportes.js';
 import { descargarReporteFinancieroPDF } from './pdf.js';
+import {
+  cargarAuditoria,
+  cargarAuditoriaDebounced,
+  descargarRespaldoJSON
+} from './admin.js';
 
 // Aplicar tema de inmediato para evitar parpadeos al cargar
 inicializarTema();
@@ -213,7 +218,20 @@ registrarHandlersVista({
     cargarPostServicio();
   },
   'vista-buscar': () => setTimeout(() => document.getElementById('input-buscar-telefono')?.focus(), 80),
-  'vista-registrar': () => setTimeout(() => document.getElementById('cli-nombre')?.focus(), 80),
+  'vista-registrar': () => {
+    if (!state.iniciandoAltaFlotilla) {
+      const formCli = document.getElementById('form-cliente');
+      if (formCli) formCli.reset();
+      const detFlot = document.getElementById('cli-flotilla-details');
+      if (detFlot) detFlot.open = false;
+      const detFisc = document.getElementById('cli-fiscal-details');
+      if (detFisc) detFisc.open = false;
+      const chkFlot = document.getElementById('cli-es-flotilla');
+      if (chkFlot) chkFlot.checked = false;
+    }
+    state.iniciandoAltaFlotilla = false;
+    setTimeout(() => document.getElementById('cli-nombre')?.focus(), 80);
+  },
   'vista-flotillas': () => cargarFlotillas(),
   'vista-paquetes': () => {
     cargarInventario(false);
@@ -244,11 +262,13 @@ registrarHandlersVista({
     } else {
       cargarReporteFinanciero();
     }
+  },
+  'vista-auditoria': () => {
+    cargarAuditoria();
   }
 });
 
 document.addEventListener('DOMContentLoaded', () => {
-  inicializarTema();
   inicializarInteraccionesModales();
   cargarConfiguracionPublica();
   inicializarDragDropPatio();
@@ -438,6 +458,12 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('rep-hasta')?.addEventListener('change', marcarRangoPersonalizado);
   document.getElementById('rep-buscar-orden')?.addEventListener('input', filtrarOrdenesReporteLocal);
   document.getElementById('rep-limite-pagina')?.addEventListener('change', (e) => cambiarLimiteReporteOrdenes(e.target.value));
+
+  // --- AUDITORÍA Y RESPALDO (ADMIN) ---
+  document.getElementById('btn-descargar-respaldo')?.addEventListener('click', descargarRespaldoJSON);
+  document.getElementById('btn-actualizar-auditoria')?.addEventListener('click', cargarAuditoria);
+  document.getElementById('audit-filtro-entidad')?.addEventListener('change', cargarAuditoria);
+  document.getElementById('audit-filtro-buscar')?.addEventListener('input', cargarAuditoriaDebounced);
 
   // --- USUARIOS (DELEGACIÓN) ---
   document.getElementById('lista-usuarios')?.addEventListener('click', (e) => {

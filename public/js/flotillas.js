@@ -104,6 +104,7 @@ export function renderizarVistaFlotillas() {
 }
 
 export function iniciarAltaFlotilla() {
+  state.iniciandoAltaFlotilla = true;
   navegarA('vista-registrar');
   const details = document.getElementById('cli-flotilla-details');
   if (details) details.open = true;

@@ -6,12 +6,16 @@ const {
   combinarMapasInventario,
   extraerPublicIdsEvidencias,
   normalizarRFC,
+  normalizarDigitosTelefono,
   escaparLike,
   parseEnteroNoNegativo,
   parseNumeroNoNegativo
 } = require('../utils/validators');
 const { ajustarStockInventarioTx } = require('../services/inventory.service');
 const { destruirEvidenciasEnLote } = require('../services/cloudinary.service');
+const { registrarAuditoria } = require('../services/audit.service');
+
+const SQL_TELEFONO_NORMALIZADO = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telefono, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '+', '')`;
 
 const router = express.Router();
 
@@ -288,6 +292,19 @@ router.post('/api/clientes', verificarToken, async (req, res) => {
   }
 
   try {
+    const digitosTel = normalizarDigitosTelefono(c.telefono);
+    if (digitosTel) {
+      const dup = await queryDB(
+        `SELECT id, nombre FROM clientes WHERE ${SQL_TELEFONO_NORMALIZADO} = $1 LIMIT 1`,
+        [digitosTel]
+      );
+      if (dup.length > 0) {
+        return res.status(400).json({
+          error: `Ese número de teléfono ya está registrado (cliente: ${dup[0].nombre}).`
+        });
+      }
+    }
+
     const rows = await queryDB(
       `INSERT INTO clientes (nombre, telefono, email, notas, rfc, razon_social, regimen_fiscal, codigo_postal_fiscal, uso_cfdi, es_flotilla, empresa_contacto, limite_credito, dias_credito)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
@@ -330,6 +347,19 @@ router.put('/api/clientes/:id', verificarToken, async (req, res) => {
   }
 
   try {
+    const digitosTel = normalizarDigitosTelefono(c.telefono);
+    if (digitosTel) {
+      const dup = await queryDB(
+        `SELECT id, nombre FROM clientes WHERE ${SQL_TELEFONO_NORMALIZADO} = $1 AND id != $2 LIMIT 1`,
+        [digitosTel, clienteId]
+      );
+      if (dup.length > 0) {
+        return res.status(400).json({
+          error: `Ese número de teléfono ya pertenece a otro cliente (${dup[0].nombre}).`
+        });
+      }
+    }
+
     if (!esAdmin) {
       const prev = await queryDB(
         'SELECT es_flotilla, limite_credito, dias_credito FROM clientes WHERE id = $1',
@@ -422,7 +452,13 @@ router.delete('/api/clientes/:id', verificarToken, verificarAdmin, async (req, r
     });
 
     destruirEvidenciasEnLote(publicIdsLimpiar).catch(() => {});
-    console.log(`[AUDIT] Cliente #${clienteId} ("${nombreEliminado}") eliminado por ${req.usuario.username}.`);
+    await registrarAuditoria({
+      req,
+      accion: 'CLIENTE_ELIMINADO',
+      entidad: 'clientes',
+      entidad_id: clienteId,
+      detalle: `Cliente #${clienteId} ("${nombreEliminado}") y registros asociados eliminados.`
+    });
     res.json({ message: 'Cliente y sus registros asociados eliminados correctamente.' });
   } catch (err) {
     if (err.statusCode) {
