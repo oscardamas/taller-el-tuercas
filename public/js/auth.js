@@ -75,19 +75,19 @@ export function cambiarModoLogin(modo) {
   const userInput = document.getElementById('login-user');
 
   if (pill) {
-    pill.textContent = esSuper ? 'Administración del Sistema' : 'Acceso a Taller';
+    pill.textContent = esSuper ? 'Administración y mantenimiento del Sistema' : 'Acceso a Taller';
     pill.classList.toggle('login-pill-superadmin', esSuper);
   }
   if (titulo) {
-    titulo.textContent = esSuper ? 'Panel Super-Administrador' : 'Iniciar Sesión';
+    titulo.textContent = esSuper ? 'Administración y mantenimiento del Sistema' : 'Iniciar Sesión';
   }
   if (sub) {
     sub.textContent = esSuper
-      ? 'Control maestro de talleres, bloqueos, accesos y credenciales'
+      ? 'Gestión y mantenimiento de talleres.'
       : 'Ingresa tus credenciales para acceder automáticamente a tu taller';
   }
   if (btnSubmit) {
-    btnSubmit.textContent = esSuper ? 'Acceder a Administración del Sistema' : 'Acceder a Mi Taller';
+    btnSubmit.textContent = esSuper ? 'Acceder a Administración y mantenimiento' : 'Acceder a Mi Taller';
   }
   if (userInput) {
     userInput.placeholder = esSuper ? 'Usuario superadmin' : 'Usuario de tu taller';

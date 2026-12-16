@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=33">
+  <link rel="stylesheet" href="style.css?v=34">
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"
@@ -92,24 +92,26 @@
               🔧 Acceso a Taller
             </button>
             <button type="button" id="login-mode-superadmin" class="login-mode-btn" role="tab" aria-selected="false">
-              🛡️ Administración del Sistema
+              🛡️ Administración y mantenimiento del Sistema
             </button>
           </div>
 
           <div class="login-box-head">
             <span id="login-pill-label" class="login-pill">Acceso a Taller</span>
             <h2 id="login-taller-titulo">Iniciar Sesión</h2>
-            <p id="login-taller-subtitulo" class="login-sub">Ingresa tus credenciales para acceder automáticamente a tu taller</p>
+            <p id="login-taller-subtitulo" class="login-sub">Ingresa tus credenciales para acceder automáticamente a tu
+              taller</p>
           </div>
           <div id="login-bloqueo-aviso" class="login-bloqueo-aviso hidden" role="alert"></div>
           <form id="form-login">
             <label for="login-user">Usuario</label>
-            <input type="text" id="login-user" name="username" required maxlength="50" placeholder="Usuario de tu taller"
-              autocomplete="username">
+            <input type="text" id="login-user" name="username" required maxlength="50"
+              placeholder="Usuario de tu taller" autocomplete="username">
             <label for="login-pass">Contraseña</label>
             <input type="password" id="login-pass" name="password" required maxlength="100" placeholder="••••••••"
               autocomplete="current-password">
-            <button type="submit" id="btn-login-submit" class="btn btn-lg" style="width: 100%; margin-top: 20px;">Acceder a Mi Taller</button>
+            <button type="submit" id="btn-login-submit" class="btn btn-lg"
+              style="width: 100%; margin-top: 20px;">Acceder a Mi Taller</button>
           </form>
         </div>
       </section>
@@ -130,8 +132,9 @@
           </svg>
         </div>
         <div>
-          <h1 style="margin: 0; font-size: 1.08rem; color: var(--text-strong);">Administración del Sistema — Multi-Taller</h1>
-          <p style="margin: 0; font-size: 0.78rem; color: var(--text-muted);">Gestión maestra de talleres independientes, bloqueos, usuarios y contraseñas</p>
+          <h1 style="margin: 0; font-size: 1.08rem; color: var(--text-strong);">Administración del Sistema —
+            Multi-Taller</h1>
+          <p style="margin: 0; font-size: 0.78rem; color: var(--text-muted);">Gestión y mantenimiento de talleres.</p>
         </div>
       </div>
 
@@ -163,7 +166,8 @@
           <div class="patio-topbar" style="margin-bottom: 14px;">
             <div>
               <h2 style="margin: 0;">Talleres Independientes</h2>
-              <p class="patio-subtitle">Cada taller opera con datos completamente aislados, su propio branding y su asistente de primer acceso.</p>
+              <p class="patio-subtitle">Cada taller opera con datos completamente aislados, su propio branding y su
+                asistente de primer acceso.</p>
             </div>
             <div class="patio-topbar-actions">
               <button type="button" id="btn-sa-nuevo-taller" class="btn btn-sm">+ Crear Nuevo Taller</button>
@@ -183,7 +187,8 @@
               </div>
               <div style="grid-column: span 2;">
                 <label for="sa-filtro-buscar" style="margin-top: 0;">Buscar taller o administrador</label>
-                <input type="text" id="sa-filtro-buscar" placeholder="Nombre del taller, usuario admin principal, ID o notas...">
+                <input type="text" id="sa-filtro-buscar"
+                  placeholder="Nombre del taller, usuario admin principal, ID o notas...">
               </div>
             </div>
           </div>
@@ -195,7 +200,8 @@
           <div class="patio-topbar" style="margin-bottom: 12px;">
             <div>
               <h2 style="margin: 0;">Bitácora Global de Seguridad</h2>
-              <p class="patio-subtitle">Monitoreo centralizado de altas, bloqueos, eliminaciones y accesos en toda la plataforma.</p>
+              <p class="patio-subtitle">Monitoreo centralizado de altas, bloqueos, eliminaciones y accesos en toda la
+                plataforma.</p>
             </div>
             <div class="patio-topbar-actions">
               <input type="text" id="sa-audit-buscar" aria-label="Buscar en bitácora global"
@@ -216,7 +222,8 @@
     <div id="onb-espera-admin-card" class="onb-card hidden" style="max-width: 520px; text-align: center;">
       <h2>⚙️ Configuración Inicial Pendiente</h2>
       <p style="color: var(--text-muted); margin: 12px 0 20px 0; line-height: 1.6;">
-        Este taller aún está pendiente de completar su configuración inicial (nombre, logo, datos fiscales, primer mecánico y paquetes).
+        Este taller aún está pendiente de completar su configuración inicial (nombre, logo, datos fiscales, primer
+        mecánico y paquetes).
         Solicita al <strong>Administrador Principal</strong> de tu taller que inicie sesión para completar el asistente.
       </p>
       <button type="button" id="btn-onb-espera-logout" class="btn btn-secondary">Cerrar Sesión</button>
@@ -227,7 +234,8 @@
         <div>
           <span class="login-pill">Primer Acceso · Asistente Guiado</span>
           <h2 style="margin: 8px 0 4px 0;">Configura tu Taller para Comenzar a Operar</h2>
-          <p style="margin: 0; font-size: 0.86rem; color: var(--text-muted);">Completa estos 3 pasos rápidos. Después podrás modificar cualquier dato en Configuración del Taller.</p>
+          <p style="margin: 0; font-size: 0.86rem; color: var(--text-muted);">Completa estos 3 pasos rápidos. Después
+            podrás modificar cualquier dato en Configuración del Taller.</p>
         </div>
         <button type="button" id="btn-onb-logout" class="btn btn-secondary btn-sm">Cerrar Sesión</button>
       </div>
@@ -246,10 +254,14 @@
 
           <div class="logo-preview-box">
             <img id="onb-logo-preview" class="logo-preview-img hidden" src="" alt="Vista previa del logo">
-            <p id="onb-logo-empty" style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">Sube el logo de tu taller (opcional, aparecerá en el sistema y tus PDFs).</p>
+            <p id="onb-logo-empty" style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">Sube el logo de tu
+              taller (opcional, aparecerá en el sistema y tus PDFs).</p>
             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; width: 100%;">
-              <input type="file" id="onb-logo-archivo" aria-label="Archivo de logo del taller" accept="image/png,image/jpeg,image/webp" style="flex: 1; min-width: 180px; padding: 6px; font-size: 0.84rem;">
-              <button type="button" id="btn-onb-subir-logo" class="btn btn-sm" style="background: #0284c7; color: #fff;">⬆ Subir Logo</button>
+              <input type="file" id="onb-logo-archivo" aria-label="Archivo de logo del taller"
+                accept="image/png,image/jpeg,image/webp"
+                style="flex: 1; min-width: 180px; padding: 6px; font-size: 0.84rem;">
+              <button type="button" id="btn-onb-subir-logo" class="btn btn-sm"
+                style="background: #0284c7; color: #fff;">⬆ Subir Logo</button>
               <button type="button" id="btn-onb-quitar-logo" class="btn btn-secondary btn-sm">Quitar</button>
             </div>
             <span id="onb-logo-estado" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px;"></span>
@@ -259,7 +271,8 @@
           <input type="text" id="onb-nombre" required maxlength="150" placeholder="Ej. Servicio Automotriz Monterrey">
 
           <label for="onb-subtitulo">Eslogan o Subtítulo</label>
-          <input type="text" id="onb-subtitulo" maxlength="200" placeholder="Ej. Mecánica General, Frenos y Diagnóstico Computarizado">
+          <input type="text" id="onb-subtitulo" maxlength="200"
+            placeholder="Ej. Mecánica General, Frenos y Diagnóstico Computarizado">
 
           <label for="onb-tema">Tema Visual Preferido</label>
           <select id="onb-tema">
@@ -297,7 +310,8 @@
           </div>
 
           <label for="onb-regimen-fiscal">Régimen Fiscal SAT (Opcional)</label>
-          <input type="text" id="onb-regimen-fiscal" list="datalist-regimenes-sat" maxlength="120" placeholder="Selecciona o escribe el régimen fiscal">
+          <input type="text" id="onb-regimen-fiscal" list="datalist-regimenes-sat" maxlength="120"
+            placeholder="Selecciona o escribe el régimen fiscal">
 
           <label for="onb-google-maps">Enlace de Reseñas en Google Maps (Opcional)</label>
           <input type="url" id="onb-google-maps" maxlength="500" placeholder="https://g.page/r/.../review">
@@ -306,18 +320,22 @@
         <!-- PASO 3 -->
         <div id="onb-step-3" class="onb-step-panel hidden">
           <div style="margin-bottom: 16px;">
-            <label for="onb-mec-nombre" style="margin-top: 0; color: var(--accent);">👨‍🔧 Registra al menos 1 Mecánico *</label>
+            <label for="onb-mec-nombre" style="margin-top: 0; color: var(--accent);">👨‍🔧 Registra al menos 1 Mecánico
+              *</label>
             <div style="display: grid; grid-template-columns: 1.4fr 1.1fr 0.7fr auto; gap: 8px; align-items: end;">
               <input type="text" id="onb-mec-nombre" maxlength="120" placeholder="Nombre del mecánico *">
               <input type="text" id="onb-mec-especialidad" maxlength="120" placeholder="Especialidad (ej. Frenos)">
-              <input type="number" id="onb-mec-comision" min="0" max="100" step="0.5" placeholder="% Com." aria-label="Porcentaje de comisión">
+              <input type="number" id="onb-mec-comision" min="0" max="100" step="0.5" placeholder="% Com."
+                aria-label="Porcentaje de comisión">
               <button type="button" id="btn-onb-add-mec" class="btn btn-sm">+ Agregar</button>
             </div>
-            <div id="onb-lista-mecanicos" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
+            <div id="onb-lista-mecanicos" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+            </div>
           </div>
 
           <div>
-            <p style="font-weight: 700; font-size: 0.88rem; color: var(--accent); margin: 0 0 8px 0;">📦 Paquetes Básicos Sugeridos (marca los que deseas precargar)</p>
+            <p style="font-weight: 700; font-size: 0.88rem; color: var(--accent); margin: 0 0 8px 0;">📦 Paquetes
+              Básicos Sugeridos (marca los que deseas precargar)</p>
             <div id="onb-lista-paquetes" class="onb-pkg-grid"></div>
           </div>
         </div>
@@ -326,7 +344,8 @@
           <button type="button" id="btn-onb-anterior" class="btn btn-secondary hidden">← Anterior</button>
           <div style="flex: 1;"></div>
           <button type="button" id="btn-onb-siguiente" class="btn">Siguiente →</button>
-          <button type="submit" id="btn-onb-finalizar" class="btn btn-approve hidden">🚀 Finalizar Configuración y Abrir Taller</button>
+          <button type="submit" id="btn-onb-finalizar" class="btn btn-approve hidden">🚀 Finalizar Configuración y Abrir
+            Taller</button>
         </div>
       </form>
     </div>
@@ -1329,7 +1348,8 @@
                 <div>
                   <h2 style="margin: 0;">Agenda de Citas del Taller</h2>
                   <p style="margin: 3px 0 0 0; font-size: 0.85rem; color: var(--text-muted);">Registra citas para
-                    clientes existentes (autocompletado) o nuevos, controla citas cumplidas y reagenda inasistencias.</p>
+                    clientes existentes (autocompletado) o nuevos, controla citas cumplidas y reagenda inasistencias.
+                  </p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                   <button type="button" id="btn-nueva-cita" class="btn btn-sm">+ Agendar Cita</button>
@@ -1372,17 +1392,17 @@
                   data-action="cita-estado-tab" data-estado="Programada">🕒 Programadas <span
                     id="cita-tab-count-programadas" class="tab-count">0</span></button>
                 <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
-                  data-action="cita-estado-tab" data-estado="Aprobada">✔ Aprobadas <span
-                    id="cita-tab-count-aprobadas" class="tab-count">0</span></button>
+                  data-action="cita-estado-tab" data-estado="Aprobada">✔ Aprobadas <span id="cita-tab-count-aprobadas"
+                    class="tab-count">0</span></button>
                 <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
-                  data-action="cita-estado-tab" data-estado="Cumplida">✅ Cumplidas <span
-                    id="cita-tab-count-cumplidas" class="tab-count">0</span></button>
+                  data-action="cita-estado-tab" data-estado="Cumplida">✅ Cumplidas <span id="cita-tab-count-cumplidas"
+                    class="tab-count">0</span></button>
                 <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
-                  data-action="cita-estado-tab" data-estado="No llegó">❌ No llegaron <span
-                    id="cita-tab-count-no-llego" class="tab-count">0</span></button>
+                  data-action="cita-estado-tab" data-estado="No llegó">❌ No llegaron <span id="cita-tab-count-no-llego"
+                    class="tab-count">0</span></button>
                 <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
-                  data-action="cita-estado-tab" data-estado="Cancelada">Canceladas <span
-                    id="cita-tab-count-canceladas" class="tab-count">0</span></button>
+                  data-action="cita-estado-tab" data-estado="Cancelada">Canceladas <span id="cita-tab-count-canceladas"
+                    class="tab-count">0</span></button>
               </div>
 
               <div class="report-filters-panel" style="margin-bottom: 14px;">
@@ -1499,10 +1519,10 @@
               <div class="report-tabs" role="tablist" aria-label="Secciones del reporte">
                 <button type="button" class="report-tab-btn active" role="tab" aria-selected="true"
                   data-action="rep-tab" data-tab="resumen">Resumen, Caja y Tendencia</button>
-                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
-                  data-action="rep-tab" data-tab="equipo">Mecánicos y Comisiones</button>
-                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
-                  data-action="rep-tab" data-tab="ordenes">Detalle de Órdenes
+                <button type="button" class="report-tab-btn" role="tab" aria-selected="false" data-action="rep-tab"
+                  data-tab="equipo">Mecánicos y Comisiones</button>
+                <button type="button" class="report-tab-btn" role="tab" aria-selected="false" data-action="rep-tab"
+                  data-tab="ordenes">Detalle de Órdenes
                   <span id="rep-tab-count-ordenes" class="tab-count">0</span></button>
               </div>
 
@@ -1584,7 +1604,8 @@
                 <div class="patio-topbar-actions">
                   <button type="button" id="btn-descargar-respaldo" class="btn btn-sm">⬇ Descargar Respaldo Completo
                     (JSON)</button>
-                  <button type="button" id="btn-actualizar-auditoria" class="btn btn-secondary btn-sm">Actualizar</button>
+                  <button type="button" id="btn-actualizar-auditoria"
+                    class="btn btn-secondary btn-sm">Actualizar</button>
                 </div>
               </div>
 
@@ -1610,8 +1631,7 @@
                   </div>
                   <div style="grid-column: span 2;">
                     <label for="audit-filtro-buscar" style="margin-top: 0;">Buscar en bitácora</label>
-                    <input type="text" id="audit-filtro-buscar"
-                      placeholder="Usuario, acción, folio, concepto, IP...">
+                    <input type="text" id="audit-filtro-buscar" placeholder="Usuario, acción, folio, concepto, IP...">
                   </div>
                 </div>
                 <div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center;">
@@ -2061,7 +2081,8 @@
 
         <!-- SELECTOR RÁPIDO DE PAQUETE DE SERVICIO -->
         <div class="pkg-picker-box">
-          <div style="font-size: 0.8rem; font-weight: 700; color: var(--kpi-green); margin-bottom: 6px;">🧰 Aplicar Paquete de
+          <div style="font-size: 0.8rem; font-weight: 700; color: var(--kpi-green); margin-bottom: 6px;">🧰 Aplicar
+            Paquete de
             Servicio Reutilizable (Opcional)</div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
             <select id="srv-paquete-select" aria-label="Paquete de servicio" style="flex: 1; min-width: 220px;">
@@ -2090,7 +2111,8 @@
         <textarea id="srv-trabajo" rows="2" maxlength="1000"
           placeholder="Observaciones adicionales, estado del vehículo, etc."></textarea>
 
-        <label for="ref-inv-producto" style="color: var(--accent); margin-top: 15px;">🛠️ Refacciones / Piezas Utilizadas</label>
+        <label for="ref-inv-producto" style="color: var(--accent); margin-top: 15px;">🛠️ Refacciones / Piezas
+          Utilizadas</label>
 
         <div class="inv-picker-box">
           <div style="font-size: 0.8rem; font-weight: 700; color: var(--evidence-title); margin-bottom: 6px;">📦
@@ -2295,7 +2317,8 @@
         <textarea id="pkg-trabajo" rows="2" maxlength="1000"
           placeholder="Ej. Cambio de aceite, filtro de aceite, filtro de aire, revisión de niveles"></textarea>
 
-        <label for="pkg-inv-producto" style="color: var(--accent); margin-top: 12px;">🛠️ Refacciones Incluidas en el Paquete</label>
+        <label for="pkg-inv-producto" style="color: var(--accent); margin-top: 12px;">🛠️ Refacciones Incluidas en el
+          Paquete</label>
         <div class="inv-picker-box">
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
             <select id="pkg-inv-producto" aria-label="Producto de inventario para paquete"
@@ -2744,7 +2767,8 @@
   </div>
 
   <!-- MODAL SUPER-ADMIN: Crear / Editar Taller -->
-  <div id="modal-sa-taller" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-sa-taller">
+  <div id="modal-sa-taller" class="modal hidden" role="dialog" aria-modal="true"
+    aria-labelledby="titulo-modal-sa-taller">
     <div class="modal-content" style="max-width: 540px;">
       <h3 id="titulo-modal-sa-taller">🏢 Crear Nuevo Taller Independiente</h3>
       <form id="form-sa-taller">
@@ -2753,10 +2777,12 @@
         <input type="text" id="sa-taller-nombre" required maxlength="150" placeholder="Ej. Taller Automotriz del Norte">
 
         <label for="sa-taller-notas">Notas Internas / Plan / Contacto (Opcional)</label>
-        <textarea id="sa-taller-notas" rows="2" maxlength="600" placeholder="Ej. Plan Pro Mensual · Tel contacto dueño..."></textarea>
+        <textarea id="sa-taller-notas" rows="2" maxlength="600"
+          placeholder="Ej. Plan Pro Mensual · Tel contacto dueño..."></textarea>
 
         <div id="sa-taller-admin-inicial-box" class="inv-picker-box" style="margin-top: 12px;">
-          <div style="font-size: 0.82rem; font-weight: 700; color: var(--accent); margin-bottom: 6px;">👤 Administrador Principal del Taller</div>
+          <div style="font-size: 0.82rem; font-weight: 700; color: var(--accent); margin-bottom: 6px;">👤 Administrador
+            Principal del Taller</div>
           <div class="form-row-2">
             <div>
               <label for="sa-taller-admin-user" style="margin-top: 4px;">Usuario Admin *</label>
@@ -2786,7 +2812,8 @@
   </div>
 
   <!-- MODAL SUPER-ADMIN: Bloquear Acceso a Taller -->
-  <div id="modal-sa-bloquear" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-sa-bloq">
+  <div id="modal-sa-bloquear" class="modal hidden" role="dialog" aria-modal="true"
+    aria-labelledby="titulo-modal-sa-bloq">
     <div class="modal-content" style="max-width: 460px;">
       <h3 id="titulo-modal-sa-bloq">🔒 Bloquear Acceso al Taller</h3>
       <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 10px;">
@@ -2796,7 +2823,8 @@
       <form id="form-sa-bloquear">
         <input type="hidden" id="sa-bloq-taller-id">
         <label for="sa-bloq-motivo">Motivo del bloqueo (visible al intentar acceder)</label>
-        <input type="text" id="sa-bloq-motivo" maxlength="300" placeholder="Ej. Suspensión por falta de pago de mensualidad">
+        <input type="text" id="sa-bloq-motivo" maxlength="300"
+          placeholder="Ej. Suspensión por falta de pago de mensualidad">
         <div class="modal-actions">
           <button type="submit" id="btn-confirmar-sa-bloquear" class="btn btn-danger">🔒 Bloquear Taller</button>
           <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
@@ -2806,23 +2834,27 @@
   </div>
 
   <!-- MODAL SUPER-ADMIN: Usuarios y Contraseñas de un Taller -->
-  <div id="modal-sa-usuarios" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-sa-usuarios">
+  <div id="modal-sa-usuarios" class="modal hidden" role="dialog" aria-modal="true"
+    aria-labelledby="titulo-modal-sa-usuarios">
     <div class="modal-content" style="max-width: 780px;">
       <h3 id="titulo-modal-sa-usuarios">👥 Usuarios y Contraseñas del Taller</h3>
       <div id="sa-lista-usuarios-taller" class="table-responsive" style="margin-bottom: 16px;"></div>
 
       <div class="inv-picker-box">
-        <h4 id="sa-u-form-titulo" style="margin: 0 0 8px 0; color: var(--text-strong);">➕ Agregar Nuevo Usuario a este Taller</h4>
+        <h4 id="sa-u-form-titulo" style="margin: 0 0 8px 0; color: var(--text-strong);">➕ Agregar Nuevo Usuario a este
+          Taller</h4>
         <form id="form-sa-usuario">
           <input type="hidden" id="sa-u-id">
           <div style="display: grid; grid-template-columns: 1fr 1fr 0.85fr 0.75fr; gap: 8px;">
             <div>
               <label for="sa-u-username" style="margin-top: 0;">Usuario *</label>
-              <input type="text" id="sa-u-username" required minlength="3" maxlength="40" autocomplete="off" placeholder="usuario_taller">
+              <input type="text" id="sa-u-username" required minlength="3" maxlength="40" autocomplete="off"
+                placeholder="usuario_taller">
             </div>
             <div>
               <label for="sa-u-password" style="margin-top: 0;">Contraseña</label>
-              <input type="text" id="sa-u-password" required minlength="6" maxlength="100" autocomplete="off" placeholder="Mín. 6 caracteres">
+              <input type="text" id="sa-u-password" required minlength="6" maxlength="100" autocomplete="off"
+                placeholder="Mín. 6 caracteres">
             </div>
             <div>
               <label for="sa-u-rol" style="margin-top: 0;">Rol</label>
@@ -2841,7 +2873,8 @@
           </div>
           <div class="modal-actions" style="margin-top: 12px;">
             <button type="submit" id="btn-guardar-sa-usuario" class="btn btn-sm">Crear Usuario</button>
-            <button type="button" id="btn-cancelar-edit-sa-usuario" class="btn btn-secondary btn-sm hidden">Cancelar Edición</button>
+            <button type="button" id="btn-cancelar-edit-sa-usuario" class="btn btn-secondary btn-sm hidden">Cancelar
+              Edición</button>
             <button type="button" class="btn btn-secondary btn-sm" data-action="cerrar-modales">Cerrar</button>
           </div>
         </form>
@@ -2873,7 +2906,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=33"></script>
+  <script type="module" src="js/main.js?v=34"></script>
 </body>
 
 </html>
