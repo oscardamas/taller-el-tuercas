@@ -120,20 +120,26 @@ function aplicarVisibilidadRol(rol) {
   if (userAvatarEl) userAvatarEl.textContent = nombreMostrar.slice(0, 1).toUpperCase();
 }
 
-export function entrarAlTallerOperativo() {
+function finalizarArranqueVisual() {
+  document.documentElement.classList.remove('auth-checking', 'auth-guest');
+}
+
+export async function entrarAlTallerOperativo() {
   limpiarAvisoBloqueoLogin();
   const loginOverlay = document.getElementById('login-overlay');
   const mainContainer = document.getElementById('main-container');
   const saContainer = document.getElementById('superadmin-container');
   const onbOverlay = document.getElementById('onboarding-overlay');
 
+  aplicarVisibilidadRol(state.rolUsuario);
+  await cargarConfiguracionMiTaller();
+
   loginOverlay?.classList.add('hidden');
   saContainer?.classList.add('hidden');
   onbOverlay?.classList.add('hidden');
   if (mainContainer) mainContainer.style.display = 'block';
+  finalizarArranqueVisual();
 
-  aplicarVisibilidadRol(state.rolUsuario);
-  cargarConfiguracionMiTaller();
   navegarA('vista-menu');
   cargarAlertasMantenimiento();
   cargarPostServicio();
@@ -156,6 +162,7 @@ export async function verificarSesionActiva() {
     saContainer?.classList.add('hidden');
     onbOverlay?.classList.add('hidden');
     if (mainContainer) mainContainer.style.display = 'none';
+    finalizarArranqueVisual();
     return;
   }
 
@@ -198,6 +205,7 @@ export async function verificarSesionActiva() {
     onbOverlay?.classList.add('hidden');
     if (mainContainer) mainContainer.style.display = 'none';
     saContainer?.classList.remove('hidden');
+    finalizarArranqueVisual();
     cargarPanelSuperAdmin();
     return;
   }
@@ -206,6 +214,7 @@ export async function verificarSesionActiva() {
     loginOverlay?.classList.add('hidden');
     saContainer?.classList.add('hidden');
     if (mainContainer) mainContainer.style.display = 'none';
+    finalizarArranqueVisual();
     iniciarAsistenteOnboarding();
     return;
   }
@@ -303,6 +312,7 @@ export function cerrarSesion(opciones = {}) {
   document.getElementById('login-overlay')?.classList.remove('hidden');
   const mainContainer = document.getElementById('main-container');
   if (mainContainer) mainContainer.style.display = 'none';
+  finalizarArranqueVisual();
   cargarConfiguracionPublica();
   if (opciones && opciones.avisoBloqueo) {
     mostrarAvisoBloqueoLogin(opciones.avisoBloqueo);

@@ -306,7 +306,9 @@ registrarHandlersVista({
 
 document.addEventListener('DOMContentLoaded', () => {
   inicializarInteraccionesModales();
-  cargarConfiguracionPublica();
+  if (!state.token) {
+    cargarConfiguracionPublica();
+  }
   inicializarDragDropPatio();
   verificarSesionActiva();
 

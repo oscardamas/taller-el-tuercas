@@ -3394,6 +3394,61 @@ textarea:focus {
 }
 
 /* =========================================================
+   BOOT LOADER (EVITA PARPADEO DE LOGIN AL RECARGAR SESIÓN)
+   ========================================================= */
+.boot-loader {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  background: var(--bg-main);
+  align-items: center;
+  justify-content: center;
+}
+
+html.auth-checking .boot-loader {
+  display: flex;
+}
+
+html.auth-checking #login-overlay {
+  display: none !important;
+}
+
+.boot-loader-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 32px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+
+.boot-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: bootSpin 0.75s linear infinite;
+}
+
+.boot-loader-text {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-strong);
+  letter-spacing: 0.01em;
+}
+
+@keyframes bootSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* =========================================================
    MULTI-TALLER: LOGIN SWITCH, SUPER-ADMIN PANEL & ONBOARDING
    ========================================================= */
 .login-mode-switch {
