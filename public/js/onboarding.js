@@ -15,9 +15,21 @@ let onbPasoActual = 1;
 let onbMecanicosLista = [];
 let onbPaquetesSugeridos = [];
 let onOnboardingCompletadoCb = null;
+let onbLogoSubidoEnSesionPublicId = '';
 
 export function registrarOnOnboardingCompletado(fn) {
   onOnboardingCompletadoCb = fn;
+}
+
+export function limpiarLogoTemporalOnboarding() {
+  const pid = onbLogoSubidoEnSesionPublicId;
+  onbLogoSubidoEnSesionPublicId = '';
+  if (pid && state.token) {
+    fetchSeguro('/api/config/logo/eliminar', {
+      method: 'POST',
+      body: JSON.stringify({ public_id: pid })
+    }).catch(() => {});
+  }
 }
 
 export async function iniciarAsistenteOnboarding() {
@@ -39,12 +51,16 @@ export async function iniciarAsistenteOnboarding() {
   onbPasoActual = 1;
   onbMecanicosLista = [];
   onbPaquetesSugeridos = [];
+  onbLogoSubidoEnSesionPublicId = '';
   actualizarPasoOnboardingUI();
 
   try {
     const res = await fetchSeguro('/api/onboarding/estado');
     const data = await leerJsonSeguro(res);
-    if (!res.ok) return;
+    if (!res.ok) {
+      mostrarToast(data.error || 'No se pudo cargar la configuración inicial. Puedes llenar los datos o reintentar.', 'warning', 5000);
+      return;
+    }
 
     const cfg = data.config || {};
     setValorElemento('onb-nombre', cfg.nombre_taller || data.taller_nombre || '');
@@ -75,6 +91,9 @@ export async function iniciarAsistenteOnboarding() {
     renderizarPaquetesSugeridosOnb();
   } catch (err) {
     console.error('Error cargando estado onboarding:', err);
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      mostrarToast('Error de conexión al cargar el asistente inicial. Verifica tu red y reintenta.', 'error', 5000);
+    }
   }
 }
 
@@ -111,9 +130,10 @@ export async function subirLogoOnboarding() {
   try {
     let archivo = inputFile.files[0];
     let nombreFinal = archivo.name || `logo_${Date.now()}.png`;
-    if (archivo.size > 400 * 1024) {
-      archivo = await comprimirImagenArchivo(archivo, 520, 0.8);
-      nombreFinal = `logo_${Date.now()}.jpg`;
+    if (!state.infraConfigGlobal?.cloudinaryActivo && archivo.size > 400 * 1024) {
+      archivo = await comprimirImagenArchivo(archivo, 520, 0.82, { preservarTransparencia: true });
+      const ext = archivo.type === 'image/webp' ? 'webp' : archivo.type === 'image/png' ? 'png' : 'jpg';
+      nombreFinal = `logo_${Date.now()}.${ext}`;
     }
 
     const formData = new FormData();
@@ -130,6 +150,11 @@ export async function subirLogoOnboarding() {
       return;
     }
 
+    if (onbLogoSubidoEnSesionPublicId && onbLogoSubidoEnSesionPublicId !== data.public_id) {
+      limpiarLogoTemporalOnboarding();
+    }
+    onbLogoSubidoEnSesionPublicId = data.public_id || '';
+
     setValorElemento('onb-logo-url', data.url || '');
     setValorElemento('onb-logo-public-id', data.public_id || '');
     actualizarPreviewLogoOnb(data.url || '');
@@ -144,6 +169,7 @@ export async function subirLogoOnboarding() {
 }
 
 export function quitarLogoOnboarding() {
+  limpiarLogoTemporalOnboarding();
   setValorElemento('onb-logo-url', '');
   setValorElemento('onb-logo-public-id', '');
   actualizarPreviewLogoOnb('');
@@ -165,23 +191,40 @@ function actualizarPasoOnboardingUI() {
   document.getElementById('btn-onb-finalizar')?.classList.toggle('hidden', onbPasoActual !== 3);
 }
 
-export function avanzarPasoOnboarding() {
-  if (onbPasoActual === 1) {
+function validarPasoOnboarding(paso) {
+  if (paso === 1) {
     const nombre = getValorElemento('onb-nombre').trim();
     if (nombre.length < 2) {
-      mostrarToast('Ingresa el nombre de tu taller para continuar.', 'warning');
+      mostrarToast('Ingresa el nombre de tu taller para continuar (mín. 2 caracteres).', 'warning');
+      onbPasoActual = 1;
+      actualizarPasoOnboardingUI();
       document.getElementById('onb-nombre')?.focus();
-      return;
+      return false;
     }
   }
-  if (onbPasoActual === 2) {
+  if (paso === 2) {
     const rfc = getValorElemento('onb-rfc').trim().toUpperCase().replace(/[^A-ZÑ&0-9]/g, '');
     if (rfc && (rfc.length < 12 || rfc.length > 13)) {
       mostrarToast('Si ingresas RFC, debe tener 12 o 13 caracteres.', 'warning');
+      onbPasoActual = 2;
+      actualizarPasoOnboardingUI();
       document.getElementById('onb-rfc')?.focus();
-      return;
+      return false;
+    }
+    const gmaps = getValorElemento('onb-google-maps').trim();
+    if (gmaps && !/^https?:\/\/[^\s"'<>]+$/i.test(gmaps)) {
+      mostrarToast('El enlace de Google Maps debe iniciar con https:// o http:// (o dejarse vacío).', 'warning');
+      onbPasoActual = 2;
+      actualizarPasoOnboardingUI();
+      document.getElementById('onb-google-maps')?.focus();
+      return false;
     }
   }
+  return true;
+}
+
+export function avanzarPasoOnboarding() {
+  if (!validarPasoOnboarding(onbPasoActual)) return;
   if (onbPasoActual < 3) {
     onbPasoActual += 1;
     actualizarPasoOnboardingUI();
@@ -270,6 +313,16 @@ function renderizarPaquetesSugeridosOnb() {
 export async function finalizarOnboarding(e) {
   e.preventDefault();
 
+  // Evita envío prematuro al pulsar Enter en Paso 1 o Paso 2: avanza al siguiente paso
+  if (onbPasoActual < 3) {
+    avanzarPasoOnboarding();
+    return;
+  }
+
+  if (!validarPasoOnboarding(1) || !validarPasoOnboarding(2)) {
+    return;
+  }
+
   // Si el usuario escribió un mecánico en el input sin presionar "+ Agregar", incluirlo automáticamente
   const mecPendiente = getValorElemento('onb-mec-nombre').trim();
   if (mecPendiente.length >= 2 && !onbMecanicosLista.some((m) => m.nombre.toLowerCase() === mecPendiente.toLowerCase())) {
@@ -335,6 +388,7 @@ export async function finalizarOnboarding(e) {
       return;
     }
 
+    onbLogoSubidoEnSesionPublicId = '';
     state.onboardingCompletado = true;
     if (data.config) {
       aplicarBrandingTaller(data.config);

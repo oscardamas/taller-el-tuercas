@@ -285,7 +285,8 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
     setValorElemento('srv-costo-obra', servicio.costo_mano_obra || 0);
     setValorElemento('srv-estado', servicio.estado || 'En Proceso');
     setValorElemento('srv-mecanico', servicio.mecanico_asignado || '');
-    setValorElemento('srv-comision-pct', Number(servicio.porcentaje_comision) || 0);
+    const pctComRaw = Number(servicio.porcentaje_comision);
+    setValorElemento('srv-comision-pct', pctComRaw < 0 ? '0' : pctComRaw > 0 ? String(pctComRaw) : '');
     setValorElemento('srv-proximo-fecha', servicio.proximo_servicio_fecha || '');
     setValorElemento('srv-proximo-km', servicio.proximo_servicio_km || '');
     setValorElemento('srv-proximo-motivo', servicio.proximo_motivo || '');
@@ -325,7 +326,7 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
     setValorElemento('srv-costo-obra', 0);
     setValorElemento('srv-estado', 'En Proceso');
     setValorElemento('srv-mecanico', '');
-    setValorElemento('srv-comision-pct', 0);
+    setValorElemento('srv-comision-pct', '');
     setValorElemento('srv-proximo-fecha', '');
     setValorElemento('srv-proximo-km', '');
     setValorElemento('srv-proximo-motivo', '');
@@ -486,7 +487,7 @@ export async function guardarServicio(e) {
     costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
     estado: getValorElemento('srv-estado', 'En Proceso'),
     mecanico_asignado: getValorElemento('srv-mecanico').trim(),
-    porcentaje_comision: Math.min(100, Math.max(0, parseFloat(getValorElemento('srv-comision-pct')) || 0)),
+    porcentaje_comision: getValorElemento('srv-comision-pct').trim(),
     proximo_servicio_fecha: getValorElemento('srv-proximo-fecha'),
     proximo_servicio_km: Math.max(0, parseInt(getValorElemento('srv-proximo-km'), 10) || 0),
     proximo_motivo: getValorElemento('srv-proximo-motivo').trim()

@@ -68,13 +68,18 @@ const ETIQUETAS_RANGO_ALERTAS = {
   todos: 'todos los servicios programados'
 };
 
+let alertasMantSeq = 0;
+let alertasPostSeq = 0;
+
 export async function cargarAlertasMantenimiento() {
+  const seq = ++alertasMantSeq;
   const contenedor = document.getElementById('contenedor-alertas');
   const rango = getValorElemento('filtro-alertas-rango', '45') || '45';
   try {
     const res = await fetchSeguro(`/api/alertas/mantenimiento?dias=${encodeURIComponent(rango)}`);
     if (!res.ok) return;
     const data = await leerJsonSeguro(res);
+    if (seq !== alertasMantSeq) return;
     state.alertasMantenimientoGlobal = Array.isArray(data) ? data : [];
     renderizarAlertasMantenimiento();
   } catch (error) {
@@ -184,11 +189,13 @@ export async function marcarAvisoEnviado(servicioId, estadoEnviado) {
 
 // --- SEGUIMIENTO POST-SERVICIO + RESEÑAS EN GOOGLE MAPS ---
 export async function cargarPostServicio() {
+  const seq = ++alertasPostSeq;
   const cont = document.getElementById('contenedor-postservicio');
   try {
     const res = await fetchSeguro('/api/alertas/post-servicio');
     if (!res.ok) return;
     const data = await leerJsonSeguro(res);
+    if (seq !== alertasPostSeq) return;
     state.postServicioGlobal = Array.isArray(data) ? data : [];
     renderizarPostServicio();
   } catch (err) {

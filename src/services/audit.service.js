@@ -2,8 +2,7 @@ const { queryDB } = require('../db');
 
 function extraerIp(req) {
   if (!req) return '';
-  const fwd = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
-  return String(fwd || req.ip || req.socket?.remoteAddress || '').slice(0, 64);
+  return String(req.ip || req.socket?.remoteAddress || '').slice(0, 64);
 }
 
 // Registra evento inmutable en audit_logs (sin interrumpir la operación principal si falla)

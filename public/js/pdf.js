@@ -3,6 +3,7 @@ import {
   obtenerNombreTaller,
   obtenerSubtituloTaller,
   obtenerContactoTallerLinea,
+  obtenerDatosFiscalesTallerLinea,
   obtenerFechaLocalISO,
   ordenarPorFechaReciente,
   formatearMoneda,
@@ -87,9 +88,10 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
   const atendidoPor = servicio.editado_por || servicio.creado_por || 'Personal Autorizado';
   const mecanicoAsignado = String(servicio.mecanico_asignado || '').trim();
   const kmMostrar = Number(servicio.kilometraje_ingreso) || Number(vehiculo.kilometraje) || 0;
-  const nombreTaller = obtenerNombreTaller().toUpperCase();
-  const contactoTaller = obtenerContactoTallerLinea();
-  const subtituloPdf = contactoTaller || obtenerSubtituloTaller();
+  const nombreTaller = limpiarTextoPDF(obtenerNombreTaller().toUpperCase());
+  const contactoTaller = limpiarTextoPDF(obtenerContactoTallerLinea());
+  const fiscalTaller = limpiarTextoPDF(obtenerDatosFiscalesTallerLinea());
+  const subtituloPdf = contactoTaller || limpiarTextoPDF(obtenerSubtituloTaller());
 
   doc.setFillColor(255, 69, 0);
   doc.rect(0, 0, 216, 4, 'F');
@@ -108,12 +110,16 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.setTextColor(255, 69, 0);
-  doc.text(nombreTaller.slice(0, 34), textoInicioX, 15);
+  doc.text(nombreTaller.slice(0, 34), textoInicioX, 14);
 
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'normal');
-  doc.text(subtituloPdf.slice(0, 62), textoInicioX, 20.5);
+  doc.text(subtituloPdf.slice(0, 66), textoInicioX, 19);
+  if (fiscalTaller) {
+    doc.setFontSize(7.5);
+    doc.text(fiscalTaller.slice(0, 82), textoInicioX, 23.2);
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
@@ -121,40 +127,52 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
   doc.text(tituloDoc, 202, 14, { align: 'right' });
   doc.setFontSize(9.5);
   doc.setTextColor(255, 69, 0);
-  doc.text(`Folio: #${Number(servicio.id)}  |  Fecha: ${servicio.fecha || ''}`, 202, 20, { align: 'right' });
+  doc.text(limpiarTextoPDF(`Folio: #${Number(servicio.id)}  |  Fecha: ${servicio.fecha || ''}`), 202, 20, { align: 'right' });
 
+  const yDiv = fiscalTaller ? 26.5 : 25;
   doc.setDrawColor(226, 232, 240);
-  doc.line(14, 25, 202, 25);
+  doc.line(14, yDiv, 202, yDiv);
 
+  const yBoxes = yDiv + 3.5;
   doc.setFillColor(248, 250, 252);
-  doc.roundedRect(14, 29, 91, 27, 2, 2, 'FD');
-  doc.roundedRect(111, 29, 91, 27, 2, 2, 'FD');
+  doc.roundedRect(14, yBoxes, 91, 27, 2, 2, 'FD');
+  doc.roundedRect(111, yBoxes, 91, 27, 2, 2, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('DATOS DEL CLIENTE', 18, 35);
-  doc.text('DATOS DEL VEHICULO', 115, 35);
+  doc.text('DATOS DEL CLIENTE', 18, yBoxes + 6);
+  doc.text('DATOS DEL VEHICULO', 115, yBoxes + 6);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(51, 65, 85);
-  doc.text(`Nombre: ${String(state.clienteDataGlobal.nombre || '').slice(0, 38)}`, 18, 41);
-  doc.text(`Telefono: ${state.clienteDataGlobal.telefono || 'N/A'}`, 18, 46.5);
+  doc.text(limpiarTextoPDF(`Nombre: ${String(state.clienteDataGlobal.nombre || '').slice(0, 38)}`), 18, yBoxes + 12);
+  doc.text(limpiarTextoPDF(`Telefono: ${state.clienteDataGlobal.telefono || 'N/A'}`), 18, yBoxes + 17.5);
   const lineaFiscalCli = state.clienteDataGlobal.rfc
     ? `RFC: ${state.clienteDataGlobal.rfc}`
     : `Email: ${String(state.clienteDataGlobal.email || 'No registrado').slice(0, 38)}`;
-  doc.text(lineaFiscalCli, 18, 52);
+  doc.text(limpiarTextoPDF(lineaFiscalCli), 18, yBoxes + 23);
 
-  doc.text(`Auto: ${vehiculo.marca || ''} ${vehiculo.modelo || ''} (${vehiculo.anio || ''})`, 115, 41);
-  doc.text(`Placas: ${vehiculo.placas || 'N/A'}${vehiculo.vin ? ' | VIN: ' + String(vehiculo.vin).slice(-8) : ''}`, 115, 46.5);
-  doc.text(`KM: ${kmMostrar > 0 ? kmMostrar.toLocaleString() + ' km' : 'N/A'}${vehiculo.motor ? ' | ' + String(vehiculo.motor).slice(0, 22) : ''}`, 115, 52);
+  doc.text(limpiarTextoPDF(`Auto: ${vehiculo.marca || ''} ${vehiculo.modelo || ''} (${vehiculo.anio || ''})`), 115, yBoxes + 12);
+  doc.text(
+    limpiarTextoPDF(`Placas: ${vehiculo.placas || 'N/A'}${vehiculo.vin ? ' | VIN: ' + String(vehiculo.vin).slice(-8) : ''}`),
+    115,
+    yBoxes + 17.5
+  );
+  doc.text(
+    limpiarTextoPDF(`KM: ${kmMostrar > 0 ? kmMostrar.toLocaleString() + ' km' : 'N/A'}${vehiculo.motor ? ' | ' + String(vehiculo.motor).slice(0, 22) : ''}`),
+    115,
+    yBoxes + 23
+  );
 
-  let cursorY = 63;
+  let cursorY = yBoxes + 34;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  const lineaEstado = `Estado: ${servicio.estado}   |   Atendido por: ${atendidoPor}${mecanicoAsignado ? `   |   Mecanico: ${mecanicoAsignado}` : ''}`;
+  const lineaEstado = limpiarTextoPDF(
+    `Estado: ${servicio.estado}   |   Atendido por: ${atendidoPor}${mecanicoAsignado ? `   |   Mecanico: ${mecanicoAsignado}` : ''}`
+  );
   doc.text(lineaEstado, 14, cursorY);
   cursorY += 6;
 
@@ -162,7 +180,7 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
   doc.text('Motivo de Ingreso / Falla Reportada:', 14, cursorY);
   cursorY += 4.5;
   doc.setFont('helvetica', 'normal');
-  const diagLines = doc.splitTextToSize(servicio.diagnostico || 'Sin especificar', 188);
+  const diagLines = doc.splitTextToSize(limpiarTextoPDF(servicio.diagnostico || 'Sin especificar'), 188);
   doc.text(diagLines, 14, cursorY);
   cursorY += diagLines.length * 4.5 + 3;
 
@@ -171,7 +189,7 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
     doc.text('Observaciones / Trabajo Realizado:', 14, cursorY);
     cursorY += 4.5;
     doc.setFont('helvetica', 'normal');
-    const trabLines = doc.splitTextToSize(servicio.trabajo_realizado, 188);
+    const trabLines = doc.splitTextToSize(limpiarTextoPDF(servicio.trabajo_realizado), 188);
     doc.text(trabLines, 14, cursorY);
     cursorY += trabLines.length * 4.5 + 4;
   }
@@ -181,7 +199,7 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
   if (listaRefacciones.length > 0) {
     listaRefacciones.forEach(item => {
       const qtyTxt = Number(item.cantidad) > 1 ? ` (x${Number(item.cantidad)})` : '';
-      filas.push([`Refaccion: ${item.descripcion}${qtyTxt}`, formatearMoneda(item.precio)]);
+      filas.push([limpiarTextoPDF(`Refaccion: ${item.descripcion}${qtyTxt}`), formatearMoneda(item.precio)]);
     });
   } else if (Number(servicio.costo_piezas) > 0) {
     filas.push(['Refacciones y Consumibles (General)', formatearMoneda(servicio.costo_piezas)]);
@@ -236,12 +254,14 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
     doc.setTextColor(146, 64, 14);
     doc.setFont('helvetica', 'bold');
     doc.text(
-      `PROXIMO MANTENIMIENTO RECOMENDADO: ${servicio.proximo_servicio_fecha}${Number(servicio.proximo_servicio_km) > 0 ? '  |  Meta: ' + Number(servicio.proximo_servicio_km).toLocaleString() + ' km' : ''}`,
+      limpiarTextoPDF(
+        `PROXIMO MANTENIMIENTO RECOMENDADO: ${servicio.proximo_servicio_fecha}${Number(servicio.proximo_servicio_km) > 0 ? '  |  Meta: ' + Number(servicio.proximo_servicio_km).toLocaleString() + ' km' : ''}`
+      ),
       18,
       cursorY + 6
     );
     doc.setFont('helvetica', 'normal');
-    doc.text(`Servicio: ${servicio.proximo_motivo || 'Mantenimiento preventivo general'}`, 18, cursorY + 12);
+    doc.text(limpiarTextoPDF(`Servicio: ${servicio.proximo_motivo || 'Mantenimiento preventivo general'}`), 18, cursorY + 12);
     cursorY += 22;
   }
 
@@ -256,7 +276,7 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
   doc.text('Firma de Conformidad del Cliente', 59, cursorY + 5, { align: 'center' });
-  doc.text(`Taller / Atendido por: ${atendidoPor}`, 157, cursorY + 5, { align: 'center' });
+  doc.text(limpiarTextoPDF(`Taller / Atendido por: ${atendidoPor}`), 157, cursorY + 5, { align: 'center' });
 
   const evidencias = parseEvidencias(servicio.evidencias);
   if (evidencias.length > 0) {
@@ -363,7 +383,9 @@ export async function descargarHistorialVehiculoPDF(vehiculo) {
   doc.setTextColor(71, 85, 105);
   doc.setFont('helvetica', 'normal');
   doc.text(
-    `${nombreTaller}${contactoTaller ? '  |  ' + contactoTaller : ''}  |  Generado: ${obtenerFechaLocalISO()}`,
+    limpiarTextoPDF(
+      `${nombreTaller}${contactoTaller ? '  |  ' + contactoTaller : ''}  |  Generado: ${obtenerFechaLocalISO()}`
+    ),
     textoInicioX,
     21
   );
@@ -371,12 +393,14 @@ export async function descargarHistorialVehiculoPDF(vehiculo) {
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
   doc.text(
-    `Vehiculo: ${vehiculo.marca} ${vehiculo.modelo} (${vehiculo.anio})  |  Placas: ${vehiculo.placas}  |  KM Actual: ${(Number(vehiculo.kilometraje) || 0).toLocaleString()} km`,
+    limpiarTextoPDF(
+      `Vehiculo: ${vehiculo.marca} ${vehiculo.modelo} (${vehiculo.anio})  |  Placas: ${vehiculo.placas}  |  KM Actual: ${(Number(vehiculo.kilometraje) || 0).toLocaleString()} km`
+    ),
     14,
     31
   );
   doc.setFont('helvetica', 'normal');
-  doc.text(`Propietario: ${state.clienteDataGlobal.nombre}  |  Tel: ${state.clienteDataGlobal.telefono}`, 14, 37);
+  doc.text(limpiarTextoPDF(`Propietario: ${state.clienteDataGlobal.nombre}  |  Tel: ${state.clienteDataGlobal.telefono}`), 14, 37);
 
   let totalInvertido = 0;
   const filas = servicios.map(s => {
@@ -385,10 +409,10 @@ export async function descargarHistorialVehiculoPDF(vehiculo) {
     return [
       s.fecha || '',
       `#${s.id}`,
-      s.estado || '',
-      s.mecanico_asignado || '-',
+      limpiarTextoPDF(s.estado || ''),
+      limpiarTextoPDF(s.mecanico_asignado || '-'),
       Number(s.kilometraje_ingreso) > 0 ? `${Number(s.kilometraje_ingreso).toLocaleString()} km` : '-',
-      String(s.diagnostico || '').slice(0, 55),
+      limpiarTextoPDF(String(s.diagnostico || '').slice(0, 55)),
       formatearMoneda(total)
     ];
   });
@@ -429,6 +453,8 @@ export function imprimirNotaClasica(servicio) {
   const mecanicoAsignado = escapeHtml(String(servicio.mecanico_asignado || '').trim());
   const nombreTallerHtml = escapeHtml(obtenerNombreTaller().toUpperCase());
   const contactoTallerHtml = escapeHtml(obtenerContactoTallerLinea());
+  const fiscalTallerHtml = escapeHtml(obtenerDatosFiscalesTallerLinea());
+  const dominioAppHtml = escapeHtml(state.configTallerGlobal.dominio_app || DOMINIO_TALLER);
   const logoHtml =
     state.configTallerGlobal.logo_url && esUrlImagenSegura(state.configTallerGlobal.logo_url)
       ? `<img src="${escapeHtml(state.configTallerGlobal.logo_url)}" alt="Logo" style="max-height: 68px; max-width: 220px; object-fit: contain; margin-bottom: 8px;"><br>`
@@ -493,6 +519,7 @@ export function imprimirNotaClasica(servicio) {
         <h1>${logoHtml ? nombreTallerHtml : `⚙️ ${nombreTallerHtml} ⚙️`}</h1>
         <p>${servicio.estado === 'Cotización' ? 'COTIZACION DE SERVICIO AUTOMOTRIZ' : escapeHtml(obtenerSubtituloTaller())}</p>
         ${contactoTallerHtml ? `<p style="font-size: 12px; color: #475569; margin-top: 3px;">${contactoTallerHtml}</p>` : ''}
+        ${fiscalTallerHtml ? `<p style="font-size: 11px; color: #64748b; margin-top: 2px; text-transform: none;">${fiscalTallerHtml}</p>` : ''}
         <div class="folio">Orden N°: #${Number(servicio.id)} | Fecha: ${escapeHtml(servicio.fecha)}</div>
       </div>
       <div class="grid">
@@ -526,7 +553,7 @@ export function imprimirNotaClasica(servicio) {
         <p>Total Importe: <span class="total-amount">$${total} MXN</span></p>
       </div>
       <div class="footer">
-        <p>Gracias por su confianza. ${escapeHtml(obtenerNombreTaller())}${contactoTallerHtml ? ` — ${contactoTallerHtml}` : ` — ${DOMINIO_TALLER}`}</p>
+        <p>Gracias por su confianza. ${escapeHtml(obtenerNombreTaller())}${contactoTallerHtml ? ` — ${contactoTallerHtml}` : ` — ${dominioAppHtml}`}</p>
       </div>
     </body>
     </html>
@@ -778,11 +805,14 @@ export async function descargarEstadoCuentaClientePDF(cliente) {
   doc.setTextColor(79, 70, 229);
   doc.text(limpiarTextoPDF(`ESTADO DE CUENTA ${Number(cliente.es_flotilla) === 1 ? 'DE FLOTILLA ' : ''}- ${nombreTaller}`), textoInicioX, 14.5);
 
+  const fiscalTallerEC = limpiarTextoPDF(obtenerDatosFiscalesTallerLinea());
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
   doc.text(
-    `Fecha de emision: ${obtenerFechaLocalISO()}${contactoTaller ? '  |  ' + contactoTaller : ''}`,
+    limpiarTextoPDF(
+      `Fecha de emision: ${obtenerFechaLocalISO()}${contactoTaller ? '  |  ' + contactoTaller : ''}${fiscalTallerEC ? '  |  ' + fiscalTallerEC : ''}`
+    ),
     textoInicioX,
     20
   );
@@ -790,13 +820,17 @@ export async function descargarEstadoCuentaClientePDF(cliente) {
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
   doc.text(
-    `Cliente: ${cliente.nombre}${cliente.razon_social ? '  |  Razon Social: ' + cliente.razon_social : ''}${cliente.rfc ? '  |  RFC: ' + cliente.rfc : ''}`,
+    limpiarTextoPDF(
+      `Cliente: ${cliente.nombre}${cliente.razon_social ? '  |  Razon Social: ' + cliente.razon_social : ''}${cliente.rfc ? '  |  RFC: ' + cliente.rfc : ''}`
+    ),
     14,
     28
   );
   doc.setFont('helvetica', 'normal');
   doc.text(
-    `Tel: ${cliente.telefono || 'N/A'}${cliente.empresa_contacto ? '  |  Contacto: ' + cliente.empresa_contacto : ''}${Number(cliente.limite_credito) > 0 ? '  |  Limite Credito: ' + formatearMoneda(cliente.limite_credito) + ' (' + (cliente.dias_credito || 0) + ' dias)' : ''}`,
+    limpiarTextoPDF(
+      `Tel: ${cliente.telefono || 'N/A'}${cliente.empresa_contacto ? '  |  Contacto: ' + cliente.empresa_contacto : ''}${Number(cliente.limite_credito) > 0 ? '  |  Limite Credito: ' + formatearMoneda(cliente.limite_credito) + ' (' + (cliente.dias_credito || 0) + ' dias)' : ''}`
+    ),
     14,
     33.5
   );
@@ -828,9 +862,9 @@ export async function descargarEstadoCuentaClientePDF(cliente) {
       filas.push([
         s.fecha || '',
         `#${s.id}`,
-        `${v.marca} ${v.modelo} (${v.placas})`,
-        s.estado || '',
-        String(s.diagnostico || '').slice(0, 45),
+        limpiarTextoPDF(`${v.marca} ${v.modelo} (${v.placas})`),
+        limpiarTextoPDF(s.estado || ''),
+        limpiarTextoPDF(String(s.diagnostico || '').slice(0, 45)),
         formatearMoneda(total),
         formatearMoneda(pagado),
         formatearMoneda(saldo)
@@ -887,13 +921,15 @@ export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
-  doc.text(`${nombreTaller}${contactoTaller ? '  |  ' + contactoTaller : ''}`, textoInicioX, 20);
-  doc.text(`Orden #${Number(servicio.id)}  |  Fecha: ${dvi.fecha || obtenerFechaLocalISO()}`, 202, 14.5, { align: 'right' });
+  doc.text(limpiarTextoPDF(`${nombreTaller}${contactoTaller ? '  |  ' + contactoTaller : ''}`), textoInicioX, 20);
+  doc.text(limpiarTextoPDF(`Orden #${Number(servicio.id)}  |  Fecha: ${dvi.fecha || obtenerFechaLocalISO()}`), 202, 14.5, { align: 'right' });
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.text(
-    `Vehiculo: ${vehiculo?.marca || ''} ${vehiculo?.modelo || ''} (${vehiculo?.anio || ''})  |  Placas: ${vehiculo?.placas || 'N/A'}`,
+    limpiarTextoPDF(
+      `Vehiculo: ${vehiculo?.marca || ''} ${vehiculo?.modelo || ''} (${vehiculo?.anio || ''})  |  Placas: ${vehiculo?.placas || 'N/A'}`
+    ),
     14,
     29
   );
@@ -930,10 +966,10 @@ export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo
   };
 
   const filas = (dvi.puntos || []).map(p => [
-    p.categoria || '',
-    p.nombre || '',
+    limpiarTextoPDF(p.categoria || ''),
+    limpiarTextoPDF(p.nombre || ''),
     etiquetasEstado[p.estado] || 'N/A',
-    p.nota || ''
+    limpiarTextoPDF(p.nota || '')
   ]);
 
   doc.autoTable({

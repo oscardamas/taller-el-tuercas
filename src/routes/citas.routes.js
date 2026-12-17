@@ -5,12 +5,12 @@ const { ESTADOS_CITA_VALIDOS } = require('../config/env');
 const {
   esFechaISOSimple,
   escaparLike,
-  normalizarDigitosTelefono
+  normalizarDigitosTelefono,
+  SQL_TELEFONO_NORMALIZADO
 } = require('../utils/validators');
 const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
-const SQL_TELEFONO_NORMALIZADO = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telefono, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '+', '')`;
 const ESTADOS_CITA_OCUPAN_HORARIO = new Set(['Programada', 'Aprobada']);
 
 async function verificarEmpalmeMecanicoCita(execFn, { tallerId, fecha, hora, mecanico, estado, excluirId = null }) {
@@ -321,77 +321,85 @@ router.post('/api/citas', verificarToken, verificarTaller, async (req, res) => {
       });
     }
 
-    // Modo Cliente Existente
+    // Modo Cliente Existente (transaccional para evitar empalmes simultáneos)
     const clienteId = parseEnteroPositivo(req.body.cliente_id);
     if (!clienteId) {
       return res.status(400).json({ error: 'Busca y selecciona un cliente existente de la lista.' });
     }
 
-    const clienteRows = await queryDB('SELECT id, nombre, telefono FROM clientes WHERE id = $1 AND taller_id = $2', [
-      clienteId,
-      req.tallerId
-    ]);
-    if (clienteRows.length === 0) {
-      return res.status(404).json({ error: 'El cliente seleccionado no existe en tu taller.' });
-    }
-    const cliente = clienteRows[0];
-
-    let vehiculoId = parseEnteroPositivo(req.body.vehiculo_id);
-    let vehiculoDesc = limpiarTexto(req.body.vehiculo_desc, 180);
-    let placasFinal = limpiarTexto(req.body.placas, 40).toUpperCase();
-
-    if (vehiculoId) {
-      const vehRows = await queryDB(
-        'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2 AND taller_id = $3',
-        [vehiculoId, clienteId, req.tallerId]
-      );
-      if (vehRows.length > 0) {
-        vehiculoDesc = limpiarTexto(formatearVehiculoDesc(vehRows[0]), 180);
-        placasFinal = limpiarTexto(String(vehRows[0].placas || '').toUpperCase(), 40);
-      } else {
-        vehiculoId = null;
+    const creadoExist = await withTransaction(async (tx) => {
+      const clienteRows = await tx.query('SELECT id, nombre, telefono FROM clientes WHERE id = $1 AND taller_id = $2', [
+        clienteId,
+        req.tallerId
+      ]);
+      if (clienteRows.length === 0) {
+        const err = new Error('El cliente seleccionado no existe en tu taller.');
+        err.statusCode = 404;
+        throw err;
       }
-    }
+      const cliente = clienteRows[0];
 
-    const clienteNombreSafe = limpiarTexto(cliente.nombre, 160);
-    const clienteTelSafe = limpiarTexto(cliente.telefono, 40);
+      let vehiculoId = parseEnteroPositivo(req.body.vehiculo_id);
+      let vehiculoDesc = limpiarTexto(req.body.vehiculo_desc, 180);
+      let placasFinal = limpiarTexto(req.body.placas, 40).toUpperCase();
 
-    await verificarEmpalmeMecanicoCita(queryDB, {
-      tallerId: req.tallerId,
-      fecha,
-      hora,
-      mecanico,
-      estado: estadoInicial
-    });
+      if (vehiculoId) {
+        const vehRows = await tx.query(
+          'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2 AND taller_id = $3',
+          [vehiculoId, clienteId, req.tallerId]
+        );
+        if (vehRows.length > 0) {
+          vehiculoDesc = limpiarTexto(formatearVehiculoDesc(vehRows[0]), 180);
+          placasFinal = limpiarTexto(String(vehRows[0].placas || '').toUpperCase(), 40);
+        } else {
+          vehiculoId = null;
+        }
+      }
 
-    const insCita = await queryDB(
-      `INSERT INTO citas (
-        taller_id, cliente_id, vehiculo_id, cliente_nombre, cliente_telefono,
-        vehiculo_desc, placas, fecha, hora, motivo, mecanico_asignado,
-        notas, estado, creado_por
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
-      [
-        req.tallerId,
-        cliente.id,
-        vehiculoId,
-        clienteNombreSafe,
-        clienteTelSafe,
-        vehiculoDesc,
-        placasFinal,
+      const clienteNombreSafe = limpiarTexto(cliente.nombre, 160);
+      const clienteTelSafe = limpiarTexto(cliente.telefono, 40);
+
+      await verificarEmpalmeMecanicoCita(tx.query, {
+        tallerId: req.tallerId,
         fecha,
         hora,
-        motivo,
         mecanico,
-        notas,
-        estadoInicial,
-        usuario
-      ]
-    );
+        estado: estadoInicial
+      });
+
+      const insCita = await tx.query(
+        `INSERT INTO citas (
+          taller_id, cliente_id, vehiculo_id, cliente_nombre, cliente_telefono,
+          vehiculo_desc, placas, fecha, hora, motivo, mecanico_asignado,
+          notas, estado, creado_por
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+        [
+          req.tallerId,
+          cliente.id,
+          vehiculoId,
+          clienteNombreSafe,
+          clienteTelSafe,
+          vehiculoDesc,
+          placasFinal,
+          fecha,
+          hora,
+          motivo,
+          mecanico,
+          notas,
+          estadoInicial,
+          usuario
+        ]
+      );
+
+      return {
+        id: insCita[0]?.id,
+        cliente_id: cliente.id,
+        vehiculo_id: vehiculoId
+      };
+    });
 
     res.status(201).json({
-      id: insCita[0]?.id,
-      cliente_id: cliente.id,
-      vehiculo_id: vehiculoId,
+      ...creadoExist,
       cliente_creado: false,
       vehiculo_creado: false,
       message: 'Cita agendada correctamente.'
@@ -408,74 +416,88 @@ router.post('/api/citas', verificarToken, verificarTaller, async (req, res) => {
   }
 });
 
-// Editar datos generales de una cita del taller actual
+// Editar datos generales de una cita del taller actual (transaccional)
 router.put('/api/citas/:id', verificarToken, verificarTaller, async (req, res) => {
   try {
     const id = parseEnteroPositivo(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
 
-    const existenteRows = await queryDB('SELECT * FROM citas WHERE id = $1 AND taller_id = $2', [
-      id,
-      req.tallerId
-    ]);
-    if (existenteRows.length === 0) {
-      return res.status(404).json({ error: 'Cita no encontrada.' });
-    }
-    const actual = existenteRows[0];
-
-    const fecha = String(req.body.fecha || actual.fecha).trim();
-    const hora = String(req.body.hora || actual.hora).trim();
-    const motivo = limpiarTexto(req.body.motivo ?? actual.motivo, 500);
-    const mecanico = limpiarTexto(req.body.mecanico_asignado ?? actual.mecanico_asignado, 120);
-    const notas = limpiarTexto(req.body.notas ?? actual.notas, 800);
-    const estado = ESTADOS_CITA_VALIDOS.includes(req.body.estado) ? req.body.estado : actual.estado;
-    const envioVehiculoId = req.body.vehiculo_id !== undefined;
-    let vehiculoId = envioVehiculoId ? parseEnteroPositivo(req.body.vehiculo_id) : actual.vehiculo_id;
-    let vehiculoDesc = limpiarTexto(req.body.vehiculo_desc ?? actual.vehiculo_desc, 180);
-    let placas = limpiarTexto(req.body.placas ?? actual.placas, 40).toUpperCase();
-
-    if (!esFechaISOValida(fecha)) {
-      return res.status(400).json({ error: 'Fecha inválida (usa AAAA-MM-DD).' });
-    }
-    if (!esHoraValida(hora)) {
-      return res.status(400).json({ error: 'Hora inválida (usa HH:MM).' });
-    }
-    if (!motivo || motivo.length < 3) {
-      return res.status(400).json({ error: 'El motivo de la cita es obligatorio.' });
-    }
-
-    if (envioVehiculoId && vehiculoId) {
-      if (!actual.cliente_id) {
-        return res.status(400).json({ error: 'Esta cita no está vinculada a un cliente para asignar un vehículo.' });
+    await withTransaction(async (tx) => {
+      const existenteRows = await tx.query('SELECT * FROM citas WHERE id = $1 AND taller_id = $2', [
+        id,
+        req.tallerId
+      ]);
+      if (existenteRows.length === 0) {
+        const err = new Error('Cita no encontrada.');
+        err.statusCode = 404;
+        throw err;
       }
-      const vehRows = await queryDB(
-        'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2 AND taller_id = $3',
-        [vehiculoId, actual.cliente_id, req.tallerId]
+      const actual = existenteRows[0];
+
+      const fecha = String(req.body.fecha || actual.fecha).trim();
+      const hora = String(req.body.hora || actual.hora).trim();
+      const motivo = limpiarTexto(req.body.motivo ?? actual.motivo, 500);
+      const mecanico = limpiarTexto(req.body.mecanico_asignado ?? actual.mecanico_asignado, 120);
+      const notas = limpiarTexto(req.body.notas ?? actual.notas, 800);
+      const estado = ESTADOS_CITA_VALIDOS.includes(req.body.estado) ? req.body.estado : actual.estado;
+      const envioVehiculoId = req.body.vehiculo_id !== undefined;
+      let vehiculoId = envioVehiculoId ? parseEnteroPositivo(req.body.vehiculo_id) : actual.vehiculo_id;
+      let vehiculoDesc = limpiarTexto(req.body.vehiculo_desc ?? actual.vehiculo_desc, 180);
+      let placas = limpiarTexto(req.body.placas ?? actual.placas, 40).toUpperCase();
+
+      if (!esFechaISOValida(fecha)) {
+        const err = new Error('Fecha inválida (usa AAAA-MM-DD).');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (!esHoraValida(hora)) {
+        const err = new Error('Hora inválida (usa HH:MM).');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (!motivo || motivo.length < 3) {
+        const err = new Error('El motivo de la cita es obligatorio.');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      if (envioVehiculoId && vehiculoId) {
+        if (!actual.cliente_id) {
+          const err = new Error('Esta cita no está vinculada a un cliente para asignar un vehículo.');
+          err.statusCode = 400;
+          throw err;
+        }
+        const vehRows = await tx.query(
+          'SELECT id, marca, modelo, anio, placas FROM vehiculos WHERE id = $1 AND cliente_id = $2 AND taller_id = $3',
+          [vehiculoId, actual.cliente_id, req.tallerId]
+        );
+        if (vehRows.length === 0) {
+          const err = new Error('El vehículo seleccionado no pertenece a este cliente.');
+          err.statusCode = 400;
+          throw err;
+        }
+        vehiculoDesc = limpiarTexto(formatearVehiculoDesc(vehRows[0]), 180);
+        placas = limpiarTexto(String(vehRows[0].placas || '').toUpperCase(), 40);
+      }
+
+      await verificarEmpalmeMecanicoCita(tx.query, {
+        tallerId: req.tallerId,
+        fecha,
+        hora,
+        mecanico,
+        estado,
+        excluirId: id
+      });
+
+      await tx.exec(
+        `UPDATE citas
+         SET fecha = $1, hora = $2, motivo = $3, mecanico_asignado = $4,
+             notas = $5, estado = $6, vehiculo_id = $7, vehiculo_desc = $8,
+             placas = $9, editado_por = $10
+         WHERE id = $11 AND taller_id = $12`,
+        [fecha, hora, motivo, mecanico, notas, estado, vehiculoId, vehiculoDesc, placas, req.usuario?.username || 'sistema', id, req.tallerId]
       );
-      if (vehRows.length === 0) {
-        return res.status(400).json({ error: 'El vehículo seleccionado no pertenece a este cliente.' });
-      }
-      vehiculoDesc = limpiarTexto(formatearVehiculoDesc(vehRows[0]), 180);
-      placas = limpiarTexto(String(vehRows[0].placas || '').toUpperCase(), 40);
-    }
-
-    await verificarEmpalmeMecanicoCita(queryDB, {
-      tallerId: req.tallerId,
-      fecha,
-      hora,
-      mecanico,
-      estado,
-      excluirId: id
     });
-
-    await queryDB(
-      `UPDATE citas
-       SET fecha = $1, hora = $2, motivo = $3, mecanico_asignado = $4,
-           notas = $5, estado = $6, vehiculo_id = $7, vehiculo_desc = $8,
-           placas = $9, editado_por = $10
-       WHERE id = $11 AND taller_id = $12`,
-      [fecha, hora, motivo, mecanico, notas, estado, vehiculoId, vehiculoDesc, placas, req.usuario?.username || 'sistema', id, req.tallerId]
-    );
 
     res.json({ id, message: 'Cita actualizada correctamente.' });
   } catch (err) {
@@ -487,7 +509,7 @@ router.put('/api/citas/:id', verificarToken, verificarTaller, async (req, res) =
   }
 });
 
-// Cambio rápido de estado de cita del taller actual
+// Cambio rápido de estado de cita del taller actual (valida empalme al reactivar a Programada/Aprobada)
 router.put('/api/citas/:id/estado', verificarToken, verificarTaller, async (req, res) => {
   try {
     const id = parseEnteroPositivo(req.params.id);
@@ -498,31 +520,47 @@ router.put('/api/citas/:id/estado', verificarToken, verificarTaller, async (req,
       return res.status(400).json({ error: 'Estado de cita no válido.' });
     }
 
-    const existe = await queryDB('SELECT id, notas FROM citas WHERE id = $1 AND taller_id = $2', [
-      id,
-      req.tallerId
-    ]);
-    if (existe.length === 0) {
-      return res.status(404).json({ error: 'Cita no encontrada.' });
-    }
+    await withTransaction(async (tx) => {
+      const existe = await tx.query(
+        'SELECT id, fecha, hora, mecanico_asignado, notas FROM citas WHERE id = $1 AND taller_id = $2',
+        [id, req.tallerId]
+      );
+      if (existe.length === 0) {
+        const err = new Error('Cita no encontrada.');
+        err.statusCode = 404;
+        throw err;
+      }
 
-    const notasNuevas = req.body.notas !== undefined
-      ? limpiarTexto(req.body.notas, 800)
-      : existe[0].notas;
+      await verificarEmpalmeMecanicoCita(tx.query, {
+        tallerId: req.tallerId,
+        fecha: existe[0].fecha,
+        hora: existe[0].hora,
+        mecanico: existe[0].mecanico_asignado,
+        estado: nuevoEstado,
+        excluirId: id
+      });
 
-    await queryDB(
-      'UPDATE citas SET estado = $1, notas = $2, editado_por = $3 WHERE id = $4 AND taller_id = $5',
-      [nuevoEstado, notasNuevas, req.usuario?.username || 'sistema', id, req.tallerId]
-    );
+      const notasNuevas = req.body.notas !== undefined
+        ? limpiarTexto(req.body.notas, 800)
+        : existe[0].notas;
+
+      await tx.exec(
+        'UPDATE citas SET estado = $1, notas = $2, editado_por = $3 WHERE id = $4 AND taller_id = $5',
+        [nuevoEstado, notasNuevas, req.usuario?.username || 'sistema', id, req.tallerId]
+      );
+    });
 
     res.json({ id, estado: nuevoEstado, message: `Cita marcada como "${nuevoEstado}".` });
   } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     console.error('Error cambiando estado de cita:', err);
     res.status(500).json({ error: 'Error al cambiar el estado de la cita.' });
   }
 });
 
-// Reagendar una cita del taller actual
+// Reagendar una cita del taller actual (transaccional)
 router.put('/api/citas/:id/reagendar', verificarToken, verificarTaller, async (req, res) => {
   try {
     const id = parseEnteroPositivo(req.params.id);
@@ -539,60 +577,65 @@ router.put('/api/citas/:id/reagendar', verificarToken, verificarTaller, async (r
       return res.status(400).json({ error: 'Selecciona una nueva hora válida (HH:MM).' });
     }
 
-    const rows = await queryDB('SELECT * FROM citas WHERE id = $1 AND taller_id = $2', [id, req.tallerId]);
-    if (rows.length === 0) {
-      return res.status(404).json({ error: 'Cita no encontrada.' });
-    }
-    const actual = rows[0];
+    const veces = await withTransaction(async (tx) => {
+      const rows = await tx.query('SELECT * FROM citas WHERE id = $1 AND taller_id = $2', [id, req.tallerId]);
+      if (rows.length === 0) {
+        const err = new Error('Cita no encontrada.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const actual = rows[0];
 
-    const mecanico = req.body.mecanico_asignado !== undefined
-      ? limpiarTexto(req.body.mecanico_asignado, 120)
-      : actual.mecanico_asignado;
-    await verificarEmpalmeMecanicoCita(queryDB, {
-      tallerId: req.tallerId,
-      fecha: nuevaFecha,
-      hora: nuevaHora,
-      mecanico,
-      estado: nuevoEstado,
-      excluirId: id
-    });
-
-    const motivoReagendo = limpiarTexto(req.body.notas, 400);
-    const notasFinal = (motivoReagendo
-      ? actual.notas
-        ? `${actual.notas} | Reagendada: ${motivoReagendo}`
-        : `Reagendada: ${motivoReagendo}`
-      : String(actual.notas || '')
-    ).slice(0, 800);
-
-    const veces = (parseInt(actual.veces_reagendada, 10) || 0) + 1;
-
-    await queryDB(
-      `UPDATE citas
-       SET fecha_anterior = $1,
-           hora_anterior = $2,
-           fecha = $3,
-           hora = $4,
-           estado = $5,
-           mecanico_asignado = $6,
-           notas = $7,
-           veces_reagendada = $8,
-           editado_por = $9
-       WHERE id = $10 AND taller_id = $11`,
-      [
-        actual.fecha,
-        actual.hora,
-        nuevaFecha,
-        nuevaHora,
-        nuevoEstado,
+      const mecanico = req.body.mecanico_asignado !== undefined
+        ? limpiarTexto(req.body.mecanico_asignado, 120)
+        : actual.mecanico_asignado;
+      await verificarEmpalmeMecanicoCita(tx.query, {
+        tallerId: req.tallerId,
+        fecha: nuevaFecha,
+        hora: nuevaHora,
         mecanico,
-        notasFinal,
-        veces,
-        req.usuario?.username || 'sistema',
-        id,
-        req.tallerId
-      ]
-    );
+        estado: nuevoEstado,
+        excluirId: id
+      });
+
+      const motivoReagendo = limpiarTexto(req.body.notas, 400);
+      const notasFinal = (motivoReagendo
+        ? actual.notas
+          ? `${actual.notas} | Reagendada: ${motivoReagendo}`
+          : `Reagendada: ${motivoReagendo}`
+        : String(actual.notas || '')
+      ).slice(0, 800);
+
+      const nextVeces = (parseInt(actual.veces_reagendada, 10) || 0) + 1;
+
+      await tx.exec(
+        `UPDATE citas
+         SET fecha_anterior = $1,
+             hora_anterior = $2,
+             fecha = $3,
+             hora = $4,
+             estado = $5,
+             mecanico_asignado = $6,
+             notas = $7,
+             veces_reagendada = $8,
+             editado_por = $9
+         WHERE id = $10 AND taller_id = $11`,
+        [
+          actual.fecha,
+          actual.hora,
+          nuevaFecha,
+          nuevaHora,
+          nuevoEstado,
+          mecanico,
+          notasFinal,
+          nextVeces,
+          req.usuario?.username || 'sistema',
+          id,
+          req.tallerId
+        ]
+      );
+      return nextVeces;
+    });
 
     res.json({
       id,

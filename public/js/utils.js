@@ -5,9 +5,10 @@ export function obtenerNombreTaller() {
 }
 
 export function obtenerSubtituloTaller() {
+  const dominio = String(state.configTallerGlobal.dominio_app || DOMINIO_TALLER).trim();
   return String(
     state.configTallerGlobal.subtitulo ||
-      `SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — ${DOMINIO_TALLER.toUpperCase()}`
+      `SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — ${dominio.toUpperCase()}`
   ).trim();
 }
 
@@ -16,6 +17,20 @@ export function obtenerContactoTallerLinea() {
   if (state.configTallerGlobal.telefono) partes.push(`Tel: ${state.configTallerGlobal.telefono}`);
   if (state.configTallerGlobal.direccion) partes.push(state.configTallerGlobal.direccion);
   return partes.join('  |  ');
+}
+
+export function obtenerDatosFiscalesTallerLinea() {
+  const cfg = state.configTallerGlobal || {};
+  const partes = [];
+  if (cfg.razon_social) partes.push(cfg.razon_social);
+  if (cfg.rfc) partes.push(`RFC: ${cfg.rfc}`);
+  if (cfg.regimen_fiscal) partes.push(`Regimen: ${cfg.regimen_fiscal}`);
+  if (cfg.codigo_postal_fiscal) partes.push(`CP: ${cfg.codigo_postal_fiscal}`);
+  return partes.join('  |  ');
+}
+
+export function tieneTelefonoValidoWA(telefonoRaw) {
+  return String(telefonoRaw || '').replace(/\D/g, '').length >= 7;
 }
 
 export function obtenerFechaLocalISO(fechaBase = new Date()) {
@@ -294,7 +309,7 @@ export function escapeCSV(valor) {
   return `"${texto.replace(/"/g, '""')}"`;
 }
 
-export function comprimirImagenArchivo(file, maxAncho = 1200, calidad = 0.76) {
+export function comprimirImagenArchivo(file, maxAncho = 1200, calidad = 0.76, { preservarTransparencia = false } = {}) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('No se pudo leer el archivo de imagen.'));
@@ -312,16 +327,31 @@ export function comprimirImagenArchivo(file, maxAncho = 1200, calidad = 0.76) {
         canvas.width = ancho;
         canvas.height = alto;
         const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, ancho, alto);
+        const esConAlfa =
+          preservarTransparencia && (file.type === 'image/png' || file.type === 'image/webp');
+        if (!esConAlfa) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, ancho, alto);
+        }
         ctx.drawImage(img, 0, 0, ancho, alto);
 
+        const mimeSalida = esConAlfa ? 'image/webp' : 'image/jpeg';
         canvas.toBlob(
           (blob) => {
+            if (!blob && esConAlfa) {
+              canvas.toBlob(
+                (pngBlob) => {
+                  if (!pngBlob) reject(new Error('Error comprimiendo imagen.'));
+                  else resolve(pngBlob);
+                },
+                'image/png'
+              );
+              return;
+            }
             if (!blob) reject(new Error('Error comprimiendo imagen.'));
             else resolve(blob);
           },
-          'image/jpeg',
+          mimeSalida,
           calidad
         );
       };

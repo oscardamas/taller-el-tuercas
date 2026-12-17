@@ -53,7 +53,10 @@ cargarArchivoEnv();
 
 const PORT = Number(process.env.PORT) || 3000;
 const ES_PRODUCCION = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
-const TRUST_PROXY_HOPS = Math.max(0, parseInt(process.env.TRUST_PROXY_HOPS, 10) || 1);
+const rawTrustProxy = process.env.TRUST_PROXY_HOPS;
+const parsedTrustProxy =
+  rawTrustProxy !== undefined && String(rawTrustProxy).trim() !== '' ? parseInt(rawTrustProxy, 10) : 1;
+const TRUST_PROXY_HOPS = !Number.isNaN(parsedTrustProxy) && parsedTrustProxy >= 0 ? parsedTrustProxy : 1;
 const ZONA_HORARIA_TALLER = process.env.TZ_TALLER || 'America/Mexico_City';
 const CODIGO_PAIS_WHATSAPP = String(process.env.WHATSAPP_COUNTRY_CODE || '52').replace(/\D/g, '') || '52';
 const APP_DOMAIN = String(process.env.APP_DOMAIN || 'tutallermecanicomx.com').trim();
@@ -61,6 +64,16 @@ const APP_BRAND_NAME = String(process.env.APP_BRAND_NAME || 'Tu Taller Mecánico
 const APP_FOOTER_TEXT = String(process.env.APP_FOOTER_TEXT || 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ').trim();
 const SUPERADMIN_USERNAME = String(process.env.SUPERADMIN_USERNAME || 'superadmin').trim() || 'superadmin';
 const SUPERADMIN_VAULT_KEY = String(process.env.SUPERADMIN_VAULT_KEY || '').trim();
+const SUPERADMIN_VAULT_KEY_PREV = String(process.env.SUPERADMIN_VAULT_KEY_PREV || '').trim();
+if (ES_PRODUCCION && !SUPERADMIN_VAULT_KEY) {
+  console.warn(
+    'AVISO DE SEGURIDAD: Define SUPERADMIN_VAULT_KEY (mín. 24 caracteres) en producción para desacoplar la bóveda de contraseñas de SECRET_KEY.'
+  );
+} else if (ES_PRODUCCION && SUPERADMIN_VAULT_KEY.length < 16) {
+  console.warn(
+    'AVISO DE SEGURIDAD: SUPERADMIN_VAULT_KEY es corta. Se recomienda usar una cadena aleatoria de al menos 24 caracteres.'
+  );
+}
 const CLOUDINARY_FOLDER_PREFIX =
   String(process.env.CLOUDINARY_FOLDER_PREFIX || 'tutallermecanicomx')
     .trim()
@@ -131,6 +144,8 @@ const CATEGORIAS_GASTO_VALIDAS = [
   'Administrativo y Otros'
 ];
 
+const CATEGORIAS_GASTO_SOLO_ADMIN = new Set(['Nómina y Comisiones', 'Servicios y Renta']);
+
 module.exports = {
   cargarArchivoEnv,
   PORT,
@@ -143,6 +158,7 @@ module.exports = {
   APP_FOOTER_TEXT,
   SUPERADMIN_USERNAME,
   SUPERADMIN_VAULT_KEY,
+  SUPERADMIN_VAULT_KEY_PREV,
   CLOUDINARY_FOLDER_PREFIX,
   PREFIJO_EVIDENCIAS_CLOUDINARY,
   PREFIJO_LOGOS_CLOUDINARY,
@@ -154,5 +170,6 @@ module.exports = {
   normalizarTema,
   METODOS_PAGO_VALIDOS,
   CATEGORIAS_GASTO_VALIDAS,
+  CATEGORIAS_GASTO_SOLO_ADMIN,
   CONFIG_DEFAULT
 };

@@ -8,10 +8,12 @@ const {
   verificarToken,
   verificarAdmin
 } = require('../middleware/auth');
-const { cifrarPasswordVault } = require('../utils/crypto');
+const { cifrarPasswordVault, necesitaRecifradoVault } = require('../utils/crypto');
 const { registrarAuditoria } = require('../services/audit.service');
 
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]+$/;
+// Hash bcrypt válido para mitigación de enumeración de usuarios por timing
+const DUMMY_BCRYPT_HASH = '$2b$10$CwTycUXWue0Thq9StjUM0uJ8u1q7o6u1rG7x1wJ0F8uK3H3x8fG1a';
 
 const router = express.Router();
 
@@ -34,7 +36,10 @@ router.post('/api/login', loginLimiter, async (req, res) => {
        LIMIT 1`,
       [username]
     );
-    if (users.length === 0) return res.status(401).json({ error: 'Credenciales incorrectas.' });
+    if (users.length === 0) {
+      await bcrypt.compare(password, DUMMY_BCRYPT_HASH).catch(() => {});
+      return res.status(401).json({ error: 'Credenciales incorrectas.' });
+    }
 
     const user = users[0];
     const passwordValida = await bcrypt.compare(password, user.password);
@@ -51,6 +56,11 @@ router.post('/api/login', loginLimiter, async (req, res) => {
     if (modo === 'superadmin' && !esSuper) {
       return res.status(403).json({
         error: 'Esta cuenta pertenece a un taller y no tiene permisos de Administración del Sistema.'
+      });
+    }
+    if (modo === 'taller' && esSuper) {
+      return res.status(403).json({
+        error: 'Esta cuenta es de Administración del Sistema. Cambia a la pestaña de Administración del Sistema para ingresar.'
       });
     }
 
@@ -70,8 +80,8 @@ router.post('/api/login', loginLimiter, async (req, res) => {
           motivo_bloqueo: motivo
         });
       }
-      // Si el usuario legado no tenía bóveda cifrada aún, guardarla de forma segura al iniciar sesión
-      if (!user.password_enc) {
+      // Si el usuario legado no tenía bóveda cifrada o cambió la clave de bóveda, auto-reparar al iniciar sesión
+      if (necesitaRecifradoVault(user.password_enc)) {
         const enc = cifrarPasswordVault(password);
         if (enc) {
           execDB('UPDATE usuarios SET password_enc = $1 WHERE id = $2', [enc, Number(user.id)]).catch(() => {});
@@ -234,10 +244,11 @@ router.put('/api/usuarios/cambiar-password', verificarToken, passwordLimiter, as
   }
 });
 
-// Restablecer contraseña de un usuario del mismo taller (solo admin del taller)
-router.put('/api/usuarios/:id/password', verificarToken, verificarAdmin, async (req, res) => {
+// Restablecer contraseña de un usuario del mismo taller (solo admin del taller; protege al admin principal y exige password_actual si es propia cuenta)
+router.put('/api/usuarios/:id/password', verificarToken, verificarAdmin, passwordLimiter, async (req, res) => {
   const targetId = parseInt(req.params.id, 10);
   const passwordNueva = String(req.body.password_nueva || '');
+  const passwordActual = String(req.body.password_actual || '');
 
   if (Number.isNaN(targetId)) {
     return res.status(400).json({ error: 'ID de usuario inválido.' });
@@ -248,13 +259,34 @@ router.put('/api/usuarios/:id/password', verificarToken, verificarAdmin, async (
 
   try {
     const users = await queryDB(
-      `SELECT id, username, rol, taller_id FROM usuarios WHERE id = $1 AND taller_id = $2 AND rol != 'superadmin'`,
+      `SELECT id, username, rol, taller_id, es_principal, password FROM usuarios WHERE id = $1 AND taller_id = $2 AND rol != 'superadmin'`,
       [targetId, req.tallerId]
     );
     if (users.length === 0) {
       return res.status(404).json({ error: 'Usuario no encontrado en tu taller.' });
     }
     const targetUser = users[0];
+
+    // Impide que un co-admin tome la cuenta del administrador principal
+    if (Number(targetUser.es_principal) === 1 && !req.usuario.es_principal) {
+      return res.status(403).json({
+        error: 'Solo el administrador principal o el Super-Admin pueden cambiar esta contraseña.'
+      });
+    }
+
+    // Si el usuario intenta cambiar su propia contraseña por esta ruta, exigir contraseña actual
+    if (targetId === Number(req.usuario.id)) {
+      if (!passwordActual) {
+        return res.status(400).json({
+          error: 'Para cambiar tu propia contraseña debes proporcionar tu contraseña actual.'
+        });
+      }
+      const valida = await bcrypt.compare(passwordActual, targetUser.password);
+      if (!valida) {
+        return res.status(400).json({ error: 'La contraseña actual es incorrecta.' });
+      }
+    }
+
     const nuevoHash = await bcrypt.hash(passwordNueva, 10);
     const nuevaEnc = cifrarPasswordVault(passwordNueva);
     await queryDB('UPDATE usuarios SET password = $1, password_enc = $2 WHERE id = $3 AND taller_id = $4', [

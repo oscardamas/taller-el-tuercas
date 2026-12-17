@@ -6,7 +6,7 @@ import {
   leerJsonSeguro,
   escapeHtml
 } from './utils.js';
-import { cerrarModales, confirmarAccion, mostrarToast, limpiarToasts } from './ui.js';
+import { cerrarModales, confirmarAccion, mostrarToast, limpiarToasts, aplicarTema } from './ui.js';
 import { navegarA } from './navigation.js';
 import { cargarAlertasMantenimiento, cargarPostServicio } from './alertas.js';
 import {
@@ -20,7 +20,7 @@ import { cargarPaquetes } from './paquetes.js';
 import { cargarPatioCompleto } from './patio.js';
 import { cargarCitas } from './citas.js';
 import { cargarPanelSuperAdmin } from './superadmin.js';
-import { iniciarAsistenteOnboarding } from './onboarding.js';
+import { iniciarAsistenteOnboarding, limpiarLogoTemporalOnboarding } from './onboarding.js';
 
 export function limpiarAvisoBloqueoLogin() {
   const box = document.getElementById('login-bloqueo-aviso');
@@ -131,14 +131,16 @@ export async function entrarAlTallerOperativo() {
   const saContainer = document.getElementById('superadmin-container');
   const onbOverlay = document.getElementById('onboarding-overlay');
 
-  aplicarVisibilidadRol(state.rolUsuario);
-  await cargarConfiguracionMiTaller();
-
-  loginOverlay?.classList.add('hidden');
-  saContainer?.classList.add('hidden');
-  onbOverlay?.classList.add('hidden');
-  if (mainContainer) mainContainer.style.display = 'block';
-  finalizarArranqueVisual();
+  try {
+    aplicarVisibilidadRol(state.rolUsuario);
+    await cargarConfiguracionMiTaller();
+  } finally {
+    loginOverlay?.classList.add('hidden');
+    saContainer?.classList.add('hidden');
+    onbOverlay?.classList.add('hidden');
+    if (mainContainer) mainContainer.style.display = 'block';
+    finalizarArranqueVisual();
+  }
 
   navegarA('vista-menu');
   cargarAlertasMantenimiento();
@@ -166,10 +168,15 @@ export async function verificarSesionActiva() {
     return;
   }
 
-  // Sincroniza rol, vigencia y estado de taller/onboarding real desde la BD
+  // Sincroniza rol, vigencia y estado de taller/onboarding real desde la BD con timeout seguro
+  let perfilValidado = false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+
   try {
     const res = await fetch('/api/auth/me', {
-      headers: { Authorization: `Bearer ${state.token}` }
+      headers: { Authorization: `Bearer ${state.token}` },
+      signal: controller.signal
     });
     if (res.status === 401 || res.status === 403) {
       const errData = await leerJsonSeguro(res);
@@ -194,10 +201,29 @@ export async function verificarSesionActiva() {
         state.tallerNombreActual = perfil.taller_nombre || '';
         state.onboardingCompletado = perfil.onboarding_completado !== false;
         localStorage.setItem('taller_rol', state.rolUsuario);
+        if (state.tallerIdActual) {
+          localStorage.setItem('taller_last_id', String(state.tallerIdActual));
+        } else {
+          localStorage.removeItem('taller_last_id');
+        }
+        perfilValidado = true;
       }
     }
   } catch (e) {
-    // Si hay caída temporal de red, mantiene sesión local hasta próximo request
+    // Error de red o timeout
+  } finally {
+    clearTimeout(timer);
+  }
+
+  // Si /api/auth/me devolvió 500 o falló la red sin perfil válido, no omitir onboarding ni abrir dashboard vacío
+  if (!perfilValidado) {
+    loginOverlay?.classList.remove('hidden');
+    saContainer?.classList.add('hidden');
+    onbOverlay?.classList.add('hidden');
+    if (mainContainer) mainContainer.style.display = 'none';
+    finalizarArranqueVisual();
+    mostrarToast('No se pudo validar tu sesión con el servidor. Verifica tu conexión e inicia sesión o recarga.', 'error', 5500);
+    return;
   }
 
   if (state.rolUsuario === 'superadmin') {
@@ -219,7 +245,7 @@ export async function verificarSesionActiva() {
     return;
   }
 
-  entrarAlTallerOperativo();
+  await entrarAlTallerOperativo();
 }
 
 export async function iniciarSesion(e) {
@@ -250,6 +276,11 @@ export async function iniciarSesion(e) {
       state.onboardingCompletado = data.onboarding_completado !== false;
       localStorage.setItem('taller_token', state.token);
       localStorage.setItem('taller_rol', state.rolUsuario);
+      if (state.tallerIdActual) {
+        localStorage.setItem('taller_last_id', String(state.tallerIdActual));
+      } else {
+        localStorage.removeItem('taller_last_id');
+      }
       document.getElementById('form-login')?.reset();
       await verificarSesionActiva();
       const destinoMsg =
@@ -276,7 +307,9 @@ export async function iniciarSesion(e) {
 }
 
 export function cerrarSesion(opciones = {}) {
-  cerrarModales();
+  const opts = opciones && typeof opciones === 'object' && !(opciones instanceof Event) ? opciones : {};
+  limpiarLogoTemporalOnboarding();
+  cerrarModales({ cancelado: true });
   limpiarToasts();
   limpiarAvisoBloqueoLogin();
   resetearEstadoSesion();
@@ -297,9 +330,20 @@ export function cerrarSesion(opciones = {}) {
     'auditoria-tabla-contenedor',
     'sa-talleres-contenedor',
     'sa-auditoria-contenedor',
+    'sa-lista-usuarios-taller',
+    'sa-kpis',
     'exp-datos',
     'exp-vehiculos',
-    'hist-lista-servicios'
+    'veh-hist-servicios',
+    'kanban-col-Cotizacion',
+    'kanban-col-En-Proceso',
+    'kanban-col-Completado',
+    'contenedor-estado-servicios',
+    'inv-tabla-contenedor',
+    'paquetes-grid-contenedor',
+    'contenedor-alertas',
+    'contenedor-postservicio',
+    'flotillas-lista-contenedor'
   ].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = '';
@@ -312,10 +356,12 @@ export function cerrarSesion(opciones = {}) {
   document.getElementById('login-overlay')?.classList.remove('hidden');
   const mainContainer = document.getElementById('main-container');
   if (mainContainer) mainContainer.style.display = 'none';
+  cambiarModoLogin('taller');
+  aplicarTema(localStorage.getItem('taller_tema') || 'slate', false);
   finalizarArranqueVisual();
   cargarConfiguracionPublica();
-  if (opciones && opciones.avisoBloqueo) {
-    mostrarAvisoBloqueoLogin(opciones.avisoBloqueo);
+  if (opts.avisoBloqueo) {
+    mostrarAvisoBloqueoLogin(opts.avisoBloqueo);
   }
 }
 

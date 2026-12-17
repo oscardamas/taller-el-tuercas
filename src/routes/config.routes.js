@@ -7,7 +7,13 @@ const {
   PREFIJO_LOGOS_CLOUDINARY
 } = require('../config/env');
 const { queryDB, execDB, usePostgres } = require('../db');
-const { verificarToken, verificarTaller, verificarAdmin, uploadLimiter } = require('../middleware/auth');
+const {
+  verificarToken,
+  verificarTallerSinOnboarding,
+  verificarAdminSinOnboarding,
+  verificarAdmin,
+  uploadLimiter
+} = require('../middleware/auth');
 const { uploadMiddleware, validarImagenReal } = require('../middleware/upload');
 const {
   esUrlImagenSegura,
@@ -58,8 +64,8 @@ router.get('/api/config/publica', async (req, res) => {
   });
 });
 
-// Configuración de branding del taller autenticado (para admin y operadores de ese taller)
-router.get('/api/config/mi-taller', verificarToken, verificarTaller, async (req, res) => {
+// Configuración de branding del taller autenticado (disponible incluso durante onboarding)
+router.get('/api/config/mi-taller', verificarToken, verificarTallerSinOnboarding, async (req, res) => {
   try {
     const rows = await queryDB('SELECT * FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]);
     if (rows.length === 0) {
@@ -135,7 +141,10 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   try {
     const rows = await queryDB('SELECT id, logo_public_id FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]);
     const prevLogoPublicId = rows.length > 0 ? String(rows[0].logo_public_id || '').trim() : '';
-    const logoPublicIdSeguro = esPublicIdLogoValido(logo_public_id) ? logo_public_id : '';
+    if (logo_public_id && !esPublicIdLogoValido(logo_public_id, req.tallerId)) {
+      return res.status(400).json({ error: 'ID de logo no válido para este taller.' });
+    }
+    const logoPublicIdSeguro = logo_public_id ? logo_public_id : '';
 
     if (rows.length === 0) {
       await queryDB(
@@ -190,7 +199,7 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
     await execDB('UPDATE talleres SET nombre = $1 WHERE id = $2', [nombre_taller, req.tallerId]);
 
     if (prevLogoPublicId && prevLogoPublicId !== logoPublicIdSeguro) {
-      destruirPublicIdSeguro(prevLogoPublicId, 'logo').catch(() => {});
+      destruirPublicIdSeguro(prevLogoPublicId, 'logo', req.tallerId).catch(() => {});
     }
 
     await registrarAuditoria({
@@ -227,8 +236,8 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   }
 });
 
-// Subida de logo del taller (solo admin del taller, con validación real por magic bytes)
-router.post('/api/config/logo', verificarToken, verificarAdmin, uploadLimiter, (req, res) => {
+// Subida de logo del taller (solo admin del taller; también permitido durante onboarding)
+router.post('/api/config/logo', verificarToken, verificarAdminSinOnboarding, uploadLimiter, (req, res) => {
   if (!uploadMiddleware) {
     return res.status(500).json({ error: 'Módulo de subida (multer) no instalado.' });
   }
@@ -275,14 +284,14 @@ router.post('/api/config/logo', verificarToken, verificarAdmin, uploadLimiter, (
   });
 });
 
-// Limpieza de logo temporal en Cloudinary si el admin cancela sin guardar (aislado a su taller)
-router.post('/api/config/logo/eliminar', verificarToken, verificarAdmin, async (req, res) => {
+// Limpieza de logo temporal en Cloudinary si el admin cancela sin guardar (aislado estrictamente a su taller)
+router.post('/api/config/logo/eliminar', verificarToken, verificarAdminSinOnboarding, async (req, res) => {
   const publicId = String(req.body.public_id || '').trim();
   if (!publicId) {
     return res.json({ message: 'Sin recurso en nube que limpiar.' });
   }
-  if (!esPublicIdLogoValido(publicId)) {
-    return res.status(400).json({ error: 'ID de logo no permitido.' });
+  if (!esPublicIdLogoValido(publicId, req.tallerId)) {
+    return res.status(403).json({ error: 'ID de logo no permitido para este taller.' });
   }
 
   try {
@@ -292,7 +301,7 @@ router.post('/api/config/logo/eliminar', verificarToken, verificarAdmin, async (
       return res.status(400).json({ error: 'No se puede eliminar un logo que está activo en una configuración.' });
     }
 
-    await destruirPublicIdSeguro(publicId, 'logo');
+    await destruirPublicIdSeguro(publicId, 'logo', req.tallerId);
     res.json({ message: 'Logo temporal limpiado.' });
   } catch (err) {
     console.warn('Aviso limpiando logo temporal:', err.message);

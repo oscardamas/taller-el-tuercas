@@ -1,6 +1,12 @@
 const express = require('express');
 const { queryDB, execDB, withTransaction } = require('../db');
-const { verificarToken, verificarTaller, verificarAdmin } = require('../middleware/auth');
+const {
+  verificarToken,
+  verificarTallerSinOnboarding,
+  verificarAdminSinOnboarding,
+  verificarTaller,
+  verificarAdmin
+} = require('../middleware/auth');
 const { normalizarTema, CONFIG_DEFAULT, CODIGO_PAIS_WHATSAPP, APP_DOMAIN } = require('../config/env');
 const {
   esUrlImagenSegura,
@@ -10,9 +16,20 @@ const {
   parseNumeroNoNegativo,
   parseEnteroNoNegativo
 } = require('../utils/validators');
+const { destruirPublicIdSeguro } = require('../services/cloudinary.service');
 const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
+
+function crearSlug(texto) {
+  return String(texto || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
 
 const PAQUETES_BASICOS_SUGERIDOS = [
   {
@@ -48,7 +65,7 @@ const PAQUETES_BASICOS_SUGERIDOS = [
 ];
 
 // Estado del asistente inicial de configuración (Onboarding) del taller actual
-router.get('/api/onboarding/estado', verificarToken, verificarTaller, async (req, res) => {
+router.get('/api/onboarding/estado', verificarToken, verificarTallerSinOnboarding, async (req, res) => {
   try {
     const [tRows, cfgRows, mecsRows] = await Promise.all([
       queryDB('SELECT id, nombre, onboarding_completado FROM talleres WHERE id = $1', [req.tallerId]),
@@ -87,8 +104,8 @@ router.get('/api/onboarding/estado', verificarToken, verificarTaller, async (req
   }
 });
 
-// Completar asistente de primer acceso del taller (solo admin del taller, transaccional)
-router.post('/api/onboarding/completar', verificarToken, verificarAdmin, async (req, res) => {
+// Completar asistente de primer acceso del taller (solo admin del taller, transaccional, una sola vez)
+router.post('/api/onboarding/completar', verificarToken, verificarAdminSinOnboarding, async (req, res) => {
   const nombre_taller = String(req.body.nombre_taller || '').trim().slice(0, 150);
   const subtitulo = String(req.body.subtitulo || '').trim().slice(0, 200) || CONFIG_DEFAULT.subtitulo;
   const telefono = String(req.body.telefono || '').trim().slice(0, 60);
@@ -141,10 +158,20 @@ router.post('/api/onboarding/completar', verificarToken, verificarAdmin, async (
     .filter((p) => p.nombre.length >= 2)
     .slice(0, 15);
 
-  const logoPublicIdSeguro = esPublicIdLogoValido(logo_public_id) ? logo_public_id : '';
+  if (logo_public_id && !esPublicIdLogoValido(logo_public_id, req.tallerId)) {
+    return res.status(400).json({ error: 'ID de logo no válido para este taller.' });
+  }
+  const logoPublicIdSeguro = logo_public_id ? logo_public_id : '';
 
   try {
     const resultado = await withTransaction(async (tx) => {
+      const tRows = await tx.query('SELECT id, onboarding_completado FROM talleres WHERE id = $1', [req.tallerId]);
+      if (tRows.length > 0 && Number(tRows[0].onboarding_completado) === 1) {
+        const err = new Error('La configuración inicial de este taller ya fue completada. Usa "Configuración del Taller" para editar.');
+        err.statusCode = 409;
+        throw err;
+      }
+
       const mecsPrev = await tx.query('SELECT id, nombre FROM mecanicos WHERE taller_id = $1 AND activo = 1', [
         req.tallerId
       ]);
@@ -154,7 +181,8 @@ router.post('/api/onboarding/completar', verificarToken, verificarAdmin, async (
         throw err;
       }
 
-      const cfgPrev = await tx.query('SELECT id FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]);
+      const cfgPrev = await tx.query('SELECT id, logo_public_id FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]);
+      const prevLogoPublicId = cfgPrev.length > 0 ? String(cfgPrev[0].logo_public_id || '').trim() : '';
       if (cfgPrev.length === 0) {
         await tx.query(
           `INSERT INTO configuracion (id, taller_id, nombre_taller, subtitulo, telefono, direccion, rfc, razon_social, regimen_fiscal, codigo_postal_fiscal, logo_url, logo_public_id, tema_default, comision_mecanico_default, google_maps_review_url)
@@ -242,13 +270,18 @@ router.post('/api/onboarding/completar', verificarToken, verificarAdmin, async (
         }
       }
 
-      await tx.exec('UPDATE talleres SET nombre = $1, onboarding_completado = 1 WHERE id = $2', [
+      await tx.exec('UPDATE talleres SET nombre = $1, slug = $2, onboarding_completado = 1 WHERE id = $3', [
         nombre_taller,
+        crearSlug(nombre_taller),
         req.tallerId
       ]);
 
-      return { mecsCreados, pkgsCreados };
+      return { mecsCreados, pkgsCreados, prevLogoPublicId };
     });
+
+    if (resultado.prevLogoPublicId && resultado.prevLogoPublicId !== logoPublicIdSeguro) {
+      destruirPublicIdSeguro(resultado.prevLogoPublicId, 'logo', req.tallerId).catch(() => {});
+    }
 
     await registrarAuditoria({
       req,
@@ -328,10 +361,64 @@ router.post('/api/mecanicos', verificarToken, verificarAdmin, async (req, res) =
        VALUES ($1, $2, $3, $4, $5, 1)`,
       [req.tallerId, nombre, especialidad, telefono, porcentaje_comision]
     );
+    await registrarAuditoria({
+      req,
+      accion: 'MECANICO_CREADO',
+      entidad: 'mecanicos',
+      entidad_id: rows[0]?.id,
+      detalle: `Mecánico "${nombre}" registrado (comisión: ${porcentaje_comision}%).`
+    });
     res.status(201).json({ id: rows[0]?.id, message: `Mecánico "${nombre}" registrado.` });
   } catch (err) {
     console.error('Error en POST /api/mecanicos:', err.message);
     res.status(500).json({ error: 'No se pudo registrar el mecánico.' });
+  }
+});
+
+router.put('/api/mecanicos/:id', verificarToken, verificarAdmin, async (req, res) => {
+  const mecId = parseInt(req.params.id, 10);
+  const nombre = String(req.body.nombre || '').trim().slice(0, 120);
+  const especialidad = String(req.body.especialidad || '').trim().slice(0, 120);
+  const telefono = String(req.body.telefono || '').trim().slice(0, 40);
+  const porcentaje_comision = parseNumeroNoNegativo(req.body.porcentaje_comision, 0, 100);
+
+  if (Number.isNaN(mecId) || mecId <= 0) {
+    return res.status(400).json({ error: 'ID de mecánico inválido.' });
+  }
+  if (nombre.length < 2) {
+    return res.status(400).json({ error: 'El nombre del mecánico es obligatorio (mínimo 2 caracteres).' });
+  }
+
+  try {
+    const dup = await queryDB(
+      'SELECT id FROM mecanicos WHERE taller_id = $1 AND activo = 1 AND LOWER(nombre) = LOWER($2) AND id != $3 LIMIT 1',
+      [req.tallerId, nombre, mecId]
+    );
+    if (dup.length > 0) {
+      return res.status(409).json({ error: `Ya existe otro mecánico activo llamado "${nombre}".` });
+    }
+
+    const upd = await execDB(
+      `UPDATE mecanicos
+       SET nombre = $1, especialidad = $2, telefono = $3, porcentaje_comision = $4
+       WHERE id = $5 AND taller_id = $6 AND activo = 1`,
+      [nombre, especialidad, telefono, porcentaje_comision, mecId, req.tallerId]
+    );
+    if (upd.rowCount === 0) {
+      return res.status(404).json({ error: 'Mecánico no encontrado.' });
+    }
+
+    await registrarAuditoria({
+      req,
+      accion: 'MECANICO_EDITADO',
+      entidad: 'mecanicos',
+      entidad_id: mecId,
+      detalle: `Mecánico #${mecId} actualizado ("${nombre}", comisión: ${porcentaje_comision}%).`
+    });
+    res.json({ message: `Mecánico "${nombre}" actualizado.` });
+  } catch (err) {
+    console.error('Error en PUT /api/mecanicos/:id:', err.message);
+    res.status(500).json({ error: 'No se pudo actualizar el mecánico.' });
   }
 });
 
@@ -342,10 +429,21 @@ router.delete('/api/mecanicos/:id', verificarToken, verificarAdmin, async (req, 
   }
 
   try {
-    const upd = await execDB('DELETE FROM mecanicos WHERE id = $1 AND taller_id = $2', [mecId, req.tallerId]);
-    if (upd.rowCount === 0) {
+    const prev = await queryDB(
+      'SELECT id, nombre FROM mecanicos WHERE id = $1 AND taller_id = $2 AND activo = 1',
+      [mecId, req.tallerId]
+    );
+    if (prev.length === 0) {
       return res.status(404).json({ error: 'Mecánico no encontrado.' });
     }
+    await execDB('UPDATE mecanicos SET activo = 0 WHERE id = $1 AND taller_id = $2', [mecId, req.tallerId]);
+    await registrarAuditoria({
+      req,
+      accion: 'MECANICO_DESACTIVADO',
+      entidad: 'mecanicos',
+      entidad_id: mecId,
+      detalle: `Mecánico "${prev[0].nombre}" (#${mecId}) dado de baja del catálogo.`
+    });
     res.json({ message: 'Mecánico eliminado del catálogo.' });
   } catch (err) {
     console.error('Error en DELETE /api/mecanicos/:id:', err.message);

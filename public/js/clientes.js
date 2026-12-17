@@ -12,7 +12,8 @@ import {
   setValorElemento,
   leerJsonSeguro,
   escapeHtml,
-  generarEnlaceWhatsAppCotizacion
+  generarEnlaceWhatsAppCotizacion,
+  tieneTelefonoValidoWA
 } from './utils.js';
 import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
 import { navegarA } from './navigation.js';
@@ -118,12 +119,16 @@ export async function buscarClienteOmnicanal() {
   }
 }
 
+let expedienteSeq = 0;
+
 export async function cargarExpedienteCompleto(clienteId, navegarAlExpediente = true) {
   if (!clienteId) return;
+  const seq = ++expedienteSeq;
   state.clienteActualId = Number(clienteId);
   try {
     const res = await fetchSeguro(`/api/clientes/${Number(clienteId)}/completo`);
     const data = await leerJsonSeguro(res);
+    if (seq !== expedienteSeq) return;
     if (!res.ok) {
       mostrarToast(data.error || 'No se pudo cargar el expediente.', 'error');
       return;
@@ -341,7 +346,7 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
           : '';
 
       const urlWaCot =
-        esCotizacion && state.clienteDataGlobal && vehiculoObj
+        esCotizacion && state.clienteDataGlobal && vehiculoObj && tieneTelefonoValidoWA(state.clienteDataGlobal.telefono)
           ? generarEnlaceWhatsAppCotizacion(s, state.clienteDataGlobal, vehiculoObj)
           : '';
       const mecanicoTexto = String(s.mecanico_asignado || '').trim();
@@ -364,9 +369,9 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
               <button type="button" class="btn btn-secondary btn-sm" data-action="abrir-dvi" data-servicio-id="${srvId}" title="Inspección Digital Multipunto">🩺 DVI</button>
               <button type="button" class="btn btn-secondary btn-sm" data-action="abrir-pagos" data-servicio-id="${srvId}" title="Registrar anticipos o abonos">💳 Pagos</button>
               <button type="button" class="btn btn-secondary btn-sm" data-action="editar-servicio" data-servicio-id="${srvId}">✏️ Editar</button>
-              <button type="button" class="btn btn-sm" style="background-color: #10b981; color: #fff;" data-action="descargar-nota-pdf" data-servicio-id="${srvId}">📄 PDF</button>
-              <button type="button" class="btn btn-secondary btn-sm" title="Imprimir directo" data-action="imprimir-nota" data-servicio-id="${srvId}">🖨️</button>
-              ${esAdmin ? `<button type="button" class="btn btn-danger btn-sm" title="Eliminar orden (Admin)" data-action="eliminar-servicio" data-servicio-id="${srvId}">🗑️</button>` : ''}
+              <button type="button" class="btn btn-sm btn-pdf" data-action="descargar-nota-pdf" data-servicio-id="${srvId}">📄 PDF</button>
+              <button type="button" class="btn btn-secondary btn-sm" aria-label="Imprimir nota" title="Imprimir directo" data-action="imprimir-nota" data-servicio-id="${srvId}">🖨️</button>
+              ${esAdmin ? `<button type="button" class="btn btn-danger btn-sm" aria-label="Eliminar orden" title="Eliminar orden (Admin)" data-action="eliminar-servicio" data-servicio-id="${srvId}">🗑️</button>` : ''}
             </div>
           </div>
           <p><strong>Motivo/Falla:</strong> ${escapeHtml(s.diagnostico)}</p>

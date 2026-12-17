@@ -60,22 +60,36 @@ function esUrlImagenSegura(url) {
   return false;
 }
 
-function esPublicIdEvidenciaValido(publicId) {
-  const limpio = String(publicId || '').trim();
-  if (!limpio || limpio.includes('..') || !limpio.startsWith(PREFIJO_EVIDENCIAS_CLOUDINARY)) {
+function validarPrefijoPublicIdTenant(limpio, prefijoBase, tallerId = null) {
+  if (!limpio || limpio.includes('..') || !limpio.startsWith(prefijoBase)) {
     return false;
   }
-  const resto = limpio.slice(PREFIJO_EVIDENCIAS_CLOUDINARY.length);
-  return /^[a-zA-Z0-9_/-]+$/.test(resto);
+  const resto = limpio.slice(prefijoBase.length);
+  if (!/^[a-zA-Z0-9_/-]+$/.test(resto)) return false;
+
+  if (tallerId !== null && tallerId !== undefined) {
+    const tid = parseInt(tallerId, 10);
+    if (Number.isNaN(tid) || tid <= 0) return false;
+    const prefijoTenant = `taller_${tid}/`;
+    if (resto.startsWith(prefijoTenant)) {
+      return resto.length > prefijoTenant.length;
+    }
+    // Compatibilidad retroactiva solo para Taller #1 (archivos previos a v2.5 sin subcarpeta taller_N/)
+    if (tid === 1 && !/^taller_\d+\//i.test(resto)) {
+      return true;
+    }
+    return false;
+  }
+
+  return true;
 }
 
-function esPublicIdLogoValido(publicId) {
-  const limpio = String(publicId || '').trim();
-  if (!limpio || limpio.includes('..') || !limpio.startsWith(PREFIJO_LOGOS_CLOUDINARY)) {
-    return false;
-  }
-  const resto = limpio.slice(PREFIJO_LOGOS_CLOUDINARY.length);
-  return /^[a-zA-Z0-9_/-]+$/.test(resto);
+function esPublicIdEvidenciaValido(publicId, tallerId = null) {
+  return validarPrefijoPublicIdTenant(String(publicId || '').trim(), PREFIJO_EVIDENCIAS_CLOUDINARY, tallerId);
+}
+
+function esPublicIdLogoValido(publicId, tallerId = null) {
+  return validarPrefijoPublicIdTenant(String(publicId || '').trim(), PREFIJO_LOGOS_CLOUDINARY, tallerId);
 }
 
 // Validación real por magic bytes para evitar suplantación de MIME type
@@ -129,21 +143,21 @@ function sanitizarRefaccionesLista(raw, maxItems = 100) {
       if (!descripcion) continue;
       const prodId = parseInt(item.producto_id, 10);
       if (!Number.isNaN(prodId) && prodId > 0) {
-        const cantidad = Math.max(1, parseInt(item.cantidad, 10) || 1);
-        const precioRaw = Math.max(0, parseFloat(item.precio) || 0);
+        const cantidad = Math.min(100000, Math.max(1, parseInt(item.cantidad, 10) || 1));
+        const precioRaw = Math.min(99999999.99, Math.max(0, parseFloat(item.precio) || 0));
         const precioUnitario =
           item.precio_unitario !== undefined
-            ? Math.max(0, parseFloat(item.precio_unitario) || 0)
+            ? Math.min(99999999.99, Math.max(0, parseFloat(item.precio_unitario) || 0))
             : Number((precioRaw / cantidad).toFixed(2));
         limpias.push({
           producto_id: prodId,
           descripcion,
           cantidad,
           precio_unitario: Number(precioUnitario.toFixed(2)),
-          precio: Number((precioUnitario * cantidad).toFixed(2))
+          precio: Number(Math.min(99999999.99, precioUnitario * cantidad).toFixed(2))
         });
       } else {
-        const precio = Math.max(0, parseFloat(item.precio) || 0);
+        const precio = Math.min(99999999.99, Math.max(0, parseFloat(item.precio) || 0));
         limpias.push({
           descripcion,
           precio: Number(precio.toFixed(2))
@@ -163,9 +177,9 @@ function sanitizarRefacciones(raw, maxItems = 100) {
 function calcularCostoPiezasDesdeRefacciones(refaccionesLista, fallbackCosto = 0) {
   if (Array.isArray(refaccionesLista) && refaccionesLista.length > 0) {
     const suma = refaccionesLista.reduce((acc, item) => acc + (Math.max(0, Number(item.precio) || 0)), 0);
-    return Number(suma.toFixed(2));
+    return Number(Math.min(99999999.99, suma).toFixed(2));
   }
-  return Number(Math.max(0, parseFloat(fallbackCosto) || 0).toFixed(2));
+  return Number(Math.min(99999999.99, Math.max(0, parseFloat(fallbackCosto) || 0)).toFixed(2));
 }
 
 function extraerMapaCantidadesInventario(raw) {
@@ -201,7 +215,7 @@ function combinarMapasInventario(mapas) {
   return combinado;
 }
 
-function sanitizarEvidencias(raw, maxItems = 20) {
+function sanitizarEvidencias(raw, maxItems = 20, tallerId = null) {
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!Array.isArray(parsed)) return '[]';
@@ -211,7 +225,7 @@ function sanitizarEvidencias(raw, maxItems = 20) {
       const url = String(item.url || '').trim();
       if (!url || !esUrlImagenSegura(url)) continue;
       const publicIdRaw = item.public_id ? String(item.public_id).trim() : null;
-      const public_id = publicIdRaw && esPublicIdEvidenciaValido(publicIdRaw) ? publicIdRaw : null;
+      const public_id = publicIdRaw && esPublicIdEvidenciaValido(publicIdRaw, tallerId) ? publicIdRaw : null;
       limpias.push({
         url,
         public_id,
@@ -226,14 +240,14 @@ function sanitizarEvidencias(raw, maxItems = 20) {
   }
 }
 
-function extraerPublicIdsEvidencias(raw) {
+function extraerPublicIdsEvidencias(raw, tallerId = null) {
   const ids = [];
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!Array.isArray(parsed)) return ids;
     for (const item of parsed) {
       const pid = String(item?.public_id || '').trim();
-      if (pid && esPublicIdEvidenciaValido(pid)) {
+      if (pid && esPublicIdEvidenciaValido(pid, tallerId)) {
         ids.push(pid);
       }
     }
@@ -278,6 +292,8 @@ function normalizarRFC(rfc) {
 function normalizarDigitosTelefono(telefono) {
   return String(telefono || '').replace(/\D/g, '');
 }
+
+const SQL_TELEFONO_NORMALIZADO = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telefono, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '+', ''), '.', ''), '/', '')`;
 
 const ESTADOS_DVI_VALIDOS = new Set(['verde', 'amarillo', 'rojo', 'na']);
 
@@ -357,6 +373,7 @@ module.exports = {
   esVinValido,
   normalizarRFC,
   normalizarDigitosTelefono,
+  SQL_TELEFONO_NORMALIZADO,
   detectarTipoImagenPorBytes,
   generarHuellaPassword,
   sanitizarRefaccionesLista,

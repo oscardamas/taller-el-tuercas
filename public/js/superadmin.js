@@ -13,6 +13,12 @@ let saTalleresGlobal = [];
 let saTallerUsuariosActual = null;
 let saUsuariosListaActual = [];
 let saTabActual = 'talleres';
+// Caché efímero en memoria solo mientras el modal está abierto (nunca en atributos DOM)
+const saPasswordsReveladasCache = new Map();
+
+export function limpiarCachePasswordsSa() {
+  saPasswordsReveladasCache.clear();
+}
 
 function formatearFechaCorta(raw) {
   const txt = String(raw || '').trim();
@@ -124,7 +130,7 @@ export function renderizarTablaTalleres() {
     if (estado === 'activos' && !t.activo) return false;
     if (estado === 'bloqueados' && t.activo) return false;
     if (q) {
-      const texto = `${t.id} ${t.nombre} ${t.admin_principal} ${t.notas} ${t.motivo_bloqueo}`.toLowerCase();
+      const texto = `${t.id || ''} ${t.nombre || ''} ${t.admin_principal || ''} ${t.notas || ''} ${t.motivo_bloqueo || ''}`.toLowerCase();
       if (!texto.includes(q)) return false;
     }
     return true;
@@ -169,7 +175,7 @@ export function renderizarTablaTalleres() {
                   ? `<button type="button" class="btn btn-secondary btn-sm" style="color: var(--kpi-red);" data-action="sa-bloquear-taller" data-taller-id="${Number(t.id)}">🔒 Bloquear</button>`
                   : `<button type="button" class="btn btn-approve btn-sm" data-action="sa-desbloquear-taller" data-taller-id="${Number(t.id)}">🔓 Desbloquear</button>`
               }
-              <button type="button" class="btn btn-danger btn-sm" data-action="sa-eliminar-taller" data-taller-id="${Number(t.id)}">🗑️</button>
+              <button type="button" class="btn btn-danger btn-sm" data-action="sa-eliminar-taller" data-taller-id="${Number(t.id)}" aria-label="Eliminar taller ${escapeHtml(t.nombre)}" title="Eliminar taller">🗑️</button>
             </div>
           </td>
         </tr>
@@ -352,8 +358,10 @@ export async function eliminarTallerPorId(tallerId) {
   const ok1 = await confirmarAccion({
     titulo: `Eliminar taller "${t.nombre}"`,
     mensaje: `⚠️ ACCIÓN IRREVERSIBLE: Se eliminará el taller #${t.id} ("${t.nombre}") junto con TODOS sus usuarios (${t.total_usuarios}), clientes (${t.total_clientes}), vehículos (${t.total_vehiculos}), órdenes (${t.total_ordenes}), pagos, gastos, citas e inventario.`,
-    textoConfirmar: 'Sí, eliminar permanentemente',
-    peligroso: true
+    textoConfirmar: 'Eliminar permanentemente',
+    peligroso: true,
+    textoRequerido: t.nombre,
+    etiquetaRequerido: `Para confirmar el borrado definitivo, escribe el nombre exacto del taller ("${t.nombre}"):`
   });
   if (!ok1) return;
 
@@ -374,6 +382,7 @@ export async function eliminarTallerPorId(tallerId) {
 // --- GESTIÓN DE USUARIOS Y CONTRASEÑAS VISIBLES POR TALLER ---
 export async function abrirModalUsuariosTaller(tallerId) {
   saTallerUsuariosActual = Number(tallerId);
+  saPasswordsReveladasCache.clear();
   limpiarFormularioUsuarioSa();
   document.getElementById('modal-sa-usuarios')?.classList.remove('hidden');
   await recargarUsuariosTallerActual();
@@ -397,6 +406,7 @@ async function recargarUsuariosTallerActual() {
       titulo.textContent = `👥 Usuarios y Contraseñas — ${data.taller.nombre} (#${data.taller.id})`;
     }
     saUsuariosListaActual = Array.isArray(data.usuarios) ? data.usuarios : [];
+    saPasswordsReveladasCache.clear();
     renderizarListaUsuariosTaller();
   } catch (err) {
     console.error(err);
@@ -414,7 +424,7 @@ function renderizarListaUsuariosTaller() {
 
   const filas = saUsuariosListaActual
     .map((u) => {
-      const tieneClave = Boolean(u.password_visible);
+      const tieneClave = Boolean(u.tiene_password_vault);
       const badgePrincipal = u.es_principal ? ' <span class="badge badge-En-Proceso">Principal</span>' : '';
       const badgeEstado = u.activo
         ? '<span class="badge badge-Completado">Activo</span>'
@@ -429,9 +439,9 @@ function renderizarListaUsuariosTaller() {
             ${
               tieneClave
                 ? `<div class="sa-pass-cell">
-                     <code class="sa-pass-text" id="sa-pass-val-${Number(u.id)}" data-plain="${escapeHtml(u.password_visible)}" data-visible="0">••••••••</code>
-                     <button type="button" class="btn btn-secondary btn-sm" data-action="sa-toggle-pass" data-user-id="${Number(u.id)}" title="Ver u ocultar contraseña">👁️</button>
-                     <button type="button" class="btn btn-secondary btn-sm" data-action="sa-copiar-pass" data-user-id="${Number(u.id)}" title="Copiar contraseña">📋</button>
+                     <code class="sa-pass-text" id="sa-pass-val-${Number(u.id)}" data-visible="0">••••••••</code>
+                     <button type="button" class="btn btn-secondary btn-sm" id="sa-pass-toggle-${Number(u.id)}" data-action="sa-toggle-pass" data-user-id="${Number(u.id)}" aria-label="Ver contraseña de ${escapeHtml(u.username)}" title="Ver contraseña">👁️</button>
+                     <button type="button" class="btn btn-secondary btn-sm" data-action="sa-copiar-pass" data-user-id="${Number(u.id)}" aria-label="Copiar contraseña de ${escapeHtml(u.username)}" title="Copiar contraseña">📋</button>
                    </div>`
                 : '<span style="font-size: 0.78rem; color: var(--text-muted);">Sin clave registrada aún (edita para fijar una)</span>'
             }
@@ -439,7 +449,7 @@ function renderizarListaUsuariosTaller() {
           <td class="nowrap-cell">
             <div style="display: flex; gap: 6px;">
               <button type="button" class="btn btn-secondary btn-sm" data-action="sa-editar-usuario" data-user-id="${Number(u.id)}">✏️ Editar</button>
-              <button type="button" class="btn btn-danger btn-sm" data-action="sa-eliminar-usuario" data-user-id="${Number(u.id)}">🗑️</button>
+              <button type="button" class="btn btn-danger btn-sm" data-action="sa-eliminar-usuario" data-user-id="${Number(u.id)}" aria-label="Eliminar usuario ${escapeHtml(u.username)}" title="Eliminar usuario">🗑️</button>
             </div>
           </td>
         </tr>
@@ -463,28 +473,72 @@ function renderizarListaUsuariosTaller() {
   `;
 }
 
-export function toggleVisibilidadPasswordSa(userId) {
-  const el = document.getElementById(`sa-pass-val-${Number(userId)}`);
+async function obtenerPasswordBajoDemanda(userId) {
+  const uid = Number(userId);
+  if (saPasswordsReveladasCache.has(uid)) {
+    return saPasswordsReveladasCache.get(uid);
+  }
+  const res = await fetchSeguro(`/api/superadmin/usuarios/${uid}/revelar-password`, {
+    method: 'POST'
+  });
+  const data = await leerJsonSeguro(res);
+  if (!res.ok) {
+    mostrarToast(data.error || 'No se pudo consultar la contraseña.', 'error');
+    return '';
+  }
+  const plain = String(data.password_visible || '');
+  if (plain) saPasswordsReveladasCache.set(uid, plain);
+  return plain;
+}
+
+export async function toggleVisibilidadPasswordSa(userId) {
+  const uid = Number(userId);
+  const el = document.getElementById(`sa-pass-val-${uid}`);
+  const btn = document.getElementById(`sa-pass-toggle-${uid}`);
   if (!el) return;
   const visible = el.dataset.visible === '1';
   if (visible) {
     el.textContent = '••••••••';
     el.dataset.visible = '0';
-  } else {
-    el.textContent = el.dataset.plain || '';
+    if (btn) {
+      btn.textContent = '👁️';
+      btn.title = 'Ver contraseña';
+      btn.setAttribute('aria-label', 'Ver contraseña');
+    }
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const plain = await obtenerPasswordBajoDemanda(uid);
+    if (!plain) {
+      mostrarToast('No hay una contraseña recuperable en bóveda para este usuario.', 'warning');
+      return;
+    }
+    el.textContent = plain;
     el.dataset.visible = '1';
+    if (btn) {
+      btn.textContent = '🙈';
+      btn.title = 'Ocultar contraseña';
+      btn.setAttribute('aria-label', 'Ocultar contraseña');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
 export async function copiarPasswordSa(userId) {
-  const el = document.getElementById(`sa-pass-val-${Number(userId)}`);
-  const plain = el?.dataset?.plain || '';
-  if (!plain) return;
+  const uid = Number(userId);
   try {
+    const plain = await obtenerPasswordBajoDemanda(uid);
+    if (!plain) {
+      mostrarToast('No hay contraseña disponible para copiar.', 'warning');
+      return;
+    }
     await navigator.clipboard.writeText(plain);
     mostrarToast('Contraseña copiada al portapapeles.', 'success', 2200);
   } catch (e) {
-    mostrarToast(`Contraseña: ${plain}`, 'info', 4000);
+    mostrarToast('El navegador bloqueó el portapapeles. Usa el botón 👁️ para ver la contraseña.', 'warning', 3500);
   }
 }
 
@@ -550,7 +604,7 @@ export async function guardarUsuarioSa(e) {
     } else {
       res = await fetchSeguro(`/api/superadmin/talleres/${saTallerUsuariosActual}/usuarios`, {
         method: 'POST',
-        body: JSON.stringify({ username, password, rol })
+        body: JSON.stringify({ username, password, rol, activo })
       });
     }
     const data = await leerJsonSeguro(res);
@@ -587,6 +641,9 @@ export async function eliminarUsuarioSa(userId) {
     const res = await fetchSeguro(`/api/superadmin/usuarios/${Number(u.id)}`, { method: 'DELETE' });
     const data = await leerJsonSeguro(res);
     if (res.ok) {
+      if (String(getValorElemento('sa-u-id')).trim() === String(u.id)) {
+        limpiarFormularioUsuarioSa();
+      }
       mostrarToast(data.message || 'Usuario eliminado.', 'success');
       await recargarUsuariosTallerActual();
       await cargarPanelSuperAdmin();

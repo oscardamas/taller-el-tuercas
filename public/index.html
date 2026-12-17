@@ -7,8 +7,8 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=35">
-  <script src="js/boot.js?v=35"></script>
+  <link rel="stylesheet" href="style.css?v=36">
+  <script src="js/boot.js?v=36"></script>
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"
@@ -255,7 +255,7 @@
         <div id="onb-pill-3" class="onb-step-pill"><span>3</span> Mecánicos y Paquetes</div>
       </div>
 
-      <form id="form-onboarding">
+      <form id="form-onboarding" novalidate>
         <!-- PASO 1 -->
         <div id="onb-step-1" class="onb-step-panel">
           <input type="hidden" id="onb-logo-url">
@@ -331,9 +331,10 @@
           <div style="margin-bottom: 16px;">
             <label for="onb-mec-nombre" style="margin-top: 0; color: var(--accent);">👨‍🔧 Registra al menos 1 Mecánico
               *</label>
-            <div style="display: grid; grid-template-columns: 1.4fr 1.1fr 0.7fr auto; gap: 8px; align-items: end;">
+            <div class="onb-mec-grid">
               <input type="text" id="onb-mec-nombre" maxlength="120" placeholder="Nombre del mecánico *">
-              <input type="text" id="onb-mec-especialidad" maxlength="120" placeholder="Especialidad (ej. Frenos)">
+              <input type="text" id="onb-mec-especialidad" maxlength="120" placeholder="Especialidad (ej. Frenos)"
+                aria-label="Especialidad del mecánico">
               <input type="number" id="onb-mec-comision" min="0" max="100" step="0.5" placeholder="% Com."
                 aria-label="Porcentaje de comisión">
               <button type="button" id="btn-onb-add-mec" class="btn btn-sm">+ Agregar</button>
@@ -595,12 +596,12 @@
           </div>
         </header>
 
-        <div class="app-content">
+        <main class="app-content">
 
           <!-- =========================================================
                PANTALLA 0: PANEL PRINCIPAL EJECUTIVO (ANCHO COMPLETO)
                ========================================================= -->
-          <main id="vista-menu" class="app-view">
+          <section id="vista-menu" class="app-view">
             <div class="dash-summary-grid" aria-label="Indicadores operativos en vivo">
               <button type="button" class="dash-stat-card" data-action="navegar" data-vista="vista-estados">
                 <div class="dash-stat-top">
@@ -842,7 +843,7 @@
                   Maps.</div>
               </button>
             </div>
-          </main>
+          </section>
 
           <!-- =========================================================
                PANTALLA 1: BUSCADOR OMNICANAL (ANCHO COMPLETO)
@@ -1749,10 +1750,10 @@
             </div>
           </section>
 
-        </div>
+        </main>
 
         <footer class="app-footer">
-          <span>DEV OSCAR D — TU TALLER MECÁNICO SYSTEM</span>
+          <span id="app-footer-brand">TU TALLER MECÁNICO — SISTEMA AUTOMOTRIZ</span>
           <span>Plataforma de Gestión Automotriz</span>
         </footer>
       </div>
@@ -1835,16 +1836,16 @@
         </div>
 
         <label for="cfg-nombre">Nombre del Taller *</label>
-        <input type="text" id="cfg-nombre" required maxlength="150" placeholder="Ej. Taller Automotriz El Tuercas">
+        <input type="text" id="cfg-nombre" required maxlength="150" placeholder="Ej. Servicio Automotriz Integral">
 
         <label for="cfg-subtitulo">Subtítulo / Slogan</label>
         <input type="text" id="cfg-subtitulo" maxlength="200"
           placeholder="Ej. SERVICIO MECÁNICO INTEGRAL Y DIAGNÓSTICO">
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div class="form-row-2">
           <div>
             <label for="cfg-telefono">Teléfono del Taller</label>
-            <input type="text" id="cfg-telefono" maxlength="60" placeholder="Ej. 984 123 4567">
+            <input type="text" id="cfg-telefono" maxlength="60" placeholder="Ej. 55 1234 5678">
           </div>
           <div>
             <label for="cfg-tema-default">Tema por Defecto</label>
@@ -1859,9 +1860,9 @@
         <label for="cfg-direccion">Dirección del Taller</label>
         <input type="text" id="cfg-direccion" maxlength="255" placeholder="Ej. Av. Juárez #123, Col. Centro">
 
-        <details class="collapsible-section" style="margin-top: 10px;">
+        <details class="optional-fieldset" style="margin-top: 10px;">
           <summary>🧾 Datos Fiscales del Taller (RFC, Razón Social, Régimen y CP)</summary>
-          <div class="collapsible-body">
+          <div style="margin-top: 8px;">
             <div class="form-row-2">
               <div>
                 <label for="cfg-rfc" style="margin-top: 4px;">RFC</label>
@@ -1880,9 +1881,9 @@
           </div>
         </details>
 
-        <details class="collapsible-section" style="margin-top: 8px;">
+        <details class="optional-fieldset" style="margin-top: 8px;">
           <summary>👨‍🔧 Catálogo de Mecánicos del Taller</summary>
-          <div class="collapsible-body">
+          <div style="margin-top: 8px;">
             <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
               <input type="text" id="cfg-nuevo-mec-nombre" aria-label="Nombre del nuevo mecánico" maxlength="120"
                 placeholder="Nombre del mecánico" style="flex: 1.3; min-width: 150px;">
@@ -1894,7 +1895,7 @@
           </div>
         </details>
 
-        <div style="display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; margin-top: 8px;">
+        <div class="cfg-two-col" style="margin-top: 8px;">
           <div>
             <label for="cfg-comision-default">👨‍🔧 % Comisión Default (Mano Obra)</label>
             <input type="number" id="cfg-comision-default" min="0" max="100" step="0.5" placeholder="Ej. 20">
@@ -2800,7 +2801,7 @@
             </div>
             <div>
               <label for="sa-taller-admin-pass" style="margin-top: 4px;">Contraseña Inicial *</label>
-              <input type="text" id="sa-taller-admin-pass" required minlength="6" maxlength="100" autocomplete="off"
+              <input type="password" id="sa-taller-admin-pass" required minlength="6" maxlength="100" autocomplete="new-password"
                 placeholder="Mín. 6 caracteres">
             </div>
           </div>
@@ -2854,7 +2855,7 @@
           Taller</h4>
         <form id="form-sa-usuario">
           <input type="hidden" id="sa-u-id">
-          <div style="display: grid; grid-template-columns: 1fr 1fr 0.85fr 0.75fr; gap: 8px;">
+          <div class="sa-u-form-grid">
             <div>
               <label for="sa-u-username" style="margin-top: 0;">Usuario *</label>
               <input type="text" id="sa-u-username" required minlength="3" maxlength="40" autocomplete="off"
@@ -2862,7 +2863,7 @@
             </div>
             <div>
               <label for="sa-u-password" style="margin-top: 0;">Contraseña</label>
-              <input type="text" id="sa-u-password" required minlength="6" maxlength="100" autocomplete="off"
+              <input type="password" id="sa-u-password" required minlength="6" maxlength="100" autocomplete="new-password"
                 placeholder="Mín. 6 caracteres">
             </div>
             <div>
@@ -2898,6 +2899,10 @@
       <h3 id="confirm-titulo">Confirmar acción</h3>
       <p id="confirm-mensaje" style="font-size: 0.92rem; color: var(--text-main); line-height: 1.5; margin-top: 6px;">
       </p>
+      <div id="confirm-input-wrap" class="hidden" style="margin-top: 12px;">
+        <label id="confirm-input-label" for="confirm-input" style="margin-top: 0; font-size: 0.82rem; color: var(--kpi-red);">Confirma escribiendo el texto requerido:</label>
+        <input type="text" id="confirm-input" autocomplete="off" style="margin-top: 4px;">
+      </div>
       <div class="modal-actions">
         <button type="button" id="btn-confirm-aceptar" class="btn btn-approve">Confirmar</button>
         <button type="button" id="btn-confirm-cancelar" class="btn btn-secondary">Cancelar</button>
@@ -2915,7 +2920,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=35"></script>
+  <script type="module" src="js/main.js?v=36"></script>
 </body>
 
 </html>

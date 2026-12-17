@@ -45,12 +45,12 @@ function subirBufferACloudinary(buffer, { folder, maxWidth = 1280 }) {
   });
 }
 
-async function destruirPublicIdSeguro(publicId, tipo = 'evidencia') {
+async function destruirPublicIdSeguro(publicId, tipo = 'evidencia', tallerId = null) {
   if (!cloudinaryConfigurado || !publicId) return false;
   const esValido =
     tipo === 'logo'
-      ? esPublicIdLogoValido(publicId)
-      : esPublicIdEvidenciaValido(publicId);
+      ? esPublicIdLogoValido(publicId, tallerId)
+      : esPublicIdEvidenciaValido(publicId, tallerId);
   if (!esValido) return false;
 
   try {
@@ -62,10 +62,10 @@ async function destruirPublicIdSeguro(publicId, tipo = 'evidencia') {
   }
 }
 
-async function destruirEvidenciasEnLote(publicIds = []) {
+async function destruirEvidenciasEnLote(publicIds = [], tallerId = null) {
   if (!cloudinaryConfigurado || !Array.isArray(publicIds) || publicIds.length === 0) return;
-  const unicos = Array.from(new Set(publicIds.filter(esPublicIdEvidenciaValido)));
-  await Promise.allSettled(unicos.map((pid) => destruirPublicIdSeguro(pid, 'evidencia')));
+  const unicos = Array.from(new Set(publicIds.filter((pid) => esPublicIdEvidenciaValido(pid, tallerId))));
+  await Promise.allSettled(unicos.map((pid) => destruirPublicIdSeguro(pid, 'evidencia', tallerId)));
 }
 
 module.exports = {

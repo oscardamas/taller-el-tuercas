@@ -67,12 +67,21 @@ test('convertirSqlASqlite expande parámetros reutilizados ($1 varias veces) cor
   assert.deepEqual(params, ['%juan%', '%juan%', 25]);
 });
 
-test('validación de public_id y URLs de imágenes bloquea traversal y esquemas inseguros', () => {
+test('validación de public_id y URLs de imágenes bloquea traversal, cross-tenant y esquemas inseguros', () => {
   assert.equal(esPublicIdEvidenciaValido('tutallermecanicomx/evidencias/foto_123'), true);
+  assert.equal(esPublicIdEvidenciaValido('tutallermecanicomx/evidencias/taller_2/foto_123', 2), true);
+  assert.equal(esPublicIdEvidenciaValido('tutallermecanicomx/evidencias/taller_1/foto_123', 2), false);
+  assert.equal(esPublicIdEvidenciaValido('tutallermecanicomx/evidencias/foto_123', 2), false);
+  assert.equal(esPublicIdEvidenciaValido('tutallermecanicomx/evidencias/foto_123', 1), true);
+  assert.equal(esPublicIdEvidenciaValido('tutallermecanicomx/evidencias/taller_2/foto_123', 1), false);
   assert.equal(esPublicIdEvidenciaValido('tutallermecanicomx/evidencias/../logos/x'), false);
   assert.equal(esPublicIdEvidenciaValido('otra_carpeta/foto_123'), false);
 
   assert.equal(esPublicIdLogoValido('tutallermecanicomx/logos/logo_1'), true);
+  assert.equal(esPublicIdLogoValido('tutallermecanicomx/logos/taller_3/logo_3', 3), true);
+  assert.equal(esPublicIdLogoValido('tutallermecanicomx/logos/taller_1/logo_1', 3), false);
+  assert.equal(esPublicIdLogoValido('tutallermecanicomx/logos/logo_1', 3), false);
+  assert.equal(esPublicIdLogoValido('tutallermecanicomx/logos/logo_1', 1), true);
   assert.equal(esPublicIdLogoValido('tutallermecanicomx/evidencias/logo_1'), false);
 
   assert.equal(esUrlImagenSegura('https://res.cloudinary.com/demo/image/upload/a.jpg'), true);

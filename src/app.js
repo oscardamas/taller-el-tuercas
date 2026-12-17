@@ -117,7 +117,7 @@ function crearApp() {
   // Manejador global de errores (incluye JSON malformado o payload excedido)
   app.use((err, req, res, next) => {
     if (err && err.type === 'entity.too.large') {
-      return res.status(413).json({ error: 'El contenido enviado supera el límite máximo permitido (5 MB).' });
+      return res.status(413).json({ error: 'El contenido enviado supera el límite máximo permitido para esta operación.' });
     }
     if (err && err.type === 'entity.parse.failed') {
       return res.status(400).json({ error: 'El cuerpo JSON de la solicitud no es válido.' });

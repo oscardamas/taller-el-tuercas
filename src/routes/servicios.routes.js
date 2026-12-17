@@ -57,7 +57,7 @@ router.get('/api/mecanicos/lista', verificarToken, verificarTaller, async (req, 
         [req.tallerId]
       ),
       queryDB(
-        `SELECT username AS nombre FROM usuarios WHERE taller_id = $1 AND rol != 'superadmin' ORDER BY username ASC`,
+        `SELECT username AS nombre FROM usuarios WHERE taller_id = $1 AND rol != 'superadmin' AND COALESCE(activo, 1) = 1 ORDER BY username ASC`,
         [req.tallerId]
       )
     ]);
@@ -143,8 +143,8 @@ router.post('/api/evidencias/eliminar', verificarToken, verificarTaller, async (
   if (!publicId) {
     return res.json({ message: 'Eliminación local lista.' });
   }
-  if (!esPublicIdEvidenciaValido(publicId)) {
-    return res.status(400).json({ error: 'ID de evidencia no permitido.' });
+  if (!esPublicIdEvidenciaValido(publicId, req.tallerId)) {
+    return res.status(403).json({ error: 'ID de evidencia no permitido para este taller.' });
   }
 
   try {
@@ -174,7 +174,7 @@ router.post('/api/evidencias/eliminar', verificarToken, verificarTaller, async (
     if (!cloudinaryConfigurado) {
       return res.json({ message: 'Eliminación local lista.' });
     }
-    const borrado = await destruirPublicIdSeguro(publicId, 'evidencia');
+    const borrado = await destruirPublicIdSeguro(publicId, 'evidencia', req.tallerId);
     res.json({
       message: borrado
         ? 'Imagen eliminada de la nube.'
@@ -227,6 +227,15 @@ async function aplicarPreciosAutoritativosInventarioTx(tx, refaccionesLista, esA
   });
 }
 
+// Interpreta comisión por orden: vacío = 0 (heredar mecánico/default), '0' explícito = -1 (sin comisión), >0 = % personalizado
+function parseComisionOrden(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return 0;
+  const n = parseFloat(raw);
+  if (Number.isNaN(n)) return 0;
+  if (n <= 0) return -1;
+  return Number(Math.min(100, n).toFixed(2));
+}
+
 // Crear orden de servicio / cotización (transaccional + aislado a req.tallerId)
 router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) => {
   const esAdmin = req.usuario?.rol === 'admin';
@@ -238,10 +247,10 @@ router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) 
   const refaccionesEntrada = sanitizarRefaccionesLista(req.body.refacciones, 100);
   const costo_mano_obra = parseNumeroNoNegativo(req.body.costo_mano_obra, 0);
   const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
-  const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
+  const evidencias = sanitizarEvidencias(req.body.evidencias, 20, req.tallerId);
   const kilometraje_ingreso = parseEnteroNoNegativo(req.body.kilometraje_ingreso, 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
-  const porcentaje_comision = esAdmin ? parseNumeroNoNegativo(req.body.porcentaje_comision, 0, 100) : 0;
+  const porcentaje_comision = esAdmin ? parseComisionOrden(req.body.porcentaje_comision) : 0;
   const inspeccion_dvi = req.body.inspeccion_dvi ? sanitizarInspeccionDVI(req.body.inspeccion_dvi) : '';
   const fecha_entrega = estado === 'Entregado' ? obtenerFechaLocalISO() : '';
   const creado_por = req.usuario?.username || 'usuario';
@@ -339,7 +348,7 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
   const refaccionesEntrada = sanitizarRefaccionesLista(req.body.refacciones, 100);
   const costo_mano_obra = parseNumeroNoNegativo(req.body.costo_mano_obra, 0);
   const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
-  const evidencias = sanitizarEvidencias(req.body.evidencias, 20);
+  const evidencias = sanitizarEvidencias(req.body.evidencias, 20, req.tallerId);
   const kilometraje_ingreso = parseEnteroNoNegativo(req.body.kilometraje_ingreso, 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
   const editado_por = req.usuario?.username || 'usuario';
@@ -382,6 +391,30 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
         throw err;
       }
 
+      // Impide que un empleado elimine evidencias ya guardadas enviando una lista reducida en PUT
+      if (!esAdmin) {
+        const parseListaEv = (raw) => {
+          try {
+            const p = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            return Array.isArray(p) ? p : [];
+          } catch (e) {
+            return [];
+          }
+        };
+        const prevEvs = parseListaEv(ordenActual.evidencias);
+        const newEvs = parseListaEv(evidencias);
+        const newKeys = new Set(newEvs.map((ev) => String(ev?.public_id || ev?.url || '').trim()).filter(Boolean));
+        const eliminoAlguna = prevEvs.some((ev) => {
+          const k = String(ev?.public_id || ev?.url || '').trim();
+          return k && !newKeys.has(k);
+        });
+        if (eliminoAlguna) {
+          const err = new Error('Solo un administrador puede eliminar evidencias ya guardadas en una orden.');
+          err.statusCode = 403;
+          throw err;
+        }
+      }
+
       const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin, req.tallerId);
       const refacciones = JSON.stringify(refaccionesLista);
       const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
@@ -408,7 +441,7 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
       }
 
       const porcentaje_comision = esAdmin
-        ? parseNumeroNoNegativo(req.body.porcentaje_comision, 0, 100)
+        ? parseComisionOrden(req.body.porcentaje_comision)
         : Number(ordenActual.porcentaje_comision) || 0;
 
       const anteriorDescontado = Number(ordenActual.stock_descontado) === 1;
@@ -472,13 +505,23 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
 
       await actualizarKilometrajeVehiculoSiMayor(Number(ordenActual.vehiculo_id), kilometraje_ingreso, tx, req.tallerId);
 
-      const idsAntes = extraerPublicIdsEvidencias(ordenActual.evidencias);
-      const idsDespues = new Set(extraerPublicIdsEvidencias(evidencias));
-      return idsAntes.filter((id) => !idsDespues.has(id));
+      const idsAntes = extraerPublicIdsEvidencias(ordenActual.evidencias, req.tallerId);
+      const idsDespues = new Set(extraerPublicIdsEvidencias(evidencias, req.tallerId));
+      const candidatos = idsAntes.filter((id) => !idsDespues.has(id));
+      const segurosParaBorrar = [];
+      for (const pid of candidatos) {
+        const patron = `%${escaparLike(pid)}%`;
+        const otrasRefs = await tx.query(
+          `SELECT id FROM servicios WHERE taller_id = $1 AND id != $2 AND evidencias LIKE $3 ESCAPE '!' LIMIT 1`,
+          [req.tallerId, srvId, patron]
+        );
+        if (otrasRefs.length === 0) segurosParaBorrar.push(pid);
+      }
+      return segurosParaBorrar;
     });
 
     if (publicIdsRemovidos.length > 0) {
-      destruirEvidenciasEnLote(publicIdsRemovidos).catch(() => {});
+      destruirEvidenciasEnLote(publicIdsRemovidos, req.tallerId).catch(() => {});
     }
 
     await registrarAuditoria({
@@ -615,13 +658,24 @@ router.put('/api/servicios/:id/dvi', verificarToken, verificarTaller, async (req
   }
 
   try {
-    const result = await execDB(
+    const esAdmin = req.usuario?.rol === 'admin';
+    const existentes = await queryDB('SELECT id, estado FROM servicios WHERE id = $1 AND taller_id = $2', [
+      srvId,
+      req.tallerId
+    ]);
+    if (existentes.length === 0) {
+      return res.status(404).json({ error: 'Orden de servicio no encontrada.' });
+    }
+    if (existentes[0].estado === 'Entregado' && !esAdmin) {
+      return res.status(403).json({
+        error: 'Solo un administrador puede modificar la inspección de una orden ya entregada.'
+      });
+    }
+
+    await execDB(
       'UPDATE servicios SET inspeccion_dvi = $1, editado_por = $2 WHERE id = $3 AND taller_id = $4',
       [dviSanitizado, req.usuario?.username || 'usuario', srvId, req.tallerId]
     );
-    if (result.rowCount === 0) {
-      return res.status(404).json({ error: 'Orden de servicio no encontrada.' });
-    }
     res.json({
       message: 'Inspección digital multipunto guardada.',
       inspeccion_dvi: JSON.parse(dviSanitizado)
@@ -668,10 +722,10 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
       }
 
       await tx.exec('DELETE FROM servicios WHERE id = $1 AND taller_id = $2', [srvId, req.tallerId]);
-      return extraerPublicIdsEvidencias(orden.evidencias);
+      return extraerPublicIdsEvidencias(orden.evidencias, req.tallerId);
     });
 
-    destruirEvidenciasEnLote(publicIdsLimpiar).catch(() => {});
+    destruirEvidenciasEnLote(publicIdsLimpiar, req.tallerId).catch(() => {});
     await registrarAuditoria({
       req,
       accion: 'ORDEN_ELIMINADA',

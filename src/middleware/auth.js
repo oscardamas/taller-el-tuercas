@@ -10,12 +10,13 @@ try {
   console.warn('Aviso: express-rate-limit no instalado, continuando sin él.');
 }
 
-// Solo cuenta intentos fallidos (skipSuccessfulRequests: true) para no bloquear talleres con Wi-Fi compartido
+// Solo cuenta intentos fallidos de autenticación (401/400), no respuestas 2xx ni 403 (taller bloqueado o pestaña equivocada)
 const loginLimiter = rateLimit
   ? rateLimit({
       windowMs: 15 * 60 * 1000,
       max: 5,
       skipSuccessfulRequests: true,
+      requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.statusCode === 403,
       standardHeaders: true,
       legacyHeaders: false,
       message: { error: 'Demasiados intentos fallidos. Por seguridad, espera 15 minutos.' }
@@ -152,9 +153,30 @@ const verificarToken = async (req, res, next) => {
   }
 };
 
+// Permite acceso a rutas propias del asistente de configuración inicial (antes de completar onboarding)
+const verificarTallerSinOnboarding = (req, res, next) => {
+  if (!req.usuario || req.usuario.rol === 'superadmin' || !req.tallerId) {
+    return res.status(403).json({ error: 'Esta acción solo está disponible dentro de la sesión de un taller.' });
+  }
+  next();
+};
+
+const verificarAdminSinOnboarding = (req, res, next) => {
+  if (!req.usuario || req.usuario.rol !== 'admin' || !req.tallerId) {
+    return res.status(403).json({ error: 'No tienes permisos de Administrador del taller.' });
+  }
+  next();
+};
+
 const verificarTaller = (req, res, next) => {
   if (!req.usuario || req.usuario.rol === 'superadmin' || !req.tallerId) {
     return res.status(403).json({ error: 'Esta acción solo está disponible dentro de la sesión de un taller.' });
+  }
+  if (!req.usuario.onboarding_completado) {
+    return res.status(403).json({
+      error: 'Debes completar la configuración inicial del taller antes de operar.',
+      codigo: 'ONBOARDING_PENDIENTE'
+    });
   }
   next();
 };
@@ -162,6 +184,12 @@ const verificarTaller = (req, res, next) => {
 const verificarAdmin = (req, res, next) => {
   if (!req.usuario || req.usuario.rol !== 'admin' || !req.tallerId) {
     return res.status(403).json({ error: 'No tienes permisos de Administrador del taller.' });
+  }
+  if (!req.usuario.onboarding_completado) {
+    return res.status(403).json({
+      error: 'Debes completar la configuración inicial del taller antes de operar.',
+      codigo: 'ONBOARDING_PENDIENTE'
+    });
   }
   next();
 };
@@ -180,6 +208,8 @@ module.exports = {
   vinLimiter,
   firmarTokenUsuario,
   verificarToken,
+  verificarTallerSinOnboarding,
+  verificarAdminSinOnboarding,
   verificarTaller,
   verificarAdmin,
   verificarSuperAdmin

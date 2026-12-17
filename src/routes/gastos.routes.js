@@ -1,5 +1,5 @@
 const express = require('express');
-const { METODOS_PAGO_VALIDOS, CATEGORIAS_GASTO_VALIDAS } = require('../config/env');
+const { METODOS_PAGO_VALIDOS, CATEGORIAS_GASTO_VALIDAS, CATEGORIAS_GASTO_SOLO_ADMIN } = require('../config/env');
 const { queryDB, execDB } = require('../db');
 const { verificarToken, verificarTaller, verificarAdmin } = require('../middleware/auth');
 const {
@@ -40,8 +40,13 @@ router.get('/api/gastos/referencias', verificarToken, verificarTaller, async (re
       )
     ]);
 
+    const esAdmin = req.usuario?.rol === 'admin';
+    const categoriasDisponibles = esAdmin
+      ? CATEGORIAS_GASTO_VALIDAS
+      : CATEGORIAS_GASTO_VALIDAS.filter((c) => !CATEGORIAS_GASTO_SOLO_ADMIN.has(c));
+
     res.json({
-      categorias: CATEGORIAS_GASTO_VALIDAS,
+      categorias: categoriasDisponibles,
       metodos_pago: METODOS_PAGO_VALIDOS,
       ordenes,
       vehiculos
@@ -312,6 +317,12 @@ router.post('/api/gastos', verificarToken, verificarTaller, async (req, res) => 
       return res.status(400).json({ error: valid.error });
     }
     const d = valid.data;
+    const esAdmin = req.usuario?.rol === 'admin';
+    if (!esAdmin && CATEGORIAS_GASTO_SOLO_ADMIN.has(d.categoria)) {
+      return res.status(403).json({
+        error: `Solo un administrador puede registrar gastos en la categoría "${d.categoria}".`
+      });
+    }
     const registrado_por = req.usuario.username;
 
     const result = await execDB(

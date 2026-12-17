@@ -17,11 +17,15 @@ import {
   escapeHtml,
   debounce,
   generarEnlaceWhatsAppCotizacion,
-  generarEnlaceWhatsAppListo
+  generarEnlaceWhatsAppListo,
+  tieneTelefonoValidoWA
 } from './utils.js';
 import { confirmarAccion, mostrarToast } from './ui.js';
 import { cargarInventario } from './inventario.js';
 import { cargarPostServicio } from './alertas.js';
+
+let patioTableroSeq = 0;
+let patioListaSeq = 0;
 
 function calcularDiasEnPatio(fechaStr) {
   const limpia = String(fechaStr || '').trim().slice(0, 10);
@@ -104,9 +108,11 @@ export function inicializarDragDropPatio() {
 }
 
 export async function cargarPatioCompleto() {
+  const seq = ++patioTableroSeq;
   try {
     const res = await fetchSeguro('/api/servicios/patio/tablero');
     const data = await leerJsonSeguro(res);
+    if (seq !== patioTableroSeq) return;
     if (!res.ok) {
       console.error('Error cargando tablero de patio:', data.error);
       return;
@@ -335,14 +341,15 @@ export function renderizarTableroKanban() {
         }
 
         let btnWhatsApp = '';
-        if (item.estado === 'Cotización') {
+        const telWaOk = tieneTelefonoValidoWA(item.cliente_telefono);
+        if (item.estado === 'Cotización' && telWaOk) {
           const urlCot = generarEnlaceWhatsAppCotizacion(
             item,
             { nombre: item.cliente_nombre, telefono: item.cliente_telefono },
             { marca: item.marca, modelo: item.modelo, anio: item.anio, placas: item.placas }
           );
           btnWhatsApp = `<a href="${urlCot}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" title="Enviar cotización por WhatsApp" data-stop-propagation="true">💬 Cotiz.</a>`;
-        } else if (item.estado === 'Completado') {
+        } else if (item.estado === 'Completado' && telWaOk) {
           const urlListo = generarEnlaceWhatsAppListo(item);
           btnWhatsApp = `<a href="${urlListo}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" title="Avisar al cliente que su auto está listo" data-stop-propagation="true">💬 Auto listo</a>`;
         }
@@ -444,9 +451,11 @@ export async function filtrarPorEstado(estado, pagina = 1) {
     params.set('pago', state.patioFiltroPago);
   }
 
+  const seq = ++patioListaSeq;
   try {
     const res = await fetchSeguro(`/api/servicios/estado/${encodeURIComponent(estado)}?${params.toString()}`);
     const data = await leerJsonSeguro(res);
+    if (seq !== patioListaSeq) return;
 
     const esPaginado = data && !Array.isArray(data) && Array.isArray(data.items);
     const items = esPaginado ? data.items : Array.isArray(data) ? data : [];

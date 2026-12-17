@@ -32,7 +32,7 @@ router.post('/api/inventario', verificarToken, verificarAdmin, async (req, res) 
   const codigo = String(req.body.codigo || '').trim().toUpperCase().slice(0, 60);
   const nombre = String(req.body.nombre || '').trim().slice(0, 180);
   const categoria = String(req.body.categoria || 'General').trim().slice(0, 80) || 'General';
-  const precio = Math.max(0, Number((parseFloat(req.body.precio) || 0).toFixed(2)));
+  const precio = parseNumeroNoNegativo(req.body.precio, 0);
   const cantidad = parseEnteroNoNegativo(req.body.cantidad, 0);
   const stock_minimo = parseEnteroNoNegativo(req.body.stock_minimo, 3);
 

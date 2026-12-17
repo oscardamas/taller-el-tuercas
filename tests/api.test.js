@@ -1262,7 +1262,13 @@ test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, cla
   });
   assert.equal(badSuper.status, 403);
 
-  // 2. Super-Admin inicia sesión en modo Administración del Sistema
+  // 2. Super-Admin NO puede entrar desde pestaña de taller (403), pero SÍ en Administración del Sistema (200)
+  const saModoMal = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'superadmin', password: 'SuperAdmin2026!', modo: 'taller' }
+  });
+  assert.equal(saModoMal.status, 403);
+
   const saLogin = await reqJson('/api/login', {
     method: 'POST',
     body: { username: 'superadmin', password: 'SuperAdmin2026!', modo: 'superadmin' }
@@ -1301,6 +1307,13 @@ test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, cla
   assert.equal(t2Login.data.onboarding_completado, false);
   let t2Token = t2Login.data.token;
 
+  // Antes de completar el onboarding, los endpoints operativos devuelven 403 ONBOARDING_PENDIENTE
+  const bypassPatio = await reqJson('/api/servicios/patio/tablero', { token: t2Token });
+  assert.equal(bypassPatio.status, 403);
+  assert.equal(bypassPatio.data.codigo, 'ONBOARDING_PENDIENTE');
+  const miTallerPreOnb = await reqJson('/api/config/mi-taller', { token: t2Token });
+  assert.equal(miTallerPreOnb.status, 200);
+
   // Onboarding exige al menos 1 mecánico
   const onbFail = await reqJson('/api/onboarding/completar', {
     method: 'POST',
@@ -1335,6 +1348,43 @@ test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, cla
   assert.equal(onbOk.data.onboarding_completado, true);
   assert.equal(onbOk.data.mecanicos_creados, 1);
   assert.equal(onbOk.data.paquetes_creados, 3);
+
+  // Re-ejecutar onboarding una vez completado debe devolver 409
+  const onbRepetido = await reqJson('/api/onboarding/completar', {
+    method: 'POST',
+    token: t2Token,
+    body: {
+      nombre_taller: 'Intento Re-Onboarding',
+      mecanicos: [{ nombre: 'Otro Mec' }]
+    }
+  });
+  assert.equal(onbRepetido.status, 409);
+
+  // P0-1: Taller #2 NO puede adjuntar ni eliminar logos/evidencias de Taller #1 (IDOR Cloudinary bloqueado)
+  const logoIdor = await reqJson('/api/config/taller', {
+    method: 'PUT',
+    token: t2Token,
+    body: {
+      nombre_taller: 'Taller Norte Pro',
+      logo_url: 'https://res.cloudinary.com/demo/image/upload/v1/tutallermecanicomx/logos/taller_1/ajeno.png',
+      logo_public_id: 'tutallermecanicomx/logos/taller_1/ajeno'
+    }
+  });
+  assert.equal(logoIdor.status, 400);
+
+  const logoDelIdor = await reqJson('/api/config/logo/eliminar', {
+    method: 'POST',
+    token: t2Token,
+    body: { public_id: 'tutallermecanicomx/logos/taller_1/ajeno' }
+  });
+  assert.equal(logoDelIdor.status, 403);
+
+  const eviDelIdor = await reqJson('/api/evidencias/eliminar', {
+    method: 'POST',
+    token: t2Token,
+    body: { public_id: 'tutallermecanicomx/evidencias/taller_1/ajena' }
+  });
+  assert.equal(eviDelIdor.status, 403);
 
   // Verificar que Taller #2 ve su propio mecánico y paquetes, y CERO datos de Taller #1
   const t2Mecs = await reqJson('/api/mecanicos/lista', { token: t2Token });
@@ -1393,10 +1443,55 @@ test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, cla
 
   const saUsersT2 = await reqJson(`/api/superadmin/talleres/${taller2Id}/usuarios`, { token: saToken });
   assert.equal(saUsersT2.status, 200);
+  assert.match(saUsersT2.headers.get('cache-control') || '', /no-store/i);
   const adminNorteRow = saUsersT2.data.usuarios.find((u) => u.username === 'admin_norte');
   const asistNorteRow = saUsersT2.data.usuarios.find((u) => u.username === 'asist_norte');
-  assert.equal(adminNorteRow.password_visible, 'NorteNueva2026!');
-  assert.equal(asistNorteRow.password_visible, 'AsistNorte123!');
+  // El listado en lote NO expone contraseñas en claro (solo indicador tiene_password_vault)
+  assert.equal(adminNorteRow.password_visible, undefined);
+  assert.equal(adminNorteRow.tiene_password_vault, true);
+  assert.equal(asistNorteRow.tiene_password_vault, true);
+
+  // Revelado bajo demanda auditado con Cache-Control: no-store
+  const revAdmin = await reqJson(`/api/superadmin/usuarios/${adminNorteRow.id}/revelar-password`, {
+    method: 'POST',
+    token: saToken
+  });
+  assert.equal(revAdmin.status, 200);
+  assert.match(revAdmin.headers.get('cache-control') || '', /no-store/i);
+  assert.equal(revAdmin.data.password_visible, 'NorteNueva2026!');
+
+  const revAsist = await reqJson(`/api/superadmin/usuarios/${asistNorteRow.id}/revelar-password`, {
+    method: 'POST',
+    token: saToken
+  });
+  assert.equal(revAsist.status, 200);
+  assert.equal(revAsist.data.password_visible, 'AsistNorte123!');
+
+  // Super-Admin no puede eliminar ni suspender al único admin activo de Taller #2
+  const delUnicoAdmin = await reqJson(`/api/superadmin/usuarios/${adminNorteRow.id}`, {
+    method: 'DELETE',
+    token: saToken
+  });
+  assert.equal(delUnicoAdmin.status, 400);
+
+  // Co-Admin no puede cambiar la contraseña del Admin Principal (P1-2)
+  const crearCoAdmin = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: t2Token,
+    body: { username: 'coadmin_norte', password: 'CoAdminPass123!', rol: 'admin' }
+  });
+  assert.equal(crearCoAdmin.status, 200);
+  const loginCoAdmin = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'coadmin_norte', password: 'CoAdminPass123!', modo: 'taller' }
+  });
+  assert.equal(loginCoAdmin.status, 200);
+  const secuestroPrincipal = await reqJson(`/api/usuarios/${adminNorteRow.id}/password`, {
+    method: 'PUT',
+    token: loginCoAdmin.data.token,
+    body: { password_nueva: 'Secuestro123!' }
+  });
+  assert.equal(secuestroPrincipal.status, 403);
 
   // 7. Super-Admin bloquea Taller #2 -> sesión activa queda bloqueada de inmediato (403) y login rechazado (403)
   const bloqRes = await reqJson(`/api/superadmin/talleres/${taller2Id}/estado`, {
@@ -1477,4 +1572,204 @@ test('Login rate limit: 6 inicios exitosos seguidos no bloquean; 5 fallidos sí 
     body: { username: 'admin', password: 'incorrecta' }
   });
   assert.equal(blocked.status, 429);
+});
+
+test('Auditoría v2.5 P1-P3: pagos en Cotización, permisos empleado (evidencias/DVI/gastos), comisión mecánico y citas reactivadas', async () => {
+  // Crear empleado temporal y mecánico con comisión propia (25%)
+  const crearEmp = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: adminToken,
+    body: { username: 'emp_audit_v25', password: 'AuditPass2026!', rol: 'empleado' }
+  });
+  assert.equal(crearEmp.status, 200);
+  const loginEmp = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'emp_audit_v25', password: 'AuditPass2026!', modo: 'taller' }
+  });
+  assert.equal(loginEmp.status, 200);
+  const empToken = loginEmp.data.token;
+
+  const mec = await reqJson('/api/mecanicos', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Maestro Comision 25', especialidad: 'Motor', porcentaje_comision: 25 }
+  });
+  assert.equal(mec.status, 201);
+
+  const mecPut = await reqJson(`/api/mecanicos/${mec.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { nombre: 'Maestro Comision 25', especialidad: 'Motor y Transmisión', porcentaje_comision: 25 }
+  });
+  assert.equal(mecPut.status, 200);
+
+  // Empleado no puede registrar gasto en categoría restringida (Nómina y Comisiones -> 403)
+  const gastoNomEmp = await reqJson('/api/gastos', {
+    method: 'POST',
+    token: empToken,
+    body: {
+      fecha: '2026-12-15',
+      categoria: 'Nómina y Comisiones',
+      concepto: 'Intento no autorizado',
+      motivo: 'Prueba RBAC',
+      monto: 500
+    }
+  });
+  assert.equal(gastoNomEmp.status, 403);
+
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Audit v25', telefono: '984-303.03/03' }
+  });
+  assert.equal(cli.status, 200);
+
+  // Teléfono duplicado con distinto separador (./) también rechazado (P3-3)
+  const cliDupSep = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Duplicado Sep', telefono: '9843030303' }
+  });
+  assert.equal(cliDupSep.status, 400);
+
+  const veh = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Kia', modelo: 'Rio', anio: 2024, placas: 'AUD-250', kilometraje: 15000 }
+  });
+  assert.equal(veh.status, 200);
+
+  // 1. Pago en Cotización debe rechazarse (400)
+  const cot = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      fecha: '2026-08-10',
+      diagnostico: 'Cotización sin aprobar',
+      estado: 'Cotización',
+      costo_mano_obra: 1000
+    }
+  });
+  assert.equal(cot.status, 200);
+  const pagoCot = await reqJson(`/api/servicios/${cot.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 500, metodo_pago: 'Efectivo', fecha: '2026-08-10' }
+  });
+  assert.equal(pagoCot.status, 400);
+
+  // 2. Orden con evidencia + comisión heredada de mecánico (25% de $1,000 = $250) y otra con 0% explícito
+  const srvMec = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      fecha: '2026-08-11',
+      diagnostico: 'Servicio con comisión de mecánico',
+      estado: 'En Proceso',
+      costo_mano_obra: 1000,
+      mecanico_asignado: 'Maestro Comision 25',
+      evidencias: [
+        {
+          url: 'https://res.cloudinary.com/demo/image/upload/v1/tutallermecanicomx/evidencias/taller_1/ev_prot.jpg',
+          public_id: 'tutallermecanicomx/evidencias/taller_1/ev_prot',
+          tipo: 'Recepción'
+        }
+      ]
+    }
+  });
+  assert.equal(srvMec.status, 200);
+
+  const srvCeroCom = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      fecha: '2026-08-11',
+      diagnostico: 'Garantía sin comisión (0% explícito)',
+      estado: 'En Proceso',
+      costo_mano_obra: 1000,
+      mecanico_asignado: 'Maestro Comision 25',
+      porcentaje_comision: '0'
+    }
+  });
+  assert.equal(srvCeroCom.status, 200);
+
+  // Reporte del 11 de agosto: comisión debe ser exactamente $250 (25% de la primera + 0% de la segunda)
+  const repAgo = await reqJson('/api/reportes/financiero?desde=2026-08-11&hasta=2026-08-11', { token: adminToken });
+  assert.equal(repAgo.status, 200);
+  assert.equal(repAgo.data.resumen.total_comisiones, 250);
+
+  // Filtro de estado inválido en reportes devuelve 400 (P2-5)
+  const repBadEstado = await reqJson('/api/reportes/financiero?estado=Inventado', { token: adminToken });
+  assert.equal(repBadEstado.status, 400);
+
+  // Empleado NO puede borrar evidencias guardadas mediante PUT /api/servicios/:id (403)
+  const empQuitarEvi = await reqJson(`/api/servicios/${srvMec.data.id}`, {
+    method: 'PUT',
+    token: empToken,
+    body: {
+      fecha: '2026-08-11',
+      diagnostico: 'Intento borrar evidencia',
+      estado: 'En Proceso',
+      costo_mano_obra: 1000,
+      evidencias: []
+    }
+  });
+  assert.equal(empQuitarEvi.status, 403);
+
+  // Admin marca Entregado; empleado NO puede modificar el DVI de una orden entregada (403)
+  await reqJson(`/api/servicios/${srvMec.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Entregado' }
+  });
+  const empDviEnt = await reqJson(`/api/servicios/${srvMec.data.id}/dvi`, {
+    method: 'PUT',
+    token: empToken,
+    body: { nivel_combustible: '1/2', puntos: [{ id: 'aceite', categoria: 'Motor', nombre: 'Aceite', estado: 'verde', nota: '' }] }
+  });
+  assert.equal(empDviEnt.status, 403);
+
+  // 3. Citas: reactivar una cita Cancelada cuando el horario ya lo ocupó otra cita -> 409 (P2-4)
+  const citaA = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'existente',
+      cliente_id: cli.data.id,
+      fecha: '2026-09-10',
+      hora: '10:00',
+      estado: 'Cancelada',
+      mecanico_asignado: 'Maestro Comision 25',
+      motivo: 'Cita originalmente cancelada'
+    }
+  });
+  assert.equal(citaA.status, 201);
+  const citaB = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'existente',
+      cliente_id: cli.data.id,
+      fecha: '2026-09-10',
+      hora: '10:00',
+      estado: 'Aprobada',
+      mecanico_asignado: 'Maestro Comision 25',
+      motivo: 'Cita que ocupa el horario'
+    }
+  });
+  assert.equal(citaB.status, 201);
+  const reactivarEmpalme = await reqJson(`/api/citas/${citaA.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Aprobada' }
+  });
+  assert.equal(reactivarEmpalme.status, 409);
+
+  // Limpiar empleado temporal
+  const listaU = await reqJson('/api/usuarios', { token: adminToken });
+  const empRow = listaU.data.find((u) => u.username === 'emp_audit_v25');
+  await reqJson(`/api/usuarios/${empRow.id}`, { method: 'DELETE', token: adminToken });
 });

@@ -257,7 +257,7 @@ router.delete('/api/superadmin/talleres/:id', verificarToken, verificarSuperAdmi
 
       const publicIds = [];
       for (const s of srvs) {
-        publicIds.push(...extraerPublicIdsEvidencias(s.evidencias));
+        publicIds.push(...extraerPublicIdsEvidencias(s.evidencias, tallerId));
       }
       const logoPid = cfgs[0]?.logo_public_id ? String(cfgs[0].logo_public_id).trim() : '';
 
@@ -284,10 +284,10 @@ router.delete('/api/superadmin/talleres/:id', verificarToken, verificarSuperAdmi
     });
 
     if (evidenciasLimpiar.length > 0) {
-      destruirEvidenciasEnLote(evidenciasLimpiar).catch(() => {});
+      destruirEvidenciasEnLote(evidenciasLimpiar, tallerId).catch(() => {});
     }
     if (logoLimpiar) {
-      destruirPublicIdSeguro(logoLimpiar, 'logo').catch(() => {});
+      destruirPublicIdSeguro(logoLimpiar, 'logo', tallerId).catch(() => {});
     }
 
     await registrarAuditoria({
@@ -309,7 +309,7 @@ router.delete('/api/superadmin/talleres/:id', verificarToken, verificarSuperAdmi
   }
 });
 
-// Listar usuarios de un taller específico (con contraseña descifrada visible SOLO para Super-Admin)
+// Listar usuarios de un taller específico (sin exponer contraseñas en claro en lote; consulta bajo demanda auditada)
 router.get('/api/superadmin/talleres/:id/usuarios', verificarToken, verificarSuperAdmin, async (req, res) => {
   const tallerId = parseInt(req.params.id, 10);
   if (Number.isNaN(tallerId) || tallerId <= 0) {
@@ -330,6 +330,7 @@ router.get('/api/superadmin/talleres/:id/usuarios', verificarToken, verificarSup
       [tallerId]
     );
 
+    res.set('Cache-Control', 'no-store');
     res.json({
       taller: {
         id: Number(tRows[0].id),
@@ -343,12 +344,51 @@ router.get('/api/superadmin/talleres/:id/usuarios', verificarToken, verificarSup
         rol: u.rol,
         es_principal: Number(u.es_principal) === 1,
         activo: Number(u.activo) !== 0,
-        password_visible: descifrarPasswordVault(u.password_enc)
+        tiene_password_vault: Boolean(descifrarPasswordVault(u.password_enc))
       }))
     });
   } catch (err) {
     console.error('Error listando usuarios de taller:', err.message);
     res.status(500).json({ error: 'No se pudieron consultar los usuarios del taller.' });
+  }
+});
+
+// Revelar contraseña de un usuario de taller bajo demanda (solo Super-Admin, no-store y auditado)
+router.post('/api/superadmin/usuarios/:id/revelar-password', verificarToken, verificarSuperAdmin, async (req, res) => {
+  const userId = parseInt(req.params.id, 10);
+  if (Number.isNaN(userId) || userId <= 0) {
+    return res.status(400).json({ error: 'ID de usuario inválido.' });
+  }
+
+  try {
+    const rows = await queryDB(
+      `SELECT id, taller_id, username, password_enc FROM usuarios WHERE id = $1 AND rol != 'superadmin'`,
+      [userId]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Usuario de taller no encontrado.' });
+    }
+    const u = rows[0];
+    const passwordVisible = descifrarPasswordVault(u.password_enc);
+
+    await registrarAuditoria({
+      req,
+      taller_id: null,
+      accion: 'SA_PASSWORD_CONSULTADA',
+      entidad: 'usuario',
+      entidad_id: userId,
+      detalle: `Super-Admin consultó la contraseña de "${u.username}" (taller #${u.taller_id}).`
+    });
+
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      id: Number(u.id),
+      username: u.username,
+      password_visible: passwordVisible
+    });
+  } catch (err) {
+    console.error('Error revelando contraseña desde superadmin:', err.message);
+    res.status(500).json({ error: 'No se pudo consultar la contraseña del usuario.' });
   }
 });
 
@@ -359,6 +399,12 @@ router.post('/api/superadmin/talleres/:id/usuarios', verificarToken, verificarSu
   const password = String(req.body.password || '');
   const rol = ['admin', 'empleado'].includes(req.body.rol) ? req.body.rol : 'empleado';
   const esPrincipal = req.body.es_principal === true || req.body.es_principal === 1 ? 1 : 0;
+  const activo =
+    req.body.activo !== undefined
+      ? req.body.activo === true || req.body.activo === 1 || req.body.activo === '1'
+        ? 1
+        : 0
+      : 1;
 
   if (Number.isNaN(tallerId) || tallerId <= 0) {
     return res.status(400).json({ error: 'ID de taller inválido.' });
@@ -387,8 +433,8 @@ router.post('/api/superadmin/talleres/:id/usuarios', verificarToken, verificarSu
     const passEnc = cifrarPasswordVault(password);
     const ins = await queryDB(
       `INSERT INTO usuarios (taller_id, username, password, rol, es_principal, activo, password_enc)
-       VALUES ($1, $2, $3, $4, $5, 1, $6) RETURNING id`,
-      [tallerId, username, hash, rol, rol === 'admin' ? esPrincipal : 0, passEnc]
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [tallerId, username, hash, rol, rol === 'admin' ? esPrincipal : 0, activo, passEnc]
     );
 
     await registrarAuditoria({
@@ -461,6 +507,21 @@ router.put('/api/superadmin/usuarios/:id', verificarToken, verificarSuperAdmin, 
       return res.status(409).json({ error: `El nombre de usuario "${username}" ya pertenece a otra cuenta.` });
     }
 
+    // Evitar dejar al taller sin ningún administrador activo
+    const eraAdminActivo = actual.rol === 'admin' && Number(actual.activo) !== 0;
+    const seguiraAdminActivo = rol === 'admin' && activo === 1;
+    if (eraAdminActivo && !seguiraAdminActivo) {
+      const otrosAdmins = await queryDB(
+        `SELECT id FROM usuarios WHERE taller_id = $1 AND rol = 'admin' AND COALESCE(activo, 1) = 1 AND id != $2 LIMIT 1`,
+        [actual.taller_id, userId]
+      );
+      if (otrosAdmins.length === 0) {
+        return res.status(400).json({
+          error: 'No puedes suspender ni quitar permisos al único administrador activo de este taller.'
+        });
+      }
+    }
+
     let hashFinal = actual.password;
     let encFinal = actual.password_enc || '';
     if (nuevaPassword) {
@@ -499,11 +560,24 @@ router.delete('/api/superadmin/usuarios/:id', verificarToken, verificarSuperAdmi
   }
 
   try {
-    const rows = await queryDB(`SELECT id, username, taller_id FROM usuarios WHERE id = $1 AND rol != 'superadmin'`, [
-      userId
-    ]);
+    const rows = await queryDB(
+      `SELECT id, username, taller_id, rol, activo FROM usuarios WHERE id = $1 AND rol != 'superadmin'`,
+      [userId]
+    );
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Usuario no encontrado.' });
+    }
+
+    if (rows[0].rol === 'admin' && Number(rows[0].activo) !== 0) {
+      const otrosAdmins = await queryDB(
+        `SELECT id FROM usuarios WHERE taller_id = $1 AND rol = 'admin' AND COALESCE(activo, 1) = 1 AND id != $2 LIMIT 1`,
+        [rows[0].taller_id, userId]
+      );
+      if (otrosAdmins.length === 0) {
+        return res.status(400).json({
+          error: 'No puedes eliminar al único administrador activo de este taller. Crea otro admin o elimina el taller completo.'
+        });
+      }
     }
 
     await execDB('DELETE FROM usuarios WHERE id = $1', [userId]);

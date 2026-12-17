@@ -159,10 +159,14 @@ if (usePostgres) {
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS logo_public_id VARCHAR(255) DEFAULT ''`,
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS tema_default VARCHAR(30) DEFAULT 'slate'`,
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS comision_mecanico_default NUMERIC(5,2) DEFAULT 0`,
-      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS google_maps_review_url TEXT DEFAULT ''`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS google_maps_review_url TEXT DEFAULT ''`
+    ];
+
+    const comandosIndices = [
       `CREATE UNIQUE INDEX IF NOT EXISTS uq_clientes_taller_telefono ON clientes(taller_id, telefono)`,
       `CREATE UNIQUE INDEX IF NOT EXISTS uq_vehiculos_taller_placas ON vehiculos(taller_id, placas)`,
       `CREATE UNIQUE INDEX IF NOT EXISTS uq_configuracion_taller ON configuracion(taller_id)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_username_lower ON usuarios(LOWER(username))`,
       `CREATE INDEX IF NOT EXISTS idx_clientes_taller ON clientes(taller_id)`,
       `CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes(nombre)`,
       `CREATE INDEX IF NOT EXISTS idx_clientes_flotilla ON clientes(es_flotilla)`,
@@ -207,14 +211,26 @@ if (usePostgres) {
       try {
         await pool.query(sql);
       } catch (err) {
-        if (sql.trim().toUpperCase().startsWith('CREATE TABLE')) {
+        const upperSql = sql.trim().toUpperCase();
+        if (upperSql.startsWith('CREATE TABLE') || (upperSql.startsWith('ALTER TABLE') && err.code !== '42701')) {
           throw err;
         }
         console.error('Aviso verificación PostgreSQL:', err.message);
       }
     }
-    console.log('PostgreSQL: Conexión, tablas multi-taller e índices verificados sin alterar datos existentes.');
+
+    // Backfill multi-taller ANTES de crear índices únicos compuestos (evita fallos en migraciones legadas con taller_id NULL)
     await asegurarMigracionMultiTaller();
+
+    for (const sql of comandosIndices) {
+      try {
+        await pool.query(sql);
+      } catch (err) {
+        console.error('Aviso creación índice PostgreSQL:', err.message);
+      }
+    }
+
+    console.log('PostgreSQL: Conexión, tablas multi-taller e índices verificados sin alterar datos existentes.');
     await crearAdminPorDefecto();
     await crearSuperAdminPorDefecto();
     await inicializarConfiguracion();
@@ -423,6 +439,7 @@ if (usePostgres) {
         db.run(`ALTER TABLE usuarios ADD COLUMN es_principal INTEGER DEFAULT 0`, () => {});
         db.run(`ALTER TABLE usuarios ADD COLUMN activo INTEGER DEFAULT 1`, () => {});
         db.run(`ALTER TABLE usuarios ADD COLUMN password_enc TEXT DEFAULT ''`, () => {});
+        db.run(`CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_username_lower ON usuarios(LOWER(username))`, () => {});
         db.run(`CREATE INDEX IF NOT EXISTS idx_usuarios_taller ON usuarios(taller_id)`, (err) => {
           if (err) return reject(err);
           asegurarMigracionMultiTaller()
@@ -448,7 +465,9 @@ if (usePostgres) {
 async function asegurarMigracionMultiTaller() {
   try {
     const talleresExist = await queryDB('SELECT id FROM talleres ORDER BY id ASC LIMIT 1');
-    if (talleresExist.length === 0) {
+    const supersExist = await queryDB(`SELECT id FROM usuarios WHERE rol = 'superadmin' LIMIT 1`);
+    // Solo crear Taller #1 en instalaciones nuevas o migraciones pre-v2.5 (cuando aún no existe superadmin)
+    if (talleresExist.length === 0 && supersExist.length === 0) {
       let nombreInicial = CONFIG_DEFAULT.nombre_taller;
       try {
         const cfg = await queryDB('SELECT nombre_taller FROM configuracion WHERE id = $1', [1]);
@@ -491,16 +510,19 @@ async function asegurarMigracionMultiTaller() {
     await execDB(`UPDATE usuarios SET activo = 1 WHERE activo IS NULL`);
     await execDB(`UPDATE usuarios SET es_principal = 0 WHERE es_principal IS NULL`);
 
-    // Asegurar que Taller #1 tenga un admin principal marcado si ya existe usuario admin
-    const principalT1 = await queryDB(
-      `SELECT id FROM usuarios WHERE taller_id = 1 AND rol = 'admin' AND es_principal = 1 LIMIT 1`
-    );
-    if (principalT1.length === 0) {
-      const primerAdmin = await queryDB(
-        `SELECT id FROM usuarios WHERE taller_id = 1 AND rol = 'admin' ORDER BY id ASC LIMIT 1`
+    // Asegurar que Taller #1 (si existe) tenga un admin principal marcado si ya existe usuario admin
+    const taller1 = await queryDB('SELECT id FROM talleres WHERE id = 1 LIMIT 1');
+    if (taller1.length > 0) {
+      const principalT1 = await queryDB(
+        `SELECT id FROM usuarios WHERE taller_id = 1 AND rol = 'admin' AND es_principal = 1 LIMIT 1`
       );
-      if (primerAdmin.length > 0) {
-        await execDB(`UPDATE usuarios SET es_principal = 1 WHERE id = $1`, [primerAdmin[0].id]);
+      if (principalT1.length === 0) {
+        const primerAdmin = await queryDB(
+          `SELECT id FROM usuarios WHERE taller_id = 1 AND rol = 'admin' ORDER BY id ASC LIMIT 1`
+        );
+        if (primerAdmin.length > 0) {
+          await execDB(`UPDATE usuarios SET es_principal = 1 WHERE id = $1`, [primerAdmin[0].id]);
+        }
       }
     }
   } catch (err) {
@@ -510,6 +532,8 @@ async function asegurarMigracionMultiTaller() {
 
 async function crearAdminPorDefecto() {
   try {
+    const taller1 = await queryDB('SELECT id FROM talleres WHERE id = 1 LIMIT 1');
+    if (taller1.length === 0) return;
     const users = await queryDB(`SELECT id FROM usuarios WHERE rol != 'superadmin' LIMIT 1`);
     if (users.length === 0) {
       const envPassword = String(process.env.ADMIN_INITIAL_PASSWORD || '').trim();
@@ -555,19 +579,35 @@ async function crearSuperAdminPorDefecto() {
     const supers = await queryDB(`SELECT id FROM usuarios WHERE rol = 'superadmin' LIMIT 1`);
     if (supers.length === 0) {
       const envPass = String(process.env.SUPERADMIN_INITIAL_PASSWORD || '').trim();
-      const passFinal = envPass || 'SuperAdmin2026!';
+      let passFinal = envPass;
+      let generadaAleatoria = false;
+
+      if (ES_PRODUCCION) {
+        if (!passFinal || passFinal === 'SuperAdmin2026!' || passFinal.length < 10) {
+          passFinal = crypto.randomBytes(15).toString('base64url');
+          generadaAleatoria = true;
+        }
+      } else if (!passFinal) {
+        passFinal = 'SuperAdmin2026!';
+      }
+
       const hash = await bcrypt.hash(passFinal, 10);
       await queryDB(
         `INSERT INTO usuarios (taller_id, username, password, rol, es_principal, activo, password_enc)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [null, SUPERADMIN_USERNAME, hash, 'superadmin', 1, 1, '']
       );
-      if (envPass) {
+      if (envPass && !generadaAleatoria) {
         console.log(`Super-Administrador creado (User: ${SUPERADMIN_USERNAME} | Contraseña definida por SUPERADMIN_INITIAL_PASSWORD).`);
+      } else if (generadaAleatoria) {
+        console.warn('========================================================================');
+        console.warn(`SUPER-ADMIN INICIAL CREADO EN PRODUCCIÓN: Usuario "${SUPERADMIN_USERNAME}"`);
+        console.warn(`Contraseña aleatoria única generada: ${passFinal}`);
+        console.warn('Define SUPERADMIN_INITIAL_PASSWORD (>= 10 caracteres) o cámbiala al iniciar sesión.');
+        console.warn('========================================================================');
       } else {
         console.warn('========================================================================');
-        console.warn(`SUPER-ADMIN INICIAL CREADO: Usuario "${SUPERADMIN_USERNAME}" | Contraseña temporal: ${passFinal}`);
-        console.warn('Inicia sesión en "Administración del Sistema" y cambia esta contraseña de inmediato.');
+        console.warn(`SUPER-ADMIN LOCAL (DEV): Usuario "${SUPERADMIN_USERNAME}" | Contraseña temporal: ${passFinal}`);
         console.warn('========================================================================');
       }
     }
@@ -578,6 +618,8 @@ async function crearSuperAdminPorDefecto() {
 
 async function inicializarConfiguracion() {
   try {
+    const taller1 = await queryDB('SELECT id FROM talleres WHERE id = 1 LIMIT 1');
+    if (taller1.length === 0) return;
     const rows = await queryDB('SELECT id FROM configuracion WHERE taller_id = $1 OR id = $1', [1]);
     if (rows.length === 0) {
       await queryDB(
@@ -603,20 +645,14 @@ async function inicializarConfiguracion() {
 }
 
 async function actualizarKilometrajeVehiculoSiMayor(vehiculoId, kmIngreso, runner = null, tallerId = null) {
-  if (!vehiculoId || !kmIngreso || kmIngreso <= 0) return;
+  const tId = parseInt(tallerId, 10);
+  if (!vehiculoId || !kmIngreso || kmIngreso <= 0 || Number.isNaN(tId) || tId <= 0) return;
   try {
     const fn = runner ? runner.query : queryDB;
-    if (tallerId) {
-      await fn(
-        'UPDATE vehiculos SET kilometraje = $1 WHERE id = $2 AND taller_id = $3 AND COALESCE(kilometraje, 0) < $4',
-        [kmIngreso, vehiculoId, tallerId, kmIngreso]
-      );
-    } else {
-      await fn(
-        'UPDATE vehiculos SET kilometraje = $1 WHERE id = $2 AND COALESCE(kilometraje, 0) < $3',
-        [kmIngreso, vehiculoId, kmIngreso]
-      );
-    }
+    await fn(
+      'UPDATE vehiculos SET kilometraje = $1 WHERE id = $2 AND taller_id = $3 AND COALESCE(kilometraje, 0) < $4',
+      [kmIngreso, vehiculoId, tId, kmIngreso]
+    );
   } catch (err) {
     console.error('Aviso actualizando kilometraje automático:', err.message);
   }

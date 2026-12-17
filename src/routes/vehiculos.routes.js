@@ -48,7 +48,8 @@ router.get('/api/vehiculos/decodificar-vin/:vin', verificarToken, verificarTalle
     const dispL = String(row.DisplacementL || '').trim();
     const cyls = String(row.EngineCylinders || '').trim();
     const fuel = String(row.FuelTypePrimary || '').trim();
-    if (dispL) motorPartes.push(`${Number(dispL).toFixed(1)}L`);
+    const dispNum = parseFloat(dispL);
+    if (dispL && Number.isFinite(dispNum) && dispNum > 0) motorPartes.push(`${dispNum.toFixed(1)}L`);
     if (cyls) motorPartes.push(`${cyls} Cil.`);
     if (fuel) motorPartes.push(fuel);
     const motor = motorPartes.join(' · ').slice(0, 100);
@@ -204,7 +205,7 @@ router.delete('/api/vehiculos/:id', verificarToken, verificarAdmin, async (req, 
         if (Number(s.stock_descontado) === 1) {
           mapasDevolver.push(extraerMapaCantidadesInventario(s.refacciones));
         }
-        publicIds.push(...extraerPublicIdsEvidencias(s.evidencias));
+        publicIds.push(...extraerPublicIdsEvidencias(s.evidencias, req.tallerId));
       }
 
       const mapaTotal = combinarMapasInventario(mapasDevolver);
@@ -216,7 +217,7 @@ router.delete('/api/vehiculos/:id', verificarToken, verificarAdmin, async (req, 
       return { publicIdsLimpiar: publicIds, placas: vehRows[0].placas };
     });
 
-    destruirEvidenciasEnLote(publicIdsLimpiar).catch(() => {});
+    destruirEvidenciasEnLote(publicIdsLimpiar, req.tallerId).catch(() => {});
     await registrarAuditoria({
       req,
       accion: 'VEHICULO_ELIMINADO',

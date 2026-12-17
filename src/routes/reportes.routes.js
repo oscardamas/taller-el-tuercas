@@ -24,6 +24,9 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
   if (hastaRaw && !esFechaISOSimple(hastaRaw)) {
     return res.status(400).json({ error: 'Fecha "hasta" inválida. Usa formato AAAA-MM-DD.' });
   }
+  if (estado && estado !== 'todos' && !ESTADOS_VALIDOS.includes(estado)) {
+    return res.status(400).json({ error: 'Estado de filtro inválido.' });
+  }
 
   const condiciones = ['s.taller_id = $1'];
   const params = [req.tallerId];
@@ -110,8 +113,9 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
     : 'FROM gastos_taller g';
 
   try {
-    const [cfgRows, ordenes, pagosRows, gastosRows] = await Promise.all([
+    const [cfgRows, mecsRows, ordenes, pagosRows, gastosRows] = await Promise.all([
       queryDB('SELECT comision_mecanico_default FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]),
+      queryDB('SELECT nombre, porcentaje_comision FROM mecanicos WHERE taller_id = $1', [req.tallerId]),
       queryDB(
         `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
                 s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
@@ -147,6 +151,12 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
     ]);
 
     const comisionDefault = Number(cfgRows[0]?.comision_mecanico_default) || 0;
+    const comisionPorMecanico = new Map();
+    (Array.isArray(mecsRows) ? mecsRows : []).forEach((m) => {
+      const clave = String(m.nombre || '').trim().toLowerCase();
+      const pct = Number(m.porcentaje_comision) || 0;
+      if (clave && pct > 0) comisionPorMecanico.set(clave, pct);
+    });
 
     let totalIngresos = 0;
     let totalPiezas = 0;
@@ -217,8 +227,12 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         const segs = calcularSegundosTotalesServicio(o, ahoraMs);
         totalSegundosTrabajados += segs;
 
-        const pctOrden = Number(o.porcentaje_comision) || 0;
-        const pctEfectivo = pctOrden > 0 ? pctOrden : comisionDefault;
+        const mecClave = String(o.mecanico_asignado || '').trim().toLowerCase();
+        const pctOrdenRaw = Number(o.porcentaje_comision) || 0;
+        const pctMecanico = mecClave ? comisionPorMecanico.get(mecClave) || 0 : 0;
+        // -1 = 0% explícito (sin comisión); >0 = override por orden; 0 = hereda % del mecánico o default del taller
+        const pctEfectivo =
+          pctOrdenRaw < 0 ? 0 : pctOrdenRaw > 0 ? pctOrdenRaw : pctMecanico > 0 ? pctMecanico : comisionDefault;
         const comisionOrden = (obra * pctEfectivo) / 100;
         totalComisiones += comisionOrden;
 
@@ -329,8 +343,12 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
     }));
     const totalGastos = gastosPorCategoria.reduce((acc, g) => acc + g.total, 0);
     const cantidadGastos = gastosPorCategoria.reduce((acc, g) => acc + g.cantidad, 0);
+    const gastosNominaComisiones =
+      gastosPorCategoria.find((g) => g.categoria === 'Nómina y Comisiones')?.total || 0;
+    // Evita doble conteo si las comisiones ya se registraron como gasto en "Nómina y Comisiones"
+    const comisionesPendientesAdicionales = Math.max(0, totalComisiones - gastosNominaComisiones);
     const utilidadNetaCaja = totalCobrado - totalGastos;
-    const utilidadOperativa = totalIngresos - totalGastos - totalComisiones;
+    const utilidadOperativa = totalIngresos - totalGastos - comisionesPendientesAdicionales;
     const detalleTruncado = ordenes.length > MAX_ORDENES_REPORTE_DETALLE;
     const ordenesDetalle = detalleTruncado ? ordenes.slice(0, MAX_ORDENES_REPORTE_DETALLE) : ordenes;
 
@@ -351,6 +369,7 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         utilidad_neta_caja: Number(utilidadNetaCaja.toFixed(2)),
         utilidad_operativa: Number(utilidadOperativa.toFixed(2)),
         total_comisiones: Number(totalComisiones.toFixed(2)),
+        comisiones_en_gastos: Number(gastosNominaComisiones.toFixed(2)),
         comision_default_pct: comisionDefault,
         total_horas_trabajadas: Number((totalSegundosTrabajados / 3600).toFixed(2)),
         total_registros_filtrados: ordenes.length,

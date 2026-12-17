@@ -1,6 +1,11 @@
 // Ajuste de stock atómico y transaccional aislado por taller_id (evita stock negativo y cruce entre talleres)
-async function ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo, tallerId = 1) {
-  const tId = Number(tallerId) || 1;
+async function ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo, tallerId) {
+  const tId = parseInt(tallerId, 10);
+  if (Number.isNaN(tId) || tId <= 0) {
+    const err = new Error('Identificador de taller inválido para ajuste de inventario.');
+    err.statusCode = 400;
+    throw err;
+  }
   const ids = Array.from(new Set([...mapaAnterior.keys(), ...mapaNuevo.keys()])).sort((a, b) => a - b);
   if (ids.length === 0) return;
 

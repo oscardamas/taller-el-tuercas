@@ -7,6 +7,7 @@ const {
   extraerPublicIdsEvidencias,
   normalizarRFC,
   normalizarDigitosTelefono,
+  SQL_TELEFONO_NORMALIZADO,
   escaparLike,
   parseEnteroNoNegativo,
   parseNumeroNoNegativo
@@ -14,8 +15,6 @@ const {
 const { ajustarStockInventarioTx } = require('../services/inventory.service');
 const { destruirEvidenciasEnLote } = require('../services/cloudinary.service');
 const { registrarAuditoria } = require('../services/audit.service');
-
-const SQL_TELEFONO_NORMALIZADO = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telefono, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '+', '')`;
 
 const router = express.Router();
 
@@ -453,7 +452,7 @@ router.delete('/api/clientes/:id', verificarToken, verificarAdmin, async (req, r
         if (Number(s.stock_descontado) === 1) {
           mapasDevolver.push(extraerMapaCantidadesInventario(s.refacciones));
         }
-        publicIds.push(...extraerPublicIdsEvidencias(s.evidencias));
+        publicIds.push(...extraerPublicIdsEvidencias(s.evidencias, req.tallerId));
       }
 
       const mapaTotal = combinarMapasInventario(mapasDevolver);
@@ -465,7 +464,7 @@ router.delete('/api/clientes/:id', verificarToken, verificarAdmin, async (req, r
       return { publicIdsLimpiar: publicIds, nombreEliminado: clientes[0].nombre };
     });
 
-    destruirEvidenciasEnLote(publicIdsLimpiar).catch(() => {});
+    destruirEvidenciasEnLote(publicIdsLimpiar, req.tallerId).catch(() => {});
     await registrarAuditoria({
       req,
       accion: 'CLIENTE_ELIMINADO',

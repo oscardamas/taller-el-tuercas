@@ -207,7 +207,8 @@ import {
   guardarUsuarioSa,
   eliminarUsuarioSa,
   cargarAuditoriaSuperAdmin,
-  cargarAuditoriaSuperAdminDebounced
+  cargarAuditoriaSuperAdminDebounced,
+  limpiarCachePasswordsSa
 } from './superadmin.js';
 import {
   registrarOnOnboardingCompletado,
@@ -217,7 +218,8 @@ import {
   retrocederPasoOnboarding,
   agregarMecanicoOnboarding,
   eliminarMecanicoOnboarding,
-  finalizarOnboarding
+  finalizarOnboarding,
+  limpiarLogoTemporalOnboarding
 } from './onboarding.js';
 
 // Aplicar tema de inmediato para evitar parpadeos al cargar
@@ -246,6 +248,8 @@ registrarOnDviGuardado(async () => {
 registrarHookCierreModales(() => {
   limpiarEvidenciasTemporalesSiCancelado();
   limpiarLogoTemporalSiNoGuardado();
+  limpiarLogoTemporalOnboarding();
+  limpiarCachePasswordsSa();
 });
 
 registrarHandlersVista({
@@ -351,7 +355,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-sa-nuevo-taller')?.addEventListener('click', () => abrirModalSaTaller());
   document.getElementById('btn-sa-actualizar')?.addEventListener('click', cargarPanelSuperAdmin);
   document.getElementById('btn-sa-cambiar-pass')?.addEventListener('click', abrirModalCambiarPassword);
-  document.getElementById('btn-sa-logout')?.addEventListener('click', cerrarSesion);
+  document.getElementById('btn-sa-logout')?.addEventListener('click', () => cerrarSesion());
   document.getElementById('sa-filtro-estado')?.addEventListener('change', renderizarTablaTalleres);
   document.getElementById('sa-filtro-buscar')?.addEventListener('input', renderizarTablaTalleres);
   document.getElementById('sa-audit-buscar')?.addEventListener('input', cargarAuditoriaSuperAdminDebounced);
@@ -363,11 +367,19 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-onb-anterior')?.addEventListener('click', retrocederPasoOnboarding);
   document.getElementById('btn-onb-siguiente')?.addEventListener('click', avanzarPasoOnboarding);
   document.getElementById('btn-onb-add-mec')?.addEventListener('click', agregarMecanicoOnboarding);
-  document.getElementById('btn-onb-logout')?.addEventListener('click', cerrarSesion);
-  document.getElementById('btn-onb-espera-logout')?.addEventListener('click', cerrarSesion);
+  ['onb-mec-nombre', 'onb-mec-especialidad', 'onb-mec-comision'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        agregarMecanicoOnboarding();
+      }
+    });
+  });
+  document.getElementById('btn-onb-logout')?.addEventListener('click', () => cerrarSesion());
+  document.getElementById('btn-onb-espera-logout')?.addEventListener('click', () => cerrarSesion());
 
   // --- BOTONES FIJOS DE BARRA Y MODALES ---
-  document.getElementById('btn-logout')?.addEventListener('click', cerrarSesion);
+  document.getElementById('btn-logout')?.addEventListener('click', () => cerrarSesion());
   document.getElementById('btn-admin-usuarios')?.addEventListener('click', abrirModalUsuarios);
   document.getElementById('btn-admin-config')?.addEventListener('click', abrirModalConfigTaller);
   document.getElementById('btn-cambiar-password')?.addEventListener('click', abrirModalCambiarPassword);

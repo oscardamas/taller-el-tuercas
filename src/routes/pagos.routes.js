@@ -96,6 +96,12 @@ router.post('/api/servicios/:id/pagos', verificarToken, verificarTaller, async (
         throw err;
       }
 
+      if (srvs[0].estado === 'Cotización' || srvs[0].estado === 'Cancelado') {
+        const err = new Error('No se pueden registrar pagos en una Cotización. Aprueba primero la orden a "En Proceso".');
+        err.statusCode = 400;
+        throw err;
+      }
+
       const pagosPrev = await tx.query(
         'SELECT monto FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2',
         [srvId, req.tallerId]

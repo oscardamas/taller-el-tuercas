@@ -11,7 +11,13 @@ import {
   comprimirImagenArchivo
 } from './utils.js';
 import { fetchSeguro } from './api.js';
-import { aplicarTema, cerrarModales, mostrarToast } from './ui.js';
+import {
+  aplicarTema,
+  aplicarTemaParaTallerActual,
+  tieneTemaGuardadoTallerActual,
+  cerrarModales,
+  mostrarToast
+} from './ui.js';
 import { cargarListaMecanicos } from './mecanicos.js';
 
 export async function cargarConfiguracionPublica() {
@@ -34,9 +40,7 @@ export async function cargarConfiguracionMiTaller() {
     if (!res.ok) return;
     const cfg = await leerJsonSeguro(res);
     aplicarBrandingTaller(cfg);
-    if (!localStorage.getItem('taller_tema') && cfg.tema_default) {
-      aplicarTema(cfg.tema_default, false);
-    }
+    aplicarTemaParaTallerActual(cfg.tema_default);
   } catch (e) {
     console.warn('No se pudo cargar la configuración del taller actual.');
   }
@@ -70,7 +74,14 @@ export function aplicarBrandingTaller(cfg = {}) {
   document.title = `${nombre} - Gestión Automotriz`;
 
   const loginSub = document.getElementById('login-taller-subtitulo');
-  if (loginSub) loginSub.innerText = `${nombre} — Panel Administrativo`;
+  if (loginSub && state.loginModo !== 'superadmin') {
+    loginSub.innerText = 'Ingresa tus credenciales para acceder automáticamente a tu taller';
+  }
+
+  const footerBrand = document.getElementById('app-footer-brand');
+  if (footerBrand) {
+    footerBrand.textContent = `${nombre.toUpperCase()} — ${(state.configTallerGlobal.dominio_app || 'GESTIÓN AUTOMOTRIZ').toUpperCase()}`;
+  }
 
   const loginLogo = document.getElementById('login-logo-img');
   if (loginLogo) {
@@ -198,7 +209,7 @@ export async function cargarMecanicosConfig() {
       .map(
         (m) => `
         <div class="ref-item" style="padding: 6px 10px;">
-          <span>👨‍🔧 <strong>${escapeHtml(m.nombre)}</strong>${m.especialidad ? ` <small style="color: var(--text-muted);">· ${escapeHtml(m.especialidad)}</small>` : ''}</span>
+          <span>👨‍🔧 <strong>${escapeHtml(m.nombre)}</strong>${m.especialidad ? ` <small style="color: var(--text-muted);">· ${escapeHtml(m.especialidad)}</small>` : ''}${Number(m.porcentaje_comision) > 0 ? ` <span class="plate-pill">${Number(m.porcentaje_comision)}% com.</span>` : ''}</span>
           <button type="button" class="ref-item-btn-del" data-action="cfg-del-mecanico" data-mecanico-id="${Number(m.id)}">Quitar</button>
         </div>
       `
@@ -279,8 +290,9 @@ export async function subirLogoTaller() {
     let nombreFinal = archivo.name || `logo_${Date.now()}.png`;
 
     if (!state.infraConfigGlobal.cloudinaryActivo && archivo.size > 400 * 1024) {
-      archivoFinal = await comprimirImagenArchivo(archivo, 520, 0.8);
-      nombreFinal = `logo_${Date.now()}.jpg`;
+      archivoFinal = await comprimirImagenArchivo(archivo, 520, 0.82, { preservarTransparencia: true });
+      const ext = archivoFinal.type === 'image/webp' ? 'webp' : archivoFinal.type === 'image/png' ? 'png' : 'jpg';
+      nombreFinal = `logo_${Date.now()}.${ext}`;
     }
 
     const formData = new FormData();
@@ -363,7 +375,7 @@ export async function guardarConfigTaller(e) {
     if (res.ok) {
       state.logoSubidoEnSesionPublicId = '';
       aplicarBrandingTaller(data.config || payload);
-      if (!localStorage.getItem('taller_tema')) {
+      if (!tieneTemaGuardadoTallerActual()) {
         aplicarTema(state.configTallerGlobal.tema_default, false);
       }
       cerrarModales();

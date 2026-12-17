@@ -7,7 +7,27 @@ export function normalizarTema(tema) {
 export const ESTADOS_PATIO_KANBAN = ['Cotización', 'En Proceso', 'Completado'];
 export const ESTADOS_PATIO_TODOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
 export const ESTADO_FILTRO_LIMIT = 20;
-export const DOMINIO_TALLER = 'www.tutallermecanicomx.com';
+export const DOMINIO_TALLER = 'tutallermecanicomx.com';
+
+export function crearConfigTallerDefault() {
+  return {
+    nombre_taller: 'Tu Taller Mecánico',
+    subtitulo: 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ',
+    telefono: '',
+    direccion: '',
+    rfc: '',
+    razon_social: '',
+    regimen_fiscal: '',
+    codigo_postal_fiscal: '',
+    logo_url: '',
+    logo_public_id: '',
+    tema_default: 'slate',
+    comision_mecanico_default: 0,
+    google_maps_review_url: '',
+    codigo_pais_whatsapp: '52',
+    dominio_app: DOMINIO_TALLER
+  };
+}
 
 export const state = {
   token: localStorage.getItem('taller_token'),
@@ -85,23 +105,7 @@ export const state = {
     cloudinaryActivo: false
   },
 
-  configTallerGlobal: {
-    nombre_taller: 'Tu Taller Mecánico',
-    subtitulo: 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ — TUTALLERMECANICOMX.COM',
-    telefono: '',
-    direccion: '',
-    rfc: '',
-    razon_social: '',
-    regimen_fiscal: '',
-    codigo_postal_fiscal: '',
-    logo_url: '',
-    logo_public_id: '',
-    tema_default: 'slate',
-    comision_mecanico_default: 0,
-    google_maps_review_url: '',
-    codigo_pais_whatsapp: '52',
-    dominio_app: 'tutallermecanicomx.com'
-  },
+  configTallerGlobal: crearConfigTallerDefault(),
   iniciandoAltaFlotilla: false,
 
   vistaActual: 'vista-menu',
@@ -166,8 +170,16 @@ export function resetearEstadoSesion() {
   state.patioDragEstadoOrigen = null;
   state.inventarioGlobal = [];
   state.servicioEditandoStockOriginal = new Map();
+  state.infraConfigGlobal = {
+    baseDatos: 'Verificando...',
+    cloudinaryActivo: false
+  };
+  state.configTallerGlobal = crearConfigTallerDefault();
+  state.iniciandoAltaFlotilla = false;
+  state.loginModo = 'taller';
   state.vistaActual = 'vista-menu';
   state.vistaAnterior = 'vista-menu';
   localStorage.removeItem('taller_token');
   localStorage.removeItem('taller_rol');
+  localStorage.removeItem('taller_last_id');
 }
