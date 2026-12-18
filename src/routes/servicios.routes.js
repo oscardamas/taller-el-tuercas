@@ -337,6 +337,35 @@ router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) 
   }
 });
 
+async function validarLiquidacionParaEntregaTx(tx, { srvId, vehiculoId, tallerId, estadoActual, estadoNuevo, costoTotal }) {
+  if (estadoNuevo !== 'Entregado' || estadoActual === 'Entregado') return;
+  const totalOrden = Number((Number(costoTotal) || 0).toFixed(2));
+  if (totalOrden <= 0.009) return;
+
+  const cliRows = await tx.query(
+    `SELECT COALESCE(c.es_flotilla, 0) AS es_flotilla
+     FROM vehiculos v
+     JOIN clientes c ON c.id = v.cliente_id
+     WHERE v.id = $1 AND v.taller_id = $2`,
+    [vehiculoId, tallerId]
+  );
+  if (Number(cliRows[0]?.es_flotilla) === 1) return;
+
+  const pagosRows = await tx.query(
+    'SELECT COALESCE(SUM(monto), 0) AS total_pagado FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2',
+    [srvId, tallerId]
+  );
+  const totalPagado = Number((Number(pagosRows[0]?.total_pagado) || 0).toFixed(2));
+  const saldoPendiente = Number((totalOrden - totalPagado).toFixed(2));
+  if (saldoPendiente > 0.009) {
+    const err = new Error(
+      `No puedes pasar esta orden a Entregado porque el cliente tiene un saldo pendiente de $${saldoPendiente.toFixed(2)}. Liquida el pago primero (solo Flotillas / Empresas pueden entregarse con saldo pendiente).`
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+}
+
 // Editar orden de servicio / cotización (aislado a req.tallerId)
 router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, res) => {
   const esAdmin = req.usuario?.rol === 'admin';
@@ -439,6 +468,15 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
         err.statusCode = 400;
         throw err;
       }
+
+      await validarLiquidacionParaEntregaTx(tx, {
+        srvId,
+        vehiculoId: ordenActual.vehiculo_id,
+        tallerId: req.tallerId,
+        estadoActual: ordenActual.estado,
+        estadoNuevo: estado,
+        costoTotal: nuevoTotal
+      });
 
       const porcentaje_comision = esAdmin
         ? parseComisionOrden(req.body.porcentaje_comision)
@@ -558,8 +596,8 @@ router.put('/api/servicios/:id/estado', verificarToken, verificarTaller, async (
 
     await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
-        : 'SELECT id, estado, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2';
+        ? 'SELECT id, vehiculo_id, estado, costo_piezas, costo_mano_obra, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+        : 'SELECT id, vehiculo_id, estado, costo_piezas, costo_mano_obra, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2';
 
       const existentes = await tx.query(selectSql, [srvId, req.tallerId]);
       if (existentes.length === 0) {
@@ -586,6 +624,16 @@ router.put('/api/servicios/:id/estado', verificarToken, verificarTaller, async (
           throw err;
         }
       }
+
+      const costoTotalOrden = Number(((Number(ordenActual.costo_piezas) || 0) + (Number(ordenActual.costo_mano_obra) || 0)).toFixed(2));
+      await validarLiquidacionParaEntregaTx(tx, {
+        srvId,
+        vehiculoId: ordenActual.vehiculo_id,
+        tallerId: req.tallerId,
+        estadoActual: ordenActual.estado,
+        estadoNuevo: estado,
+        costoTotal: costoTotalOrden
+      });
 
       const anteriorDescontado = Number(ordenActual.stock_descontado) === 1;
 

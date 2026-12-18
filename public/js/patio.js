@@ -337,7 +337,9 @@ export function renderizarTableroKanban() {
               ? '<span style="color: var(--kpi-green); font-size: 0.72rem; font-weight: 700;">💵 Pagado</span>'
               : pagado > 0
                 ? `<span style="color: var(--kpi-amber); font-size: 0.72rem; font-weight: 700;">Resta ${formatearMoneda(saldo)}</span>`
-                : '';
+                : item.estado === 'Completado'
+                  ? `<span style="color: var(--danger-text, #ef4444); font-size: 0.72rem; font-weight: 700;">Por pagar ${formatearMoneda(saldo)}</span>`
+                  : '';
         }
 
         let btnWhatsApp = '';
@@ -354,9 +356,14 @@ export function renderizarTableroKanban() {
           btnWhatsApp = `<a href="${urlListo}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp" title="Avisar al cliente que su auto está listo" data-stop-propagation="true">💬 Auto listo</a>`;
         }
 
-        const btnSiguiente = accionSig
-          ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}" data-stop-propagation="true">${accionSig.etiqueta}</button>`
-          : '';
+        const bloqueadoPorSaldo =
+          item.estado === 'Completado' && !item.es_flotilla && saldo > 0.009;
+
+        const btnSiguiente = bloqueadoPorSaldo
+          ? `<button type="button" class="btn btn-sm btn-secondary" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}" data-stop-propagation="true" title="Liquida el saldo pendiente (${formatearMoneda(saldo)}) antes de pasar a Entregado. Solo Flotillas / Empresas pueden entregarse con saldo pendiente.">🔒 Liquidar saldo</button>`
+          : accionSig
+            ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}" data-stop-propagation="true">${accionSig.etiqueta}</button>`
+            : '';
 
         return `
           <article class="kanban-card" draggable="true" data-servicio-id="${Number(item.servicio_id)}" data-estado-actual="${escapeHtml(item.estado)}" data-action="ir-historial-vehiculo" data-cliente-id="${Number(item.cliente_id)}" data-vehiculo-id="${Number(item.vehiculo_id)}">

@@ -1053,7 +1053,13 @@ test('Integridad Comercial P0/P1: RBAC financiero, flujo de caja real por fecha 
   });
   assert.equal(revertCotMal.status, 400);
 
-  // Admin marca Entregado; empleado NO puede modificar ni revertir una orden ya Entregado (403)
+  // Admin liquida saldo pendiente ($400 restantes de $1,000) y marca Entregado; empleado NO puede modificar ni revertir una orden ya Entregado (403)
+  const liquidarEmp = await reqJson(`/api/servicios/${srvEmp.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 400, metodo_pago: 'Efectivo', notas: 'Liquidación previa a entrega' }
+  });
+  assert.equal(liquidarEmp.status, 200);
   const marcarEnt = await reqJson(`/api/servicios/${srvEmp.data.id}/estado`, {
     method: 'PUT',
     token: adminToken,
@@ -1719,12 +1725,19 @@ test('Auditoría v2.5 P1-P3: pagos en Cotización, permisos empleado (evidencias
   });
   assert.equal(empQuitarEvi.status, 403);
 
-  // Admin marca Entregado; empleado NO puede modificar el DVI de una orden entregada (403)
-  await reqJson(`/api/servicios/${srvMec.data.id}/estado`, {
+  // Admin liquida saldo y marca Entregado; empleado NO puede modificar el DVI de una orden entregada (403)
+  const liqMec = await reqJson(`/api/servicios/${srvMec.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 1000, metodo_pago: 'Efectivo', notas: 'Liquidación previa a entrega' }
+  });
+  assert.equal(liqMec.status, 200);
+  const entMec = await reqJson(`/api/servicios/${srvMec.data.id}/estado`, {
     method: 'PUT',
     token: adminToken,
     body: { estado: 'Entregado' }
   });
+  assert.equal(entMec.status, 200);
   const empDviEnt = await reqJson(`/api/servicios/${srvMec.data.id}/dvi`, {
     method: 'PUT',
     token: empToken,
@@ -1772,4 +1785,111 @@ test('Auditoría v2.5 P1-P3: pagos en Cotización, permisos empleado (evidencias
   const listaU = await reqJson('/api/usuarios', { token: adminToken });
   const empRow = listaU.data.find((u) => u.username === 'emp_audit_v25');
   await reqJson(`/api/usuarios/${empRow.id}`, { method: 'DELETE', token: adminToken });
+});
+
+test('Patio Completado -> Entregado: bloquea cliente tradicional con saldo pendiente y permite Flotillas/Empresas', async () => {
+  // 1. Cliente tradicional (es_flotilla = 0)
+  const cliTrad = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Tradicional Saldo', telefono: '9981112233', es_flotilla: false }
+  });
+  assert.equal(cliTrad.status, 200);
+
+  const vehTrad = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cliTrad.data.id, marca: 'Nissan', modelo: 'Versa', anio: 2022, placas: 'TRD-101' }
+  });
+  assert.equal(vehTrad.status, 200);
+
+  const srvTrad = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: vehTrad.data.id,
+      fecha: '2026-12-17',
+      diagnostico: 'Frenos delanteros',
+      estado: 'Completado',
+      costo_mano_obra: 1200
+    }
+  });
+  assert.equal(srvTrad.status, 200);
+
+  // Abono parcial ($500 de $1,200) -> todavía hay saldo pendiente ($700)
+  const abono = await reqJson(`/api/servicios/${srvTrad.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 500, metodo_pago: 'Efectivo' }
+  });
+  assert.equal(abono.status, 200);
+
+  // Intentar pasar a Entregado vía PUT /:id/estado -> 400
+  const bloqEstado = await reqJson(`/api/servicios/${srvTrad.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Entregado' }
+  });
+  assert.equal(bloqEstado.status, 400);
+  assert.match(bloqEstado.data.error, /saldo pendiente/i);
+
+  // Intentar pasar a Entregado vía PUT /:id -> 400
+  const bloqPut = await reqJson(`/api/servicios/${srvTrad.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { fecha: '2026-12-17', diagnostico: 'Frenos delanteros', estado: 'Entregado', costo_mano_obra: 1200 }
+  });
+  assert.equal(bloqPut.status, 400);
+  assert.match(bloqPut.data.error, /saldo pendiente/i);
+
+  // Liquidar el resto ($700) -> ahora SÍ puede pasar a Entregado (200)
+  const liqResto = await reqJson(`/api/servicios/${srvTrad.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 700, metodo_pago: 'Transferencia' }
+  });
+  assert.equal(liqResto.status, 200);
+
+  const okTrad = await reqJson(`/api/servicios/${srvTrad.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Entregado' }
+  });
+  assert.equal(okTrad.status, 200);
+
+  // 2. Cliente Flotilla / Empresa (es_flotilla = 1) con saldo pendiente -> SÍ puede pasar a Entregado
+  const cliEmp = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Transportes Caribe SA', telefono: '9984445566', es_flotilla: true, limite_credito: 25000 }
+  });
+  assert.equal(cliEmp.status, 200);
+
+  const vehEmp = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cliEmp.data.id, marca: 'Toyota', modelo: 'Hiace', anio: 2023, placas: 'FLT-202' }
+  });
+  assert.equal(vehEmp.status, 200);
+
+  const srvFlot = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: vehEmp.data.id,
+      fecha: '2026-12-17',
+      diagnostico: 'Servicio mayor flotilla',
+      estado: 'Completado',
+      costo_mano_obra: 3500
+    }
+  });
+  assert.equal(srvFlot.status, 200);
+
+  // Sin ningún pago, flotilla SÍ puede pasar a Entregado (200)
+  const okFlot = await reqJson(`/api/servicios/${srvFlot.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Entregado' }
+  });
+  assert.equal(okFlot.status, 200);
 });
