@@ -246,7 +246,7 @@ router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) 
   const trabajo_realizado = String(req.body.trabajo_realizado || '').trim().slice(0, 2000);
   const refaccionesEntrada = sanitizarRefaccionesLista(req.body.refacciones, 100);
   const costo_mano_obra = parseNumeroNoNegativo(req.body.costo_mano_obra, 0);
-  const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
+  const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'Cotización';
   const evidencias = sanitizarEvidencias(req.body.evidencias, 20, req.tallerId);
   const kilometraje_ingreso = parseEnteroNoNegativo(req.body.kilometraje_ingreso, 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
@@ -283,6 +283,32 @@ router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) 
       if (vehs.length === 0) {
         const err = new Error('El vehículo seleccionado no existe en tu taller.');
         err.statusCode = 404;
+        throw err;
+      }
+
+      // Bloquear nueva orden si el mismo vehículo ya tiene otra orden por pagar (saldo pendiente > $0.00)
+      const ordenesPrevias = await tx.query(
+        `SELECT s.id, s.estado,
+                (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) AS total_orden,
+                COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0) AS total_pagado
+         FROM servicios s
+         WHERE s.taller_id = $1 AND s.vehiculo_id = $2 AND s.estado != 'Cotización'
+         ORDER BY s.id DESC`,
+        [req.tallerId, vehiculo_id]
+      );
+      const ordenConSaldo = ordenesPrevias.find((o) => {
+        const totalO = Number((Number(o.total_orden) || 0).toFixed(2));
+        const pagadoO = Number((Number(o.total_pagado) || 0).toFixed(2));
+        return totalO - pagadoO > 0.009;
+      });
+      if (ordenConSaldo) {
+        const saldoPend = Number(
+          ((Number(ordenConSaldo.total_orden) || 0) - (Number(ordenConSaldo.total_pagado) || 0)).toFixed(2)
+        );
+        const err = new Error(
+          `No se puede crear una nueva orden para este vehículo porque la orden #${ordenConSaldo.id} (${ordenConSaldo.estado}) tiene un saldo pendiente por pagar de $${saldoPend.toFixed(2)}. Liquida primero esa orden.`
+        );
+        err.statusCode = 400;
         throw err;
       }
 
@@ -376,7 +402,7 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
   const trabajo_realizado = String(req.body.trabajo_realizado || '').trim().slice(0, 2000);
   const refaccionesEntrada = sanitizarRefaccionesLista(req.body.refacciones, 100);
   const costo_mano_obra = parseNumeroNoNegativo(req.body.costo_mano_obra, 0);
-  const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'En Proceso';
+  const estado = ESTADOS_VALIDOS.includes(req.body.estado) ? req.body.estado : 'Cotización';
   const evidencias = sanitizarEvidencias(req.body.evidencias, 20, req.tallerId);
   const kilometraje_ingreso = parseEnteroNoNegativo(req.body.kilometraje_ingreso, 0);
   const mecanico_asignado = String(req.body.mecanico_asignado || '').trim().slice(0, 120);
@@ -457,7 +483,9 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
       const nuevoTotal = Number((costo_piezas + costo_mano_obra).toFixed(2));
 
       if (totalPagado > 0 && estado === 'Cotización') {
-        const err = new Error('No puedes cambiar a Cotización una orden que ya tiene pagos registrados.');
+        const err = new Error(
+          `No puedes cambiar a Cotización la orden #${srvId} porque tiene $${totalPagado.toFixed(2)} en pagos registrados. Elimina primero los pagos en 💳 Pagos.`
+        );
         err.statusCode = 400;
         throw err;
       }
@@ -618,8 +646,11 @@ router.put('/api/servicios/:id/estado', verificarToken, verificarTaller, async (
           'SELECT COALESCE(SUM(monto), 0) AS total_pagado FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2',
           [srvId, req.tallerId]
         );
-        if ((Number(pagosSumRows[0]?.total_pagado) || 0) > 0) {
-          const err = new Error('No puedes regresar a Cotización una orden que ya tiene pagos registrados.');
+        const pagosTot = Number((Number(pagosSumRows[0]?.total_pagado) || 0).toFixed(2));
+        if (pagosTot > 0) {
+          const err = new Error(
+            `No puedes regresar a Cotización la orden #${srvId} porque tiene $${pagosTot.toFixed(2)} en pagos registrados. Elimina primero los pagos en 💳 Pagos.`
+          );
           err.statusCode = 400;
           throw err;
         }
@@ -769,6 +800,12 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
         }
       }
 
+      // Limpieza explícita de pagos y desvinculación de gastos antes de eliminar la orden (sin depender solo de FK CASCADE)
+      await tx.exec('DELETE FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2', [srvId, req.tallerId]);
+      await tx.exec('UPDATE gastos_taller SET servicio_id = NULL WHERE servicio_id = $1 AND taller_id = $2', [
+        srvId,
+        req.tallerId
+      ]);
       await tx.exec('DELETE FROM servicios WHERE id = $1 AND taller_id = $2', [srvId, req.tallerId]);
       return extraerPublicIdsEvidencias(orden.evidencias, req.tallerId);
     });

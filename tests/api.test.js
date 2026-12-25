@@ -597,18 +597,30 @@ test('Patio Entregado: filtrar por_pagar (sin pago o abono parcial) vs pagado (l
   });
   assert.equal(cli.status, 200);
 
-  const veh = await reqJson('/api/vehiculos', {
+  const veh1 = await reqJson('/api/vehiculos', {
     method: 'POST',
     token: adminToken,
     body: { cliente_id: cli.data.id, marca: 'Ford', modelo: 'Ranger', anio: 2023, placas: 'PAGO-001', kilometraje: 12000 }
   });
-  assert.equal(veh.status, 200);
+  assert.equal(veh1.status, 200);
+  const veh2 = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Ford', modelo: 'Lobo', anio: 2022, placas: 'PAGO-002', kilometraje: 18000 }
+  });
+  assert.equal(veh2.status, 200);
+  const veh3 = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Ford', modelo: 'Escape', anio: 2021, placas: 'PAGO-003', kilometraje: 24000 }
+  });
+  assert.equal(veh3.status, 200);
 
   // Orden 1: Entregado sin pagar ($1000)
   const sPend = await reqJson('/api/servicios', {
     method: 'POST',
     token: adminToken,
-    body: { vehiculo_id: veh.data.id, diagnostico: 'Frenos sin pagar', estado: 'Entregado', costo_mano_obra: 1000 }
+    body: { vehiculo_id: veh1.data.id, diagnostico: 'Frenos sin pagar', estado: 'Entregado', costo_mano_obra: 1000 }
   });
   assert.equal(sPend.status, 200);
 
@@ -616,7 +628,7 @@ test('Patio Entregado: filtrar por_pagar (sin pago o abono parcial) vs pagado (l
   const sParcial = await reqJson('/api/servicios', {
     method: 'POST',
     token: adminToken,
-    body: { vehiculo_id: veh.data.id, diagnostico: 'Suspensión abono parcial', estado: 'Entregado', costo_mano_obra: 1000 }
+    body: { vehiculo_id: veh2.data.id, diagnostico: 'Suspensión abono parcial', estado: 'Entregado', costo_mano_obra: 1000 }
   });
   assert.equal(sParcial.status, 200);
   const abono = await reqJson(`/api/servicios/${sParcial.data.id}/pagos`, {
@@ -630,7 +642,7 @@ test('Patio Entregado: filtrar por_pagar (sin pago o abono parcial) vs pagado (l
   const sPagado = await reqJson('/api/servicios', {
     method: 'POST',
     token: adminToken,
-    body: { vehiculo_id: veh.data.id, diagnostico: 'Afinación liquidada', estado: 'Entregado', costo_mano_obra: 800 }
+    body: { vehiculo_id: veh3.data.id, diagnostico: 'Afinación liquidada', estado: 'Entregado', costo_mano_obra: 800 }
   });
   assert.equal(sPagado.status, 200);
   const liq = await reqJson(`/api/servicios/${sPagado.data.id}/pagos`, {
@@ -1700,11 +1712,18 @@ test('Auditoría v2.5 P1-P3: pagos en Cotización, permisos empleado (evidencias
   });
   assert.equal(srvMec.status, 200);
 
+  const veh2 = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Nissan', modelo: 'Sentra', anio: 2021, placas: 'AUD-002' }
+  });
+  assert.equal(veh2.status, 200);
+
   const srvCeroCom = await reqJson('/api/servicios', {
     method: 'POST',
     token: adminToken,
     body: {
-      vehiculo_id: veh.data.id,
+      vehiculo_id: veh2.data.id,
       fecha: '2026-08-11',
       diagnostico: 'Garantía sin comisión (0% explícito)',
       estado: 'En Proceso',
@@ -1941,4 +1960,81 @@ test('Acceso directo personalizado en barra superior: guardar, validar URL segur
   assert.equal(clearRes.status, 200);
   assert.equal(clearRes.data.acceso_directo_nombre, '');
   assert.equal(clearRes.data.acceso_directo_url, '');
+});
+
+test('Nueva orden: default Cotización, bloqueo si el mismo vehículo tiene orden por pagar y limpieza al eliminar', async () => {
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Bloqueo Orden', telefono: '9987778899' }
+  });
+  assert.equal(cli.status, 200);
+
+  const veh = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Chevrolet', modelo: 'Aveo', anio: 2022, placas: 'BLQ-555' }
+  });
+  assert.equal(veh.status, 200);
+
+  // 1. Crear nueva orden sin enviar estado -> debe quedar en "Cotización" por default
+  const sCot = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: veh.data.id, diagnostico: 'Presupuesto inicial', costo_mano_obra: 900 }
+  });
+  assert.equal(sCot.status, 200);
+
+  const exp1 = await reqJson(`/api/clientes/${cli.data.id}/completo`, { token: adminToken });
+  const ord1 = exp1.data.vehiculos[0].servicios.find((s) => s.id === sCot.data.id);
+  assert.equal(ord1.estado, 'Cotización');
+
+  // 2. Pasar la orden a En Proceso (ahora tiene saldo pendiente de $900)
+  const aProc = await reqJson(`/api/servicios/${sCot.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'En Proceso' }
+  });
+  assert.equal(aProc.status, 200);
+
+  // 3. Intentar crear una segunda orden en el mismo vehículo mientras hay saldo pendiente -> 400
+  const sBloq = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: veh.data.id, diagnostico: 'Otra falla mismo auto', costo_mano_obra: 500 }
+  });
+  assert.equal(sBloq.status, 400);
+  assert.match(sBloq.data.error, /saldo pendiente/i);
+
+  // 4. Regresar a Cotización cuando NO tiene pagos sí funciona (200)
+  const backCot = await reqJson(`/api/servicios/${sCot.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { fecha: '2026-12-25', diagnostico: 'Presupuesto inicial', estado: 'Cotización', costo_mano_obra: 900 }
+  });
+  assert.equal(backCot.status, 200);
+
+  // 5. Pasar a En Proceso, liquidar el saldo al 100%, y ahora SÍ permite crear nueva orden en el mismo vehículo
+  await reqJson(`/api/servicios/${sCot.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'En Proceso' }
+  });
+  const liq = await reqJson(`/api/servicios/${sCot.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 900, metodo_pago: 'Efectivo' }
+  });
+  assert.equal(liq.status, 200);
+
+  const sOk = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: veh.data.id, diagnostico: 'Siguiente servicio permitido', costo_mano_obra: 400 }
+  });
+  assert.equal(sOk.status, 200);
+
+  // 6. Eliminar orden con pago elimina explícitamente sus pagos y devuelve 200 sin errores
+  const delOrd = await reqJson(`/api/servicios/${sCot.data.id}`, { method: 'DELETE', token: adminToken });
+  assert.equal(delOrd.status, 200);
 });

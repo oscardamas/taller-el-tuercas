@@ -271,6 +271,30 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
     v => Number(v.id) === Number(vehIdEfectivo)
   );
 
+  // Evitar abrir "Nueva Orden" si este vehículo ya tiene otra orden con saldo pendiente por pagar
+  if (!servicio && vehiculoObj && Array.isArray(vehiculoObj.servicios)) {
+    const ordenPorPagar = vehiculoObj.servicios.find(s => {
+      if (s.estado === 'Cotización') return false;
+      const totalO = (Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0);
+      const pagadoO = Number(s.total_pagado) || 0;
+      return totalO - pagadoO > 0.009;
+    });
+    if (ordenPorPagar) {
+      const saldoO = Math.max(
+        0,
+        (Number(ordenPorPagar.costo_piezas) || 0) +
+          (Number(ordenPorPagar.costo_mano_obra) || 0) -
+          (Number(ordenPorPagar.total_pagado) || 0)
+      );
+      mostrarToast(
+        `No puedes crear una nueva orden para este vehículo: la orden #${Number(ordenPorPagar.id)} (${ordenPorPagar.estado}) tiene un saldo pendiente de ${formatearMoneda(saldoO)}. Liquídala primero.`,
+        'warning',
+        6000
+      );
+      return;
+    }
+  }
+
   if (servicio) {
     document.getElementById('modal-srv-titulo').innerText = 'Editar Orden de Servicio / Cotización';
     setValorElemento('srv-id', servicio.id);
@@ -324,7 +348,7 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
       vehiculoObj && Number(vehiculoObj.kilometraje) > 0 ? Number(vehiculoObj.kilometraje) : ''
     );
     setValorElemento('srv-costo-obra', 0);
-    setValorElemento('srv-estado', 'En Proceso');
+    setValorElemento('srv-estado', 'Cotización');
     setValorElemento('srv-mecanico', '');
     setValorElemento('srv-comision-pct', '');
     setValorElemento('srv-proximo-fecha', '');
@@ -485,7 +509,7 @@ export async function guardarServicio(e) {
     evidencias: JSON.stringify(Array.isArray(state.evidenciasTemporales) ? state.evidenciasTemporales : []),
     costo_piezas: Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0),
     costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
-    estado: getValorElemento('srv-estado', 'En Proceso'),
+    estado: getValorElemento('srv-estado', 'Cotización'),
     mecanico_asignado: getValorElemento('srv-mecanico').trim(),
     porcentaje_comision: getValorElemento('srv-comision-pct').trim(),
     proximo_servicio_fecha: getValorElemento('srv-proximo-fecha'),
@@ -584,7 +608,10 @@ export async function aprobarCotizacion(servicioId, recargarEstadoVista = false)
 }
 
 export async function eliminarServicioPorId(servicioId) {
-  if (state.rolUsuario !== 'admin') return;
+  if (state.rolUsuario !== 'admin') {
+    mostrarToast('Solo un administrador puede eliminar órdenes de servicio.', 'warning');
+    return;
+  }
   const confirmado = await confirmarAccion({
     titulo: `Eliminar orden #${Number(servicioId)}`,
     mensaje:

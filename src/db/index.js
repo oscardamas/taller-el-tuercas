@@ -518,6 +518,9 @@ async function asegurarMigracionMultiTaller() {
     await execDB(`UPDATE citas SET estado = 'Programada' WHERE estado = 'Aprobada'`);
     await execDB(`UPDATE citas SET estado = 'No cumplida' WHERE estado IN ('No llegó', 'Cancelada')`);
 
+    // Limpieza defensiva de posibles pagos huérfanos cuyo servicio ya no exista (nunca toca pagos de órdenes activas)
+    await execDB(`DELETE FROM pagos_servicio WHERE servicio_id NOT IN (SELECT id FROM servicios)`);
+
     // Asegurar que Taller #1 (si existe) tenga un admin principal marcado si ya existe usuario admin
     const taller1 = await queryDB('SELECT id FROM talleres WHERE id = 1 LIMIT 1');
     if (taller1.length > 0) {
