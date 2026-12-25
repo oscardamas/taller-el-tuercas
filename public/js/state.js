@@ -24,6 +24,8 @@ export function crearConfigTallerDefault() {
     tema_default: 'slate',
     comision_mecanico_default: 0,
     google_maps_review_url: '',
+    acceso_directo_nombre: '',
+    acceso_directo_url: '',
     codigo_pais_whatsapp: '52',
     dominio_app: DOMINIO_TALLER
   };
@@ -65,11 +67,9 @@ export const state = {
   citasConteosGlobal: {
     total: 0,
     programadas: 0,
-    aprobadas: 0,
     activas: 0,
     cumplidas: 0,
-    no_llego: 0,
-    canceladas: 0
+    no_cumplidas: 0
   },
   citasEstadoTab: 'todas',
   citasRangoActivo: 'todas',
@@ -141,11 +141,9 @@ export function resetearEstadoSesion() {
   state.citasConteosGlobal = {
     total: 0,
     programadas: 0,
-    aprobadas: 0,
     activas: 0,
     cumplidas: 0,
-    no_llego: 0,
-    canceladas: 0
+    no_cumplidas: 0
   };
   state.citasEstadoTab = 'todas';
   state.citasRangoActivo = 'todas';

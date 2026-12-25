@@ -9,6 +9,7 @@ const {
 const { queryDB, execDB, usePostgres } = require('../db');
 const {
   verificarToken,
+  verificarTaller,
   verificarTallerSinOnboarding,
   verificarAdminSinOnboarding,
   verificarAdmin,
@@ -44,6 +45,8 @@ function formatearConfigPublicaTaller(cfg) {
     logo_url: cfg?.logo_url || '',
     tema_default: normalizarTema(cfg?.tema_default),
     google_maps_review_url: cfg?.google_maps_review_url || '',
+    acceso_directo_nombre: String(cfg?.acceso_directo_nombre || '').trim(),
+    acceso_directo_url: String(cfg?.acceso_directo_url || '').trim(),
     codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
     dominio_app: APP_DOMAIN
   };
@@ -139,7 +142,10 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   }
 
   try {
-    const rows = await queryDB('SELECT id, logo_public_id FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]);
+    const rows = await queryDB(
+      'SELECT id, logo_public_id, acceso_directo_nombre, acceso_directo_url FROM configuracion WHERE taller_id = $1 LIMIT 1',
+      [req.tallerId]
+    );
     const prevLogoPublicId = rows.length > 0 ? String(rows[0].logo_public_id || '').trim() : '';
     if (logo_public_id && !esPublicIdLogoValido(logo_public_id, req.tallerId)) {
       return res.status(400).json({ error: 'ID de logo no válido para este taller.' });
@@ -226,6 +232,8 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
         tema_default,
         comision_mecanico_default,
         google_maps_review_url,
+        acceso_directo_nombre: String(rows[0]?.acceso_directo_nombre || '').trim(),
+        acceso_directo_url: String(rows[0]?.acceso_directo_url || '').trim(),
         codigo_pais_whatsapp: CODIGO_PAIS_WHATSAPP,
         dominio_app: APP_DOMAIN
       }
@@ -233,6 +241,74 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   } catch (err) {
     console.error('Error guardando config taller:', err.message);
     res.status(500).json({ error: 'No se pudo guardar la configuración del taller.' });
+  }
+});
+
+// Guardar o quitar acceso directo personalizado en la barra superior del taller
+router.put('/api/config/acceso-directo', verificarToken, verificarTaller, async (req, res) => {
+  const nombre = String(req.body?.nombre || '').trim().slice(0, 32);
+  let url = String(req.body?.url || '').trim().slice(0, 500);
+
+  if (!nombre && !url) {
+    // Limpiar acceso directo personalizado
+  } else {
+    if (!nombre || nombre.length < 2) {
+      return res.status(400).json({ error: 'Ingresa un nombre para el acceso directo (mín. 2 caracteres).' });
+    }
+    if (!url) {
+      return res.status(400).json({ error: 'Ingresa el enlace (URL) del acceso directo.' });
+    }
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) {
+      url = `https://${url}`;
+    }
+    if (!esUrlHttpSegura(url)) {
+      return res.status(400).json({ error: 'La URL debe ser un enlace web válido (http:// o https://).' });
+    }
+  }
+
+  try {
+    const rows = await queryDB('SELECT id FROM configuracion WHERE taller_id = $1 LIMIT 1', [req.tallerId]);
+    if (rows.length === 0) {
+      await queryDB(
+        `INSERT INTO configuracion (id, taller_id, nombre_taller, subtitulo, tema_default, acceso_directo_nombre, acceso_directo_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          req.tallerId,
+          req.tallerId,
+          req.usuario?.taller_nombre || CONFIG_DEFAULT.nombre_taller,
+          CONFIG_DEFAULT.subtitulo,
+          CONFIG_DEFAULT.tema_default,
+          nombre,
+          url
+        ]
+      );
+    } else {
+      await queryDB(
+        `UPDATE configuracion
+         SET acceso_directo_nombre = $1, acceso_directo_url = $2
+         WHERE taller_id = $3`,
+        [nombre, url, req.tallerId]
+      );
+    }
+
+    await registrarAuditoria({
+      req,
+      accion: 'ACCESO_DIRECTO_ACTUALIZADO',
+      entidad: 'configuracion',
+      entidad_id: req.tallerId,
+      detalle: nombre ? `Acceso directo configurado: "${nombre}" -> ${url}` : 'Acceso directo personalizado eliminado.'
+    });
+
+    res.json({
+      message: nombre
+        ? `Acceso directo "${nombre}" guardado correctamente.`
+        : 'Acceso directo personalizado eliminado.',
+      acceso_directo_nombre: nombre,
+      acceso_directo_url: url
+    });
+  } catch (err) {
+    console.error('Error guardando acceso directo:', err.message);
+    res.status(500).json({ error: 'No se pudo guardar el acceso directo personalizado.' });
   }
 });
 

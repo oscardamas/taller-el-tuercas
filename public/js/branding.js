@@ -61,6 +61,8 @@ export function aplicarBrandingTaller(cfg = {}) {
     tema_default: normalizarTema(cfg.tema_default),
     comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
     google_maps_review_url: String(cfg.google_maps_review_url || '').trim(),
+    acceso_directo_nombre: String(cfg.acceso_directo_nombre ?? state.configTallerGlobal.acceso_directo_nombre ?? '').trim(),
+    acceso_directo_url: String(cfg.acceso_directo_url ?? state.configTallerGlobal.acceso_directo_url ?? '').trim(),
     codigo_pais_whatsapp:
       String(cfg.codigo_pais_whatsapp || state.configTallerGlobal.codigo_pais_whatsapp || '52').replace(/\D/g, '') || '52',
     dominio_app: String(cfg.dominio_app || state.configTallerGlobal.dominio_app || 'tutallermecanicomx.com').trim()
@@ -128,6 +130,138 @@ export function aplicarBrandingTaller(cfg = {}) {
       headerContacto.innerText = '';
       headerContacto.classList.add('hidden');
     }
+  }
+
+  renderizarAccesoDirectoTopbar();
+}
+
+function esUrlWebSeguraCliente(url) {
+  try {
+    const u = new URL(String(url || '').trim());
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch (e) {
+    return false;
+  }
+}
+
+export function renderizarAccesoDirectoTopbar() {
+  const linkEl = document.getElementById('topbar-custom-shortcut-link');
+  const btnCfg = document.getElementById('btn-config-acceso-directo');
+  if (!linkEl || !btnCfg) return;
+
+  const nombre = String(state.configTallerGlobal.acceso_directo_nombre || '').trim();
+  const url = String(state.configTallerGlobal.acceso_directo_url || '').trim();
+
+  if (nombre && url && esUrlWebSeguraCliente(url)) {
+    linkEl.href = url;
+    linkEl.textContent = nombre;
+    linkEl.title = `Abrir ${nombre} (${url})`;
+    linkEl.classList.remove('hidden');
+
+    btnCfg.textContent = '✎';
+    btnCfg.title = `Editar acceso directo "${nombre}"`;
+    btnCfg.classList.add('is-edit-icon');
+  } else {
+    linkEl.href = '#';
+    linkEl.textContent = '';
+    linkEl.classList.add('hidden');
+
+    btnCfg.textContent = '+ Acceso';
+    btnCfg.title = 'Agregar acceso directo personalizado';
+    btnCfg.classList.remove('is-edit-icon');
+  }
+}
+
+export function abrirModalAccesoDirecto() {
+  const nombre = String(state.configTallerGlobal.acceso_directo_nombre || '').trim();
+  const url = String(state.configTallerGlobal.acceso_directo_url || '').trim();
+
+  setValorElemento('custom-shortcut-nombre', nombre);
+  setValorElemento('custom-shortcut-url', url);
+
+  const btnQuitar = document.getElementById('btn-quitar-acceso-directo');
+  if (btnQuitar) btnQuitar.classList.toggle('hidden', !(nombre && url));
+
+  const modal = document.getElementById('modal-acceso-directo');
+  modal?.classList.remove('hidden');
+  setTimeout(() => document.getElementById('custom-shortcut-nombre')?.focus(), 40);
+}
+
+export async function guardarAccesoDirecto(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-guardar-acceso-directo');
+  const nombre = getValorElemento('custom-shortcut-nombre').trim();
+  let url = getValorElemento('custom-shortcut-url').trim();
+
+  if (nombre.length < 2) {
+    mostrarToast('Escribe un nombre para tu acceso directo (mín. 2 caracteres).', 'warning');
+    return;
+  }
+  if (!url) {
+    mostrarToast('Escribe el enlace (URL) del acceso directo.', 'warning');
+    return;
+  }
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) {
+    url = `https://${url}`;
+  }
+  if (!esUrlWebSeguraCliente(url)) {
+    mostrarToast('El enlace debe ser una dirección web válida (http:// o https://).', 'warning');
+    return;
+  }
+
+  try {
+    if (btn) btn.disabled = true;
+    const res = await fetchSeguro('/api/config/acceso-directo', {
+      method: 'PUT',
+      body: JSON.stringify({ nombre, url })
+    });
+    const data = await leerJsonSeguro(res);
+    if (!res.ok) {
+      mostrarToast(data.error || 'No se pudo guardar el acceso directo.', 'error');
+      return;
+    }
+
+    state.configTallerGlobal.acceso_directo_nombre = data.acceso_directo_nombre || nombre;
+    state.configTallerGlobal.acceso_directo_url = data.acceso_directo_url || url;
+    renderizarAccesoDirectoTopbar();
+    cerrarModales();
+    mostrarToast(data.message || 'Acceso directo guardado.', 'success', 2600);
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error guardando acceso directo:', err);
+      mostrarToast('Error de conexión al guardar el acceso directo.', 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+export async function quitarAccesoDirecto() {
+  const btn = document.getElementById('btn-quitar-acceso-directo');
+  try {
+    if (btn) btn.disabled = true;
+    const res = await fetchSeguro('/api/config/acceso-directo', {
+      method: 'PUT',
+      body: JSON.stringify({ nombre: '', url: '' })
+    });
+    const data = await leerJsonSeguro(res);
+    if (!res.ok) {
+      mostrarToast(data.error || 'No se pudo quitar el acceso directo.', 'error');
+      return;
+    }
+
+    state.configTallerGlobal.acceso_directo_nombre = '';
+    state.configTallerGlobal.acceso_directo_url = '';
+    renderizarAccesoDirectoTopbar();
+    cerrarModales();
+    mostrarToast('Acceso directo personalizado eliminado.', 'success', 2400);
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error quitando acceso directo:', err);
+      mostrarToast('Error de conexión al eliminar el acceso directo.', 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 

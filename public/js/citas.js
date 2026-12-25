@@ -30,14 +30,10 @@ function obtenerHoraSugerida() {
 
 function claseEstadoCita(estado) {
   switch (estado) {
-    case 'Aprobada':
-      return 'cita-aprobada';
     case 'Cumplida':
       return 'cita-cumplida';
-    case 'No llegó':
-      return 'cita-no-llego';
-    case 'Cancelada':
-      return 'cita-cancelada';
+    case 'No cumplida':
+      return 'cita-no-cumplida';
     default:
       return 'cita-programada';
   }
@@ -45,16 +41,12 @@ function claseEstadoCita(estado) {
 
 function badgeEstadoCita(estado) {
   switch (estado) {
-    case 'Aprobada':
-      return '<span class="badge badge-En-Proceso">✔ Aprobada</span>';
     case 'Cumplida':
-      return '<span class="badge badge-Completado">✅ Cumplida (Asistió)</span>';
-    case 'No llegó':
-      return '<span class="badge badge-danger">❌ No llegó</span>';
-    case 'Cancelada':
-      return '<span class="badge badge-Entregado">⛔ Cancelada</span>';
+      return '<span class="badge badge-Completado">✅ Cumplida</span>';
+    case 'No cumplida':
+      return '<span class="badge badge-danger">❌ No cumplida</span>';
     default:
-      return '<span class="badge badge-warning">🕒 Programada</span>';
+      return '<span class="badge badge-En-Proceso">🕒 Programada</span>';
   }
 }
 
@@ -66,7 +58,7 @@ function generarEnlaceWhatsAppCita(cita) {
     ? ` para su ${cita.vehiculo_desc}${cita.placas ? ` (${cita.placas})` : ''}`
     : '';
   let msg = '';
-  if (cita.estado === 'No llegó') {
+  if (cita.estado === 'No cumplida') {
     msg = `Hola ${cita.cliente_nombre}, le saludamos de ${taller}. Notamos que no pudo asistir a su cita del ${cita.fecha} a las ${cita.hora}${autoTxt}. ¿Desea que reagendemos un nuevo horario para atenderle?`;
   } else if (cita.estado === 'Cumplida') {
     msg = `Hola ${cita.cliente_nombre}, gracias por asistir a su cita en ${taller}${autoTxt}. Quedamos a sus órdenes para cualquier duda sobre su servicio.`;
@@ -78,30 +70,27 @@ function generarEnlaceWhatsAppCita(cita) {
 
 function actualizarBadgesCitas(conteos) {
   const c = conteos || {};
-  const activas = Number(c.activas) || 0;
+  const programadas = Number(c.programadas ?? c.activas) || 0;
   const navBadge = document.getElementById('nav-contador-citas');
   const tileBadge = document.getElementById('tile-contador-citas');
 
   if (navBadge) {
-    navBadge.textContent = activas;
-    navBadge.classList.toggle('hidden', activas === 0);
+    navBadge.textContent = programadas;
+    navBadge.classList.toggle('hidden', programadas === 0);
   }
   if (tileBadge) {
-    tileBadge.textContent = activas;
-    tileBadge.classList.toggle('hidden', activas === 0);
+    tileBadge.textContent = programadas;
+    tileBadge.classList.toggle('hidden', programadas === 0);
   }
 
   const mapKpis = {
-    'cita-kpi-pendientes': Number(c.programadas) || 0,
-    'cita-kpi-aprobadas': Number(c.aprobadas) || 0,
+    'cita-kpi-pendientes': programadas,
     'cita-kpi-cumplidas': Number(c.cumplidas) || 0,
-    'cita-kpi-no-llego': Number(c.no_llego) || 0,
+    'cita-kpi-no-cumplidas': Number(c.no_cumplidas) || 0,
     'cita-tab-count-todas': Number(c.total) || 0,
-    'cita-tab-count-programadas': Number(c.programadas) || 0,
-    'cita-tab-count-aprobadas': Number(c.aprobadas) || 0,
+    'cita-tab-count-programadas': programadas,
     'cita-tab-count-cumplidas': Number(c.cumplidas) || 0,
-    'cita-tab-count-no-llego': Number(c.no_llego) || 0,
-    'cita-tab-count-canceladas': Number(c.canceladas) || 0
+    'cita-tab-count-no-cumplidas': Number(c.no_cumplidas) || 0
   };
 
   Object.entries(mapKpis).forEach(([id, val]) => {
@@ -217,15 +206,11 @@ function renderizarListadoCitas() {
     const etiquetaEstado =
       state.citasEstadoTab === 'Cumplida'
         ? 'citas cumplidas'
-        : state.citasEstadoTab === 'No llegó'
-          ? 'citas donde el cliente no llegó'
+        : state.citasEstadoTab === 'No cumplida'
+          ? 'citas no cumplidas'
           : state.citasEstadoTab === 'Programada'
-            ? 'citas programadas pendientes de confirmar'
-            : state.citasEstadoTab === 'Aprobada'
-              ? 'citas aprobadas'
-              : state.citasEstadoTab === 'Cancelada'
-                ? 'citas canceladas'
-                : 'citas registradas';
+            ? 'citas programadas'
+            : 'citas registradas';
     cont.innerHTML = `
       <div class="cita-empty-state">
         <p style="margin: 0 0 8px 0; font-weight: 600; color: var(--text-strong);">No hay ${etiquetaEstado} para los filtros seleccionados.</p>
@@ -244,8 +229,7 @@ function renderizarListadoCitas() {
       const clsEstado = claseEstadoCita(c.estado);
       const badge = badgeEstadoCita(c.estado);
       const esHoy = c.fecha === hoy;
-      const esVencidaActiva =
-        (c.estado === 'Programada' || c.estado === 'Aprobada') && c.fecha < hoy;
+      const esVencidaActiva = c.estado === 'Programada' && c.fecha < hoy;
       const urlWa = generarEnlaceWhatsAppCita(c);
       const vecesReag = Number(c.veces_reagendada) || 0;
       const badgeReagendada =
@@ -258,21 +242,17 @@ function renderizarListadoCitas() {
           ? '<span class="stay-pill stay-urgent">Fecha pasada</span>'
           : '';
 
-      const btnAprobar =
-        c.estado === 'Programada'
-          ? `<button type="button" class="btn btn-sm" style="background: #2563eb; color: #fff;" data-action="cita-cambiar-estado" data-cita-id="${id}" data-nuevo-estado="Aprobada">✔ Aprobar</button>`
-          : '';
       const btnCumplida =
-        c.estado === 'Programada' || c.estado === 'Aprobada'
+        c.estado === 'Programada'
           ? `<button type="button" class="btn btn-sm btn-approve" data-action="cita-cambiar-estado" data-cita-id="${id}" data-nuevo-estado="Cumplida">✅ Cumplida</button>`
           : '';
-      const btnNoLlego =
-        c.estado === 'Programada' || c.estado === 'Aprobada'
-          ? `<button type="button" class="btn btn-sm btn-danger" data-action="cita-cambiar-estado" data-cita-id="${id}" data-nuevo-estado="No llegó">❌ No llegó</button>`
+      const btnNoCumplida =
+        c.estado === 'Programada'
+          ? `<button type="button" class="btn btn-sm btn-danger" data-action="cita-cambiar-estado" data-cita-id="${id}" data-nuevo-estado="No cumplida">❌ No cumplida</button>`
           : '';
       const btnReagendar =
-        c.estado === 'No llegó' || c.estado === 'Programada' || c.estado === 'Aprobada' || c.estado === 'Cancelada'
-          ? `<button type="button" class="btn btn-sm ${c.estado === 'No llegó' ? 'btn-reagendar-destacado' : 'btn-secondary'}" data-action="cita-reagendar" data-cita-id="${id}">📅 Reagendar</button>`
+        c.estado === 'No cumplida' || c.estado === 'Programada'
+          ? `<button type="button" class="btn btn-sm ${c.estado === 'No cumplida' ? 'btn-reagendar-destacado' : 'btn-secondary'}" data-action="cita-reagendar" data-cita-id="${id}">📅 Reagendar</button>`
           : '';
       const btnExpediente = c.cliente_id
         ? `<button type="button" class="btn btn-secondary btn-sm" data-action="ver-expediente" data-cliente-id="${Number(c.cliente_id)}">📂 Expediente</button>`
@@ -308,9 +288,8 @@ function renderizarListadoCitas() {
           </div>
 
           <div class="cita-card-actions">
-            ${btnAprobar}
             ${btnCumplida}
-            ${btnNoLlego}
+            ${btnNoCumplida}
             ${btnReagendar}
             ${urlWa ? `<a href="${urlWa}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 WhatsApp</a>` : ''}
             ${btnExpediente}
@@ -399,6 +378,7 @@ export function abrirModalCita(citaEditar = null) {
     setValorElemento('cita-fecha', citaEditar.fecha || obtenerFechaLocalISO());
     setValorElemento('cita-hora', citaEditar.hora || '10:00');
     setValorElemento('cita-estado', citaEditar.estado || 'Programada');
+    document.getElementById('cita-estado-wrap')?.classList.remove('hidden');
     setValorElemento('cita-mecanico', citaEditar.mecanico_asignado || '');
     setValorElemento('cita-motivo', citaEditar.motivo || '');
     setValorElemento('cita-notas', citaEditar.notas || '');
@@ -411,6 +391,7 @@ export function abrirModalCita(citaEditar = null) {
 
     tipoWrap?.classList.remove('hidden');
     bloqueEditarCli?.classList.add('hidden');
+    document.getElementById('cita-estado-wrap')?.classList.add('hidden');
 
     setValorElemento('cita-fecha', obtenerFechaLocalISO());
     setValorElemento('cita-hora', obtenerHoraSugerida());
@@ -566,7 +547,7 @@ export async function guardarCita(e) {
   const payload = {
     fecha: getValorElemento('cita-fecha'),
     hora: getValorElemento('cita-hora'),
-    estado: getValorElemento('cita-estado') || 'Programada',
+    estado: editId ? getValorElemento('cita-estado') || 'Programada' : 'Programada',
     mecanico_asignado: getValorElemento('cita-mecanico').trim(),
     motivo: getValorElemento('cita-motivo').trim(),
     notas: getValorElemento('cita-notas').trim(),
@@ -673,7 +654,6 @@ export function abrirModalReagendarCita(id) {
 
   setValorElemento('reagendar-fecha', sumarDiasFechaISO(obtenerFechaLocalISO(), 1));
   setValorElemento('reagendar-hora', cita.hora || '10:00');
-  setValorElemento('reagendar-estado', 'Aprobada');
   setValorElemento('reagendar-mecanico', cita.mecanico_asignado || '');
   setValorElemento('reagendar-notas', '');
 
@@ -689,7 +669,6 @@ export async function confirmarReagendarCita(e) {
   const payload = {
     nueva_fecha: getValorElemento('reagendar-fecha'),
     nueva_hora: getValorElemento('reagendar-hora'),
-    estado: getValorElemento('reagendar-estado') || 'Aprobada',
     mecanico_asignado: getValorElemento('reagendar-mecanico').trim(),
     notas: getValorElemento('reagendar-notas').trim()
   };

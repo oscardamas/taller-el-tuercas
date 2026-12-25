@@ -11,7 +11,7 @@ const {
 const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
-const ESTADOS_CITA_OCUPAN_HORARIO = new Set(['Programada', 'Aprobada']);
+const ESTADOS_CITA_OCUPAN_HORARIO = new Set(['Programada']);
 
 async function verificarEmpalmeMecanicoCita(execFn, { tallerId, fecha, hora, mecanico, estado, excluirId = null }) {
   const mec = String(mecanico || '').trim();
@@ -26,7 +26,7 @@ async function verificarEmpalmeMecanicoCita(execFn, { tallerId, fecha, hora, mec
     `SELECT id, cliente_nombre FROM citas
      WHERE taller_id = $1 AND fecha = $2 AND hora = $3
        AND LOWER(TRIM(COALESCE(mecanico_asignado, ''))) = LOWER($4)
-       AND estado IN ('Programada', 'Aprobada')${extra}
+       AND estado = 'Programada'${extra}
      LIMIT 1`,
     params
   );
@@ -116,35 +116,28 @@ router.get('/api/citas', verificarToken, verificarTaller, async (req, res) => {
     const conteos = {
       total: 0,
       programadas: 0,
-      aprobadas: 0,
       activas: 0,
       cumplidas: 0,
-      no_llego: 0,
-      canceladas: 0
+      no_cumplidas: 0
     };
 
     conteosRows.forEach((row) => {
       const n = parseInt(row.total, 10) || 0;
       conteos.total += n;
-      if (row.estado === 'Programada') {
+      if (row.estado === 'Programada' || row.estado === 'Aprobada') {
         conteos.programadas += n;
-        conteos.activas += n;
-      } else if (row.estado === 'Aprobada') {
-        conteos.aprobadas += n;
         conteos.activas += n;
       } else if (row.estado === 'Cumplida') {
         conteos.cumplidas += n;
-      } else if (row.estado === 'No llegó') {
-        conteos.no_llego += n;
-      } else if (row.estado === 'Cancelada') {
-        conteos.canceladas += n;
+      } else if (row.estado === 'No cumplida' || row.estado === 'No llegó' || row.estado === 'Cancelada') {
+        conteos.no_cumplidas += n;
       }
     });
 
     const listConds = [...baseConds];
     const listParams = [...baseParams];
-    if (estadoFiltro === 'activas') {
-      listConds.push(`c.estado IN ('Programada', 'Aprobada')`);
+    if (estadoFiltro === 'activas' || estadoFiltro === 'Programada') {
+      listConds.push(`c.estado = 'Programada'`);
     } else if (estadoFiltro && estadoFiltro !== 'todas' && ESTADOS_CITA_VALIDOS.includes(estadoFiltro)) {
       listParams.push(estadoFiltro);
       listConds.push(`c.estado = $${listParams.length}`);
@@ -152,7 +145,7 @@ router.get('/api/citas', verificarToken, verificarTaller, async (req, res) => {
 
     const listWhere = `WHERE ${listConds.join(' AND ')}`;
     const ordenSql =
-      estadoFiltro === 'activas' || estadoFiltro === 'Programada' || estadoFiltro === 'Aprobada'
+      estadoFiltro === 'activas' || estadoFiltro === 'Programada'
         ? 'ORDER BY c.fecha ASC, c.hora ASC, c.id DESC'
         : 'ORDER BY c.fecha DESC, c.hora DESC, c.id DESC';
 
@@ -509,7 +502,7 @@ router.put('/api/citas/:id', verificarToken, verificarTaller, async (req, res) =
   }
 });
 
-// Cambio rápido de estado de cita del taller actual (valida empalme al reactivar a Programada/Aprobada)
+// Cambio rápido de estado de cita del taller actual (valida empalme al reactivar a Programada)
 router.put('/api/citas/:id/estado', verificarToken, verificarTaller, async (req, res) => {
   try {
     const id = parseEnteroPositivo(req.params.id);
@@ -568,7 +561,7 @@ router.put('/api/citas/:id/reagendar', verificarToken, verificarTaller, async (r
 
     const nuevaFecha = String(req.body.nueva_fecha || '').trim();
     const nuevaHora = String(req.body.nueva_hora || '').trim();
-    const nuevoEstado = req.body.estado === 'Aprobada' ? 'Aprobada' : 'Programada';
+    const nuevoEstado = 'Programada';
 
     if (!esFechaISOValida(nuevaFecha)) {
       return res.status(400).json({ error: 'Selecciona una nueva fecha válida (AAAA-MM-DD).' });

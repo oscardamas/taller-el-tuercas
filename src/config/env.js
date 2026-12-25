@@ -107,7 +107,7 @@ if (SECRET_KEY_ENV) {
 
 const ESTADOS_VALIDOS = ['Cotización', 'En Proceso', 'Completado', 'Entregado'];
 const ESTADOS_DESCUENTAN_STOCK = new Set(['En Proceso', 'Completado', 'Entregado']);
-const ESTADOS_CITA_VALIDOS = ['Programada', 'Aprobada', 'Cumplida', 'No llegó', 'Cancelada'];
+const ESTADOS_CITA_VALIDOS = ['Programada', 'Cumplida', 'No cumplida'];
 const TEMAS_VALIDOS = ['light', 'dark', 'slate'];
 
 function normalizarTema(tema) {
@@ -129,7 +129,9 @@ const CONFIG_DEFAULT = {
   logo_public_id: '',
   tema_default: 'slate',
   comision_mecanico_default: 0,
-  google_maps_review_url: ''
+  google_maps_review_url: '',
+  acceso_directo_nombre: '',
+  acceso_directo_url: ''
 };
 
 const METODOS_PAGO_VALIDOS = ['Efectivo', 'Tarjeta', 'Transferencia', 'Otro'];

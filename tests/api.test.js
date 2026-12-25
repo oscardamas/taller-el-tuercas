@@ -783,7 +783,7 @@ test('Gastos del taller: registro con motivo/orden/vehículo, filtros, permisos 
   assert.equal(delEmp.status, 200);
 });
 
-test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con vehículo, Cumplida, No llegó y Reagendar', async () => {
+test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con vehículo, Cumplida, No cumplida y Reagendar', async () => {
   // 1. Crear un cliente existente + vehículo
   const cli = await reqJson('/api/clientes', {
     method: 'POST',
@@ -809,7 +809,7 @@ test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con v
       vehiculo_id: veh.data.id,
       fecha: '2026-12-20',
       hora: '10:00',
-      estado: 'Aprobada',
+      estado: 'Programada',
       mecanico_asignado: 'Carlos M.',
       motivo: 'Afinación mayor 40,000 km'
     }
@@ -817,7 +817,15 @@ test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con v
   assert.equal(cExist.status, 201);
   assert.equal(cExist.data.cliente_creado, false);
 
-  // Marcar la cita aprobada como Cumplida
+  // Verificar que el estado eliminado "Aprobada" ya no es aceptado
+  const rAprobadaRechazada = await reqJson(`/api/citas/${cExist.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'Aprobada' }
+  });
+  assert.equal(rAprobadaRechazada.status, 400);
+
+  // Marcar la cita programada como Cumplida
   const rCumplida = await reqJson(`/api/citas/${cExist.data.id}/estado`, {
     method: 'PUT',
     token: adminToken,
@@ -865,19 +873,19 @@ test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con v
   });
   assert.equal(cDup.status, 409);
 
-  // 4. Marcar cita nueva como "No llegó" y verificar filtro dedicado
-  const rNoLlego = await reqJson(`/api/citas/${cNuevo.data.id}/estado`, {
+  // 4. Marcar cita nueva como "No cumplida" y verificar filtro dedicado
+  const rNoCumplida = await reqJson(`/api/citas/${cNuevo.data.id}/estado`, {
     method: 'PUT',
     token: adminToken,
-    body: { estado: 'No llegó' }
+    body: { estado: 'No cumplida' }
   });
-  assert.equal(rNoLlego.status, 200);
+  assert.equal(rNoCumplida.status, 200);
 
-  const listNoLlego = await reqJson('/api/citas?estado=No%20lleg%C3%B3', { token: adminToken });
-  assert.equal(listNoLlego.status, 200);
-  assert.ok(listNoLlego.data.items.some((x) => x.id === cNuevo.data.id));
-  assert.ok(listNoLlego.data.conteos.cumplidas >= 1);
-  assert.ok(listNoLlego.data.conteos.no_llego >= 1);
+  const listNoCumplidas = await reqJson('/api/citas?estado=No%20cumplida', { token: adminToken });
+  assert.equal(listNoCumplidas.status, 200);
+  assert.ok(listNoCumplidas.data.items.some((x) => x.id === cNuevo.data.id));
+  assert.ok(listNoCumplidas.data.conteos.cumplidas >= 1);
+  assert.ok(listNoCumplidas.data.conteos.no_cumplidas >= 1);
 
   const listCumplidas = await reqJson('/api/citas?estado=Cumplida', { token: adminToken });
   assert.equal(listCumplidas.status, 200);
@@ -886,14 +894,13 @@ test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con v
   assert.equal(citaExistItem.cliente_nombre, 'Cliente Cita Existente');
   assert.equal(citaExistItem.placas, 'CIT-100');
 
-  // 5. Reagendar cita que "No llegó" y verificar trazabilidad (fecha_anterior + veces_reagendada)
+  // 5. Reagendar cita "No cumplida" y verificar que regresa a "Programada" con trazabilidad
   const rReag = await reqJson(`/api/citas/${cNuevo.data.id}/reagendar`, {
     method: 'PUT',
     token: adminToken,
     body: {
       nueva_fecha: '2026-12-24',
       nueva_hora: '16:00',
-      estado: 'Aprobada',
       notas: 'Cliente confirmó nuevo horario'
     }
   });
@@ -908,7 +915,7 @@ test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con v
   assert.equal(reagItem.hora, '16:00');
   assert.equal(reagItem.fecha_anterior, '2026-12-21');
   assert.equal(reagItem.hora_anterior, '12:30');
-  assert.equal(reagItem.estado, 'Aprobada');
+  assert.equal(reagItem.estado, 'Programada');
 
   // 6. Eliminar cita (solo admin)
   const delCita = await reqJson(`/api/citas/${cNuevo.data.id}`, { method: 'DELETE', token: adminToken });
@@ -1209,7 +1216,7 @@ test('P2/P3: Auditoría persistente, Respaldo JSON sin hashes, teléfono normali
       cliente_id: cliBase.data.id,
       fecha: '2026-12-29',
       hora: '11:00',
-      estado: 'Aprobada',
+      estado: 'Programada',
       mecanico_asignado: 'pedro mecánico',
       motivo: 'Otra cita mismo horario'
     }
@@ -1745,7 +1752,7 @@ test('Auditoría v2.5 P1-P3: pagos en Cotización, permisos empleado (evidencias
   });
   assert.equal(empDviEnt.status, 403);
 
-  // 3. Citas: reactivar una cita Cancelada cuando el horario ya lo ocupó otra cita -> 409 (P2-4)
+  // 3. Citas: reactivar una cita No cumplida cuando el horario ya lo ocupó otra cita -> 409 (P2-4)
   const citaA = await reqJson('/api/citas', {
     method: 'POST',
     token: adminToken,
@@ -1754,9 +1761,9 @@ test('Auditoría v2.5 P1-P3: pagos en Cotización, permisos empleado (evidencias
       cliente_id: cli.data.id,
       fecha: '2026-09-10',
       hora: '10:00',
-      estado: 'Cancelada',
+      estado: 'No cumplida',
       mecanico_asignado: 'Maestro Comision 25',
-      motivo: 'Cita originalmente cancelada'
+      motivo: 'Cita originalmente no cumplida'
     }
   });
   assert.equal(citaA.status, 201);
@@ -1768,7 +1775,7 @@ test('Auditoría v2.5 P1-P3: pagos en Cotización, permisos empleado (evidencias
       cliente_id: cli.data.id,
       fecha: '2026-09-10',
       hora: '10:00',
-      estado: 'Aprobada',
+      estado: 'Programada',
       mecanico_asignado: 'Maestro Comision 25',
       motivo: 'Cita que ocupa el horario'
     }
@@ -1777,7 +1784,7 @@ test('Auditoría v2.5 P1-P3: pagos en Cotización, permisos empleado (evidencias
   const reactivarEmpalme = await reqJson(`/api/citas/${citaA.data.id}/estado`, {
     method: 'PUT',
     token: adminToken,
-    body: { estado: 'Aprobada' }
+    body: { estado: 'Programada' }
   });
   assert.equal(reactivarEmpalme.status, 409);
 
@@ -1892,4 +1899,40 @@ test('Patio Completado -> Entregado: bloquea cliente tradicional con saldo pendi
     body: { estado: 'Entregado' }
   });
   assert.equal(okFlot.status, 200);
+});
+
+test('Acceso directo personalizado en barra superior: guardar, validar URL segura, leer y limpiar', async () => {
+  // 1. Rechazar esquema inseguro javascript:
+  const xssRes = await reqJson('/api/config/acceso-directo', {
+    method: 'PUT',
+    token: adminToken,
+    body: { nombre: 'Malicioso', url: 'javascript:alert(1)' }
+  });
+  assert.equal(xssRes.status, 400);
+
+  // 2. Guardar acceso directo sin protocolo (autocompleta https://)
+  const saveRes = await reqJson('/api/config/acceso-directo', {
+    method: 'PUT',
+    token: adminToken,
+    body: { nombre: 'Refaccionaria', url: 'www.autozone.com.mx' }
+  });
+  assert.equal(saveRes.status, 200);
+  assert.equal(saveRes.data.acceso_directo_nombre, 'Refaccionaria');
+  assert.equal(saveRes.data.acceso_directo_url, 'https://www.autozone.com.mx');
+
+  // 3. Verificar persistencia en GET /api/config/mi-taller
+  const miTaller = await reqJson('/api/config/mi-taller', { token: adminToken });
+  assert.equal(miTaller.status, 200);
+  assert.equal(miTaller.data.acceso_directo_nombre, 'Refaccionaria');
+  assert.equal(miTaller.data.acceso_directo_url, 'https://www.autozone.com.mx');
+
+  // 4. Quitar acceso directo enviando campos vacíos
+  const clearRes = await reqJson('/api/config/acceso-directo', {
+    method: 'PUT',
+    token: adminToken,
+    body: { nombre: '', url: '' }
+  });
+  assert.equal(clearRes.status, 200);
+  assert.equal(clearRes.data.acceso_directo_nombre, '');
+  assert.equal(clearRes.data.acceso_directo_url, '');
 });

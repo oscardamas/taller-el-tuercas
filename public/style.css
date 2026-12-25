@@ -809,6 +809,30 @@ hr {
   border-color: var(--border);
 }
 
+.topbar-ext-custom {
+  color: var(--accent);
+  font-weight: 600;
+  max-width: 145px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-ext-add {
+  background: transparent;
+  cursor: pointer;
+  border: 1px dashed var(--border);
+  font-family: inherit;
+  padding: 4px 8px;
+}
+
+.topbar-ext-add.is-edit-icon {
+  padding: 4px 6px;
+  border-style: solid;
+  border-color: transparent;
+  font-size: 0.78rem;
+}
+
 .theme-select {
   width: auto !important;
   height: 34px;
@@ -2052,6 +2076,10 @@ textarea:focus {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.kpi-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .kpi-grid-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -3046,6 +3074,16 @@ textarea:focus {
   .report-grid-team {
     grid-template-columns: 1fr;
   }
+  .topbar-search {
+    max-width: 230px;
+  }
+  .topbar-ext-btn {
+    padding: 4px 7px;
+    font-size: 0.73rem;
+  }
+}
+
+@media (max-width: 1080px) {
   .topbar-ext-links {
     display: none;
   }
@@ -3076,6 +3114,9 @@ textarea:focus {
 }
 
 @media (max-width: 960px) {
+  .kpi-grid-3 {
+    grid-template-columns: 1fr;
+  }
   .login-split {
     grid-template-columns: 1fr;
   }
@@ -3157,7 +3198,7 @@ textarea:focus {
 .cita-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-left: 4px solid #f59e0b;
+  border-left: 4px solid #3b82f6;
   border-radius: 10px;
   padding: 14px 16px;
   display: flex;
@@ -3166,23 +3207,14 @@ textarea:focus {
   box-shadow: var(--shadow-sm);
 }
 
-.cita-card.cita-aprobada {
-  border-left-color: #3b82f6;
-}
-
 .cita-card.cita-cumplida {
   border-left-color: #10b981;
   background: linear-gradient(180deg, rgba(16, 185, 129, 0.06) 0%, var(--bg-card) 48%);
 }
 
-.cita-card.cita-no-llego {
+.cita-card.cita-no-cumplida {
   border-left-color: #ef4444;
   background: linear-gradient(180deg, rgba(239, 68, 68, 0.08) 0%, var(--bg-card) 52%);
-}
-
-.cita-card.cita-cancelada {
-  border-left-color: #64748b;
-  opacity: 0.85;
 }
 
 .cita-card-head {

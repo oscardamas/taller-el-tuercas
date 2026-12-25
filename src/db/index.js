@@ -159,7 +159,9 @@ if (usePostgres) {
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS logo_public_id VARCHAR(255) DEFAULT ''`,
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS tema_default VARCHAR(30) DEFAULT 'slate'`,
       `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS comision_mecanico_default NUMERIC(5,2) DEFAULT 0`,
-      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS google_maps_review_url TEXT DEFAULT ''`
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS google_maps_review_url TEXT DEFAULT ''`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS acceso_directo_nombre VARCHAR(40) DEFAULT ''`,
+      `ALTER TABLE configuracion ADD COLUMN IF NOT EXISTS acceso_directo_url TEXT DEFAULT ''`
     ];
 
     const comandosIndices = [
@@ -388,6 +390,8 @@ if (usePostgres) {
         db.run(`ALTER TABLE configuracion ADD COLUMN tema_default TEXT DEFAULT 'slate'`, () => {});
         db.run(`ALTER TABLE configuracion ADD COLUMN comision_mecanico_default REAL DEFAULT 0`, () => {});
         db.run(`ALTER TABLE configuracion ADD COLUMN google_maps_review_url TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE configuracion ADD COLUMN acceso_directo_nombre TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE configuracion ADD COLUMN acceso_directo_url TEXT DEFAULT ''`, () => {});
         db.run(`CREATE UNIQUE INDEX IF NOT EXISTS uq_clientes_taller_telefono ON clientes(taller_id, telefono)`);
         db.run(`CREATE UNIQUE INDEX IF NOT EXISTS uq_vehiculos_taller_placas ON vehiculos(taller_id, placas)`);
         db.run(`CREATE UNIQUE INDEX IF NOT EXISTS uq_configuracion_taller ON configuracion(taller_id)`);
@@ -509,6 +513,10 @@ async function asegurarMigracionMultiTaller() {
     await execDB(`UPDATE usuarios SET taller_id = 1 WHERE taller_id IS NULL AND rol != 'superadmin'`);
     await execDB(`UPDATE usuarios SET activo = 1 WHERE activo IS NULL`);
     await execDB(`UPDATE usuarios SET es_principal = 0 WHERE es_principal IS NULL`);
+
+    // Normalización no destructiva de estados legados de citas hacia el flujo simplificado (Programada / Cumplida / No cumplida)
+    await execDB(`UPDATE citas SET estado = 'Programada' WHERE estado = 'Aprobada'`);
+    await execDB(`UPDATE citas SET estado = 'No cumplida' WHERE estado IN ('No llegó', 'Cancelada')`);
 
     // Asegurar que Taller #1 (si existe) tenga un admin principal marcado si ya existe usuario admin
     const taller1 = await queryDB('SELECT id FROM talleres WHERE id = 1 LIMIT 1');

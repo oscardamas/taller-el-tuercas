@@ -24,7 +24,10 @@ import {
   limpiarLogoTemporalSiNoGuardado,
   cargarEstadoInfraestructura,
   agregarMecanicoConfig,
-  eliminarMecanicoConfig
+  eliminarMecanicoConfig,
+  abrirModalAccesoDirecto,
+  guardarAccesoDirecto,
+  quitarAccesoDirecto
 } from './branding.js';
 import {
   verificarSesionActiva,
@@ -331,6 +334,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- FORMULARIOS ---
   document.getElementById('form-login')?.addEventListener('submit', iniciarSesion);
   document.getElementById('form-config-taller')?.addEventListener('submit', guardarConfigTaller);
+  document.getElementById('form-acceso-directo')?.addEventListener('submit', guardarAccesoDirecto);
+  document.getElementById('btn-config-acceso-directo')?.addEventListener('click', abrirModalAccesoDirecto);
+  document.getElementById('btn-quitar-acceso-directo')?.addEventListener('click', quitarAccesoDirecto);
   document.getElementById('btn-cfg-add-mec')?.addEventListener('click', agregarMecanicoConfig);
   document.getElementById('form-cambiar-password')?.addEventListener('submit', cambiarPasswordPropia);
   document.getElementById('form-reset-password')?.addEventListener('submit', confirmarResetPasswordUsuario);

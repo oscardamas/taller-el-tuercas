@@ -581,8 +581,14 @@
                 title="Abrir WhatsApp Web">WhatsApp</a>
               <a href="https://mail.google.com" target="_blank" rel="noopener noreferrer" class="topbar-ext-btn"
                 title="Abrir Gmail">Gmail</a>
+              <a href="https://outlook.live.com/mail/" target="_blank" rel="noopener noreferrer" class="topbar-ext-btn"
+                title="Abrir Outlook">Outlook</a>
               <a href="https://www.google.com" target="_blank" rel="noopener noreferrer" class="topbar-ext-btn"
                 title="Abrir Google">Google</a>
+              <a id="topbar-custom-shortcut-link" href="#" target="_blank" rel="noopener noreferrer"
+                class="topbar-ext-btn topbar-ext-custom hidden" title="Acceso directo personalizado"></a>
+              <button type="button" id="btn-config-acceso-directo" class="topbar-ext-btn topbar-ext-add"
+                title="Configurar acceso directo personalizado">+ Acceso</button>
             </div>
             <select id="select-tema-app" class="theme-select" aria-label="Seleccionar tema visual">
               <option value="light">Claro</option>
@@ -678,8 +684,8 @@
                   <span id="tile-contador-citas" class="tile-badge hidden">0</span>
                 </div>
                 <div class="tile-title">Agenda de Citas</div>
-                <div class="tile-desc">Programa citas para clientes nuevos o existentes, controla citas cumplidas y
-                  reagenda a quienes no llegaron.</div>
+                <div class="tile-desc">Programa citas para clientes nuevos o existentes, marca citas cumplidas y
+                  reagenda citas no cumplidas.</div>
               </button>
 
               <button type="button" class="mosaic-tile tile-slate" data-action="navegar" data-vista="vista-buscar">
@@ -1357,8 +1363,8 @@
               <div class="report-topbar">
                 <div>
                   <h2 style="margin: 0;">Agenda de Citas del Taller</h2>
-                  <p style="margin: 3px 0 0 0; font-size: 0.85rem; color: var(--text-muted);">Registra citas para
-                    clientes existentes (autocompletado) o nuevos, controla citas cumplidas y reagenda inasistencias.
+                  <p style="margin: 3px 0 0 0; font-size: 0.85rem; color: var(--text-muted);">Agenda sencilla para
+                    registrar citas (cliente existente o nuevo), marcar cumplidas y reagendar citas no cumplidas.
                   </p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -1367,29 +1373,23 @@
                 </div>
               </div>
 
-              <div class="kpi-grid kpi-grid-4" style="margin-bottom: 14px;">
-                <button type="button" class="kpi-card kpi-card-clickable" style="border-top-color: #f59e0b;"
+              <div class="kpi-grid kpi-grid-3" style="margin-bottom: 14px;">
+                <button type="button" class="kpi-card kpi-card-clickable" style="border-top-color: #3b82f6;"
                   data-action="cita-estado-tab" data-estado="Programada">
                   <div class="kpi-label">Programadas</div>
-                  <div id="cita-kpi-pendientes" class="kpi-value">0</div>
-                  <div class="kpi-sub">Pendientes por confirmar</div>
-                </button>
-                <button type="button" class="kpi-card kpi-card-clickable" style="border-top-color: #3b82f6;"
-                  data-action="cita-estado-tab" data-estado="Aprobada">
-                  <div class="kpi-label">Aprobadas</div>
-                  <div id="cita-kpi-aprobadas" class="kpi-value" style="color: var(--kpi-blue);">0</div>
-                  <div class="kpi-sub">Confirmadas en agenda</div>
+                  <div id="cita-kpi-pendientes" class="kpi-value" style="color: var(--kpi-blue);">0</div>
+                  <div class="kpi-sub">Citas activas en agenda</div>
                 </button>
                 <button type="button" class="kpi-card kpi-card-clickable" style="border-top-color: #10b981;"
                   data-action="cita-estado-tab" data-estado="Cumplida">
-                  <div class="kpi-label">Cumplidas (Sí llegaron)</div>
+                  <div class="kpi-label">Cumplidas</div>
                   <div id="cita-kpi-cumplidas" class="kpi-value" style="color: var(--kpi-green);">0</div>
-                  <div class="kpi-sub">Aprobadas y atendidas</div>
+                  <div class="kpi-sub">Clientes que sí asistieron</div>
                 </button>
                 <button type="button" class="kpi-card kpi-card-clickable" style="border-top-color: #ef4444;"
-                  data-action="cita-estado-tab" data-estado="No llegó">
-                  <div class="kpi-label">No llegaron</div>
-                  <div id="cita-kpi-no-llego" class="kpi-value" style="color: var(--kpi-red);">0</div>
+                  data-action="cita-estado-tab" data-estado="No cumplida">
+                  <div class="kpi-label">No cumplidas</div>
+                  <div id="cita-kpi-no-cumplidas" class="kpi-value" style="color: var(--kpi-red);">0</div>
                   <div class="kpi-sub">Con opción a reagendar</div>
                 </button>
               </div>
@@ -1402,17 +1402,11 @@
                   data-action="cita-estado-tab" data-estado="Programada">🕒 Programadas <span
                     id="cita-tab-count-programadas" class="tab-count">0</span></button>
                 <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
-                  data-action="cita-estado-tab" data-estado="Aprobada">✔ Aprobadas <span id="cita-tab-count-aprobadas"
-                    class="tab-count">0</span></button>
-                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
                   data-action="cita-estado-tab" data-estado="Cumplida">✅ Cumplidas <span id="cita-tab-count-cumplidas"
                     class="tab-count">0</span></button>
                 <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
-                  data-action="cita-estado-tab" data-estado="No llegó">❌ No llegaron <span id="cita-tab-count-no-llego"
-                    class="tab-count">0</span></button>
-                <button type="button" class="report-tab-btn" role="tab" aria-selected="false"
-                  data-action="cita-estado-tab" data-estado="Cancelada">Canceladas <span id="cita-tab-count-canceladas"
-                    class="tab-count">0</span></button>
+                  data-action="cita-estado-tab" data-estado="No cumplida">❌ No cumplidas <span
+                    id="cita-tab-count-no-cumplidas" class="tab-count">0</span></button>
               </div>
 
               <div class="report-filters-panel" style="margin-bottom: 14px;">
@@ -2691,7 +2685,7 @@
           </div>
         </div>
 
-        <div class="form-row-3">
+        <div class="form-row-2">
           <div>
             <label for="cita-fecha">Fecha de la Cita *</label>
             <input type="date" id="cita-fecha" required>
@@ -2700,16 +2694,15 @@
             <label for="cita-hora">Hora *</label>
             <input type="time" id="cita-hora" required>
           </div>
-          <div>
-            <label for="cita-estado">Estado Inicial *</label>
-            <select id="cita-estado" required>
-              <option value="Programada">🕒 Programada</option>
-              <option value="Aprobada">✔ Aprobada</option>
-              <option value="Cumplida">✅ Cumplida</option>
-              <option value="No llegó">❌ No llegó</option>
-              <option value="Cancelada">⛔ Cancelada</option>
-            </select>
-          </div>
+        </div>
+
+        <div id="cita-estado-wrap" class="hidden">
+          <label for="cita-estado">Estado de la Cita</label>
+          <select id="cita-estado">
+            <option value="Programada">🕒 Programada</option>
+            <option value="Cumplida">✅ Cumplida</option>
+            <option value="No cumplida">❌ No cumplida</option>
+          </select>
         </div>
 
         <label for="cita-mecanico">Mecánico Asignado (Opcional)</label>
@@ -2750,20 +2743,9 @@
             <input type="time" id="reagendar-hora" required>
           </div>
         </div>
-        <div class="form-row-2">
-          <div>
-            <label for="reagendar-estado">Estado tras Reagendar *</label>
-            <select id="reagendar-estado" required>
-              <option value="Aprobada">✔ Aprobada (Confirmada)</option>
-              <option value="Programada">🕒 Programada (Por confirmar)</option>
-            </select>
-          </div>
-          <div>
-            <label for="reagendar-mecanico">Mecánico Asignado</label>
-            <input type="text" id="reagendar-mecanico" list="datalist-mecanicos" maxlength="120"
-              placeholder="Mecánico responsable">
-          </div>
-        </div>
+        <label for="reagendar-mecanico">Mecánico Asignado (Opcional)</label>
+        <input type="text" id="reagendar-mecanico" list="datalist-mecanicos" maxlength="120"
+          placeholder="Mecánico responsable">
         <label for="reagendar-notas">Motivo del reagendado / Notas (Opcional)</label>
         <textarea id="reagendar-notas" rows="2" maxlength="600"
           placeholder="Ej. Cliente llamó para mover la cita por compromiso laboral..."></textarea>
@@ -2771,6 +2753,35 @@
         <div class="modal-actions">
           <button type="submit" id="btn-confirmar-reagendar" class="btn btn-approve">Confirmar Reagendado</button>
           <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Configurar Acceso Directo Personalizado (Barra Superior) -->
+  <div id="modal-acceso-directo" class="modal hidden" role="dialog" aria-modal="true"
+    aria-labelledby="titulo-modal-acceso-directo">
+    <div class="modal-content" style="max-width: 460px;">
+      <h3 id="titulo-modal-acceso-directo">🔗 Acceso Directo Personalizado</h3>
+      <p style="font-size: 0.84rem; color: var(--text-muted); margin-top: 0;">
+        Agrega tu propio enlace rápido en la barra superior (por ejemplo: portal de refacciones, SAT, catálogo o correo).
+      </p>
+      <form id="form-acceso-directo">
+        <label for="custom-shortcut-nombre">Nombre del Acceso Directo *</label>
+        <input type="text" id="custom-shortcut-nombre" maxlength="32" required
+          placeholder="Ej. Refaccionaria, SAT, Catálogo...">
+
+        <label for="custom-shortcut-url">Enlace (URL) *</label>
+        <input type="text" id="custom-shortcut-url" maxlength="500" required
+          placeholder="Ej. https://www.autozone.com.mx">
+
+        <div class="modal-actions" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+          <button type="button" id="btn-quitar-acceso-directo" class="btn btn-danger btn-sm hidden">Quitar
+            acceso</button>
+          <div style="display: flex; gap: 8px; margin-left: auto;">
+            <button type="submit" id="btn-guardar-acceso-directo" class="btn">Guardar Acceso</button>
+            <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
+          </div>
         </div>
       </form>
     </div>
