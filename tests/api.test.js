@@ -493,6 +493,12 @@ test('Regresión QA: búsqueda con guion bajo (_) y comodines (%) + favicons 200
   const manualBytes = await manualRes.arrayBuffer();
   assert.ok(manualBytes.byteLength > 10000);
 
+  const checklistDviRes = await fetch(`${baseUrl}/docs/Checklist_Inspeccion_DVI_Patio.pdf`);
+  assert.equal(checklistDviRes.status, 200);
+  assert.match(checklistDviRes.headers.get('content-type') || '', /application\/pdf/i);
+  const checklistDviBytes = await checklistDviRes.arrayBuffer();
+  assert.ok(checklistDviBytes.byteLength > 10000);
+
   // Temas oficiales (light, dark, slate) y fallback seguro para temas retirados
   const cfgLegacyTheme = await reqJson('/api/config/taller', {
     method: 'PUT',
