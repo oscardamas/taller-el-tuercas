@@ -220,6 +220,14 @@ test('Flujo transaccional de órdenes, recálculo de costo_piezas, rollback de s
   });
   assert.equal(veh.status, 200);
 
+  // Registrar mecánico oficial 'Pedro' en el catálogo del taller
+  const mecPedro = await reqJson('/api/mecanicos', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Pedro', especialidad: 'Afinación' }
+  });
+  assert.equal(mecPedro.status, 201);
+
   // 1. Crear Cotización con costo_piezas manipulado (0) -> servidor debe recalcular 3 * 220 = 660 y NO descontar stock
   const cot = await reqJson('/api/servicios', {
     method: 'POST',
@@ -369,6 +377,14 @@ test('Flotillas, datos fiscales, paquetes reutilizables, pagos parciales, DVI, c
   const listaPkgs = await reqJson('/api/paquetes', { token: adminToken });
   assert.equal(listaPkgs.status, 200);
   assert.equal(listaPkgs.data[0].total_estimado, 1500);
+
+  // Registrar mecánico oficial 'Luis' en el catálogo del taller
+  const mecLuisAlta = await reqJson('/api/mecanicos', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Luis', especialidad: 'Preventivo' }
+  });
+  assert.equal(mecLuisAlta.status, 201);
 
   // 4. Crear orden En Proceso para la flotilla
   const srv = await reqJson('/api/servicios', {
@@ -817,6 +833,14 @@ test('Agenda de Citas: cliente existente con autocompletado, cliente nuevo con v
   });
   assert.equal(veh.status, 200);
 
+  // Registrar mecánico oficial 'Carlos M.' en el catálogo
+  const mecCarlosAlta = await reqJson('/api/mecanicos', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Carlos M.', especialidad: 'Diagnóstico' }
+  });
+  assert.equal(mecCarlosAlta.status, 201);
+
   // 2. Agendar cita como Cliente Existente (autocompleta datos del cliente y vehículo desde BD)
   const cExist = await reqJson('/api/citas', {
     method: 'POST',
@@ -1015,7 +1039,7 @@ test('Integridad Comercial P0/P1: RBAC financiero, flujo de caja real por fecha 
       estado: 'En Proceso',
       costo_mano_obra: 500,
       porcentaje_comision: 95,
-      mecanico_asignado: 'emp_rbac_test',
+      mecanico_asignado: 'Luis',
       refacciones: [{ producto_id: prod.data.id, descripcion: 'Bujía Iridium RBAC', cantidad: 2, precio: 10 }],
       evidencias: [{ url: 'https://res.cloudinary.com/demo/image/upload/v1/tutallermecanicomx/evidencias/foto_lock.jpg', public_id: 'tutallermecanicomx/evidencias/foto_lock', tipo: 'Recepción' }]
     }
@@ -1211,6 +1235,13 @@ test('P2/P3: Auditoría persistente, Respaldo JSON sin hashes, teléfono normali
   assert.equal(citaDupFmt.status, 409);
 
   // 4. Empalme de mecánico en citas (misma fecha, hora y mecánico -> 409)
+  const mecPedroMec = await reqJson('/api/mecanicos', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Pedro Mecánico', especialidad: 'Frenos' }
+  });
+  assert.equal(mecPedroMec.status, 201);
+
   const c1 = await reqJson('/api/citas', {
     method: 'POST',
     token: adminToken,
@@ -2085,4 +2116,119 @@ test('Protección de usuarios: impide borrar cuenta propia, admin principal y ú
   // Admin principal SÍ puede borrar al co-admin secundario -> 200
   const delCoOk = await reqJson(`/api/usuarios/${coObj.id}`, { method: 'DELETE', token: adminToken });
   assert.equal(delCoOk.status, 200);
+});
+
+test('Catálogo estricto de mecánicos: solo catálogo oficial en lista/filtros, rechaza texto libre y respeta históricos al editar', async () => {
+  // 1. /api/mecanicos/lista solo devuelve mecánicos activos del catálogo (NO usuarios como admin)
+  const listaInicial = await reqJson('/api/mecanicos/lista', { token: adminToken });
+  assert.equal(listaInicial.status, 200);
+  assert.equal(listaInicial.data.includes('admin'), false);
+  assert.ok(listaInicial.data.includes('Luis'));
+
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Catálogo Mecánicos', telefono: '9989098765' }
+  });
+  assert.equal(cli.status, 200);
+
+  const veh = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Suzuki', modelo: 'Swift', anio: 2023, placas: 'MEC-909' }
+  });
+  assert.equal(veh.status, 200);
+
+  // 2. Rechazar texto libre no registrado al crear una orden (400)
+  const srvLibre = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      diagnostico: 'Intento con mecánico inventado',
+      costo_mano_obra: 400,
+      mecanico_asignado: 'Juan Inventado'
+    }
+  });
+  assert.equal(srvLibre.status, 400);
+  assert.match(srvLibre.data.error, /catálogo/i);
+
+  // 3. Rechazar texto libre no registrado al crear una cita (400)
+  const citaLibre = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'existente',
+      cliente_id: cli.data.id,
+      fecha: '2026-12-30',
+      hora: '09:30',
+      motivo: 'Revisión general',
+      mecanico_asignado: 'Juan Inventado'
+    }
+  });
+  assert.equal(citaLibre.status, 400);
+  assert.match(citaLibre.data.error, /catálogo/i);
+
+  // Confirmar que 'Juan Inventado' NO contaminó /api/mecanicos/lista
+  const listaDespuesRechazo = await reqJson('/api/mecanicos/lista', { token: adminToken });
+  assert.equal(listaDespuesRechazo.data.includes('Juan Inventado'), false);
+
+  // 4. Registrar mecánico temporal, asignar con minúsculas -> guarda nombre canónico
+  const altaMec = await reqJson('/api/mecanicos', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Roberto Frenos', especialidad: 'Frenos', porcentaje_comision: 15 }
+  });
+  assert.equal(altaMec.status, 201);
+
+  const srvOk = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      diagnostico: 'Cambio de balatas',
+      costo_mano_obra: 600,
+      mecanico_asignado: 'roberto frenos'
+    }
+  });
+  assert.equal(srvOk.status, 200);
+
+  const exp = await reqJson(`/api/clientes/${cli.data.id}/completo`, { token: adminToken });
+  const ord = exp.data.vehiculos[0].servicios.find((s) => s.id === srvOk.data.id);
+  assert.equal(ord.mecanico_asignado, 'Roberto Frenos');
+
+  // 5. Dar de baja al mecánico en Configuración -> desaparece de la lista y no puede asignarse a órdenes nuevas
+  const delMec = await reqJson(`/api/mecanicos/${altaMec.data.id}`, { method: 'DELETE', token: adminToken });
+  assert.equal(delMec.status, 200);
+
+  const listaSinBaja = await reqJson('/api/mecanicos/lista', { token: adminToken });
+  assert.equal(listaSinBaja.data.includes('Roberto Frenos'), false);
+
+  // Pero editar OTRO campo de la orden histórica conservando a 'Roberto Frenos' SÍ funciona (200)
+  const editHist = await reqJson(`/api/servicios/${srvOk.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      fecha: ord.fecha,
+      diagnostico: 'Cambio de balatas y rectificado',
+      estado: 'Cotización',
+      costo_mano_obra: 700,
+      mecanico_asignado: 'Roberto Frenos'
+    }
+  });
+  assert.equal(editHist.status, 200);
+
+  // Intentar cambiar a otro texto libre en edición -> 400
+  const editLibre = await reqJson(`/api/servicios/${srvOk.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      fecha: ord.fecha,
+      diagnostico: 'Cambio de balatas',
+      estado: 'Cotización',
+      costo_mano_obra: 700,
+      mecanico_asignado: 'Otro Inventado'
+    }
+  });
+  assert.equal(editLibre.status, 400);
 });

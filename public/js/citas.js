@@ -11,6 +11,7 @@ import {
   debounce
 } from './utils.js';
 import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
+import { poblarSelectMecanicoFormulario } from './mecanicos.js';
 
 let citasListSeq = 0;
 let citasSearchSeq = 0;
@@ -379,7 +380,7 @@ export function abrirModalCita(citaEditar = null) {
     setValorElemento('cita-hora', citaEditar.hora || '10:00');
     setValorElemento('cita-estado', citaEditar.estado || 'Programada');
     document.getElementById('cita-estado-wrap')?.classList.remove('hidden');
-    setValorElemento('cita-mecanico', citaEditar.mecanico_asignado || '');
+    poblarSelectMecanicoFormulario('cita-mecanico', citaEditar.mecanico_asignado || '');
     setValorElemento('cita-motivo', citaEditar.motivo || '');
     setValorElemento('cita-notas', citaEditar.notas || '');
     setValorElemento('cita-vehiculo-desc', citaEditar.vehiculo_desc || '');
@@ -396,6 +397,7 @@ export function abrirModalCita(citaEditar = null) {
     setValorElemento('cita-fecha', obtenerFechaLocalISO());
     setValorElemento('cita-hora', obtenerHoraSugerida());
     setValorElemento('cita-estado', 'Programada');
+    poblarSelectMecanicoFormulario('cita-mecanico', '');
     cambiarTipoClienteCita('existente');
   }
 
@@ -654,7 +656,7 @@ export function abrirModalReagendarCita(id) {
 
   setValorElemento('reagendar-fecha', sumarDiasFechaISO(obtenerFechaLocalISO(), 1));
   setValorElemento('reagendar-hora', cita.hora || '10:00');
-  setValorElemento('reagendar-mecanico', cita.mecanico_asignado || '');
+  poblarSelectMecanicoFormulario('reagendar-mecanico', cita.mecanico_asignado || '');
   setValorElemento('reagendar-notas', '');
 
   document.getElementById('modal-reagendar-cita')?.classList.remove('hidden');

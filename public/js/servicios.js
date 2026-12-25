@@ -21,7 +21,7 @@ import {
 } from './inventario.js';
 import { cargarPaquetes, poblarSelectorPaquetesOrden } from './paquetes.js';
 import { cargarAlertasMantenimiento, cargarPostServicio } from './alertas.js';
-import { cargarListaMecanicos } from './mecanicos.js';
+import { cargarListaMecanicos, poblarSelectMecanicoFormulario } from './mecanicos.js';
 
 let callbacksServicio = {
   recargarClienteActual: null,
@@ -308,7 +308,7 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
     setValorElemento('srv-trabajo', servicio.trabajo_realizado || '');
     setValorElemento('srv-costo-obra', servicio.costo_mano_obra || 0);
     setValorElemento('srv-estado', servicio.estado || 'En Proceso');
-    setValorElemento('srv-mecanico', servicio.mecanico_asignado || '');
+    poblarSelectMecanicoFormulario('srv-mecanico', servicio.mecanico_asignado || '', 'srv-mecanico-hint');
     const pctComRaw = Number(servicio.porcentaje_comision);
     setValorElemento('srv-comision-pct', pctComRaw < 0 ? '0' : pctComRaw > 0 ? String(pctComRaw) : '');
     setValorElemento('srv-proximo-fecha', servicio.proximo_servicio_fecha || '');
@@ -349,7 +349,7 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
     );
     setValorElemento('srv-costo-obra', 0);
     setValorElemento('srv-estado', 'Cotización');
-    setValorElemento('srv-mecanico', '');
+    poblarSelectMecanicoFormulario('srv-mecanico', '', 'srv-mecanico-hint');
     setValorElemento('srv-comision-pct', '');
     setValorElemento('srv-proximo-fecha', '');
     setValorElemento('srv-proximo-km', '');

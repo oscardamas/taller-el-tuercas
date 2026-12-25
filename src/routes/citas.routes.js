@@ -9,6 +9,7 @@ const {
   SQL_TELEFONO_NORMALIZADO
 } = require('../utils/validators');
 const { registrarAuditoria } = require('../services/audit.service');
+const { validarMecanicoCatalogoTx } = require('../utils/mecanicos');
 
 const router = express.Router();
 const ESTADOS_CITA_OCUPAN_HORARIO = new Set(['Programada']);
@@ -223,11 +224,16 @@ router.post('/api/citas', verificarToken, verificarTaller, async (req, res) => {
       }
 
       const resultado = await withTransaction(async (tx) => {
+        const mecanicoValidado = await validarMecanicoCatalogoTx(tx.query, {
+          tallerId: req.tallerId,
+          mecanicoInput: mecanico
+        });
+
         await verificarEmpalmeMecanicoCita(tx.query, {
           tallerId: req.tallerId,
           fecha,
           hora,
-          mecanico,
+          mecanico: mecanicoValidado,
           estado: estadoInicial
         });
 
@@ -290,7 +296,7 @@ router.post('/api/citas', verificarToken, verificarTaller, async (req, res) => {
             fecha,
             hora,
             motivo,
-            mecanico,
+            mecanicoValidado,
             notas,
             estadoInicial,
             usuario
@@ -352,11 +358,16 @@ router.post('/api/citas', verificarToken, verificarTaller, async (req, res) => {
       const clienteNombreSafe = limpiarTexto(cliente.nombre, 160);
       const clienteTelSafe = limpiarTexto(cliente.telefono, 40);
 
+      const mecanicoValidado = await validarMecanicoCatalogoTx(tx.query, {
+        tallerId: req.tallerId,
+        mecanicoInput: mecanico
+      });
+
       await verificarEmpalmeMecanicoCita(tx.query, {
         tallerId: req.tallerId,
         fecha,
         hora,
-        mecanico,
+        mecanico: mecanicoValidado,
         estado: estadoInicial
       });
 
@@ -377,7 +388,7 @@ router.post('/api/citas', verificarToken, verificarTaller, async (req, res) => {
           fecha,
           hora,
           motivo,
-          mecanico,
+          mecanicoValidado,
           notas,
           estadoInicial,
           usuario
@@ -473,11 +484,17 @@ router.put('/api/citas/:id', verificarToken, verificarTaller, async (req, res) =
         placas = limpiarTexto(String(vehRows[0].placas || '').toUpperCase(), 40);
       }
 
+      const mecanicoValidado = await validarMecanicoCatalogoTx(tx.query, {
+        tallerId: req.tallerId,
+        mecanicoInput: mecanico,
+        mecanicoPrevio: actual.mecanico_asignado
+      });
+
       await verificarEmpalmeMecanicoCita(tx.query, {
         tallerId: req.tallerId,
         fecha,
         hora,
-        mecanico,
+        mecanico: mecanicoValidado,
         estado,
         excluirId: id
       });
@@ -488,7 +505,7 @@ router.put('/api/citas/:id', verificarToken, verificarTaller, async (req, res) =
              notas = $5, estado = $6, vehiculo_id = $7, vehiculo_desc = $8,
              placas = $9, editado_por = $10
          WHERE id = $11 AND taller_id = $12`,
-        [fecha, hora, motivo, mecanico, notas, estado, vehiculoId, vehiculoDesc, placas, req.usuario?.username || 'sistema', id, req.tallerId]
+        [fecha, hora, motivo, mecanicoValidado, notas, estado, vehiculoId, vehiculoDesc, placas, req.usuario?.username || 'sistema', id, req.tallerId]
       );
     });
 
@@ -579,14 +596,19 @@ router.put('/api/citas/:id/reagendar', verificarToken, verificarTaller, async (r
       }
       const actual = rows[0];
 
-      const mecanico = req.body.mecanico_asignado !== undefined
+      const mecanicoRaw = req.body.mecanico_asignado !== undefined
         ? limpiarTexto(req.body.mecanico_asignado, 120)
         : actual.mecanico_asignado;
+      const mecanicoValidado = await validarMecanicoCatalogoTx(tx.query, {
+        tallerId: req.tallerId,
+        mecanicoInput: mecanicoRaw,
+        mecanicoPrevio: actual.mecanico_asignado
+      });
       await verificarEmpalmeMecanicoCita(tx.query, {
         tallerId: req.tallerId,
         fecha: nuevaFecha,
         hora: nuevaHora,
-        mecanico,
+        mecanico: mecanicoValidado,
         estado: nuevoEstado,
         excluirId: id
       });
@@ -619,7 +641,7 @@ router.put('/api/citas/:id/reagendar', verificarToken, verificarTaller, async (r
           nuevaFecha,
           nuevaHora,
           nuevoEstado,
-          mecanico,
+          mecanicoValidado,
           notasFinal,
           nextVeces,
           req.usuario?.username || 'sistema',

@@ -36,6 +36,7 @@ const {
   destruirEvidenciasEnLote
 } = require('../services/cloudinary.service');
 const { registrarAuditoria } = require('../services/audit.service');
+const { validarMecanicoCatalogoTx } = require('../utils/mecanicos');
 
 const router = express.Router();
 
@@ -44,26 +45,16 @@ const SQL_EVIDENCIAS_COUNT = `(LENGTH(COALESCE(s.evidencias, '')) - LENGTH(REPLA
 const SQL_TOTAL_PAGADO = `COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0)`;
 const SQL_TIENE_DVI = `CASE WHEN s.inspeccion_dvi IS NOT NULL AND TRIM(s.inspeccion_dvi) != '' THEN 1 ELSE 0 END`;
 
-// Sugerencias de mecánicos del taller actual (catálogo mecanicos + órdenes + usuarios del taller)
+// Catálogo oficial de mecánicos activos del taller actual (única fuente para menús desplegables y filtros)
 router.get('/api/mecanicos/lista', verificarToken, verificarTaller, async (req, res) => {
   try {
-    const [mecsCat, mecsSrv, users] = await Promise.all([
-      queryDB(
-        `SELECT nombre FROM mecanicos WHERE taller_id = $1 AND activo = 1 ORDER BY nombre ASC`,
-        [req.tallerId]
-      ),
-      queryDB(
-        `SELECT DISTINCT mecanico_asignado AS nombre FROM servicios WHERE taller_id = $1 AND mecanico_asignado IS NOT NULL AND TRIM(mecanico_asignado) != '' ORDER BY mecanico_asignado ASC`,
-        [req.tallerId]
-      ),
-      queryDB(
-        `SELECT username AS nombre FROM usuarios WHERE taller_id = $1 AND rol != 'superadmin' AND COALESCE(activo, 1) = 1 ORDER BY username ASC`,
-        [req.tallerId]
-      )
-    ]);
+    const mecsCat = await queryDB(
+      `SELECT nombre FROM mecanicos WHERE taller_id = $1 AND activo = 1 ORDER BY nombre ASC`,
+      [req.tallerId]
+    );
 
     const mapa = new Map();
-    [...mecsCat, ...mecsSrv, ...users].forEach(item => {
+    mecsCat.forEach((item) => {
       const n = String(item.nombre || '').trim();
       if (n && !mapa.has(n.toLowerCase())) {
         mapa.set(n.toLowerCase(), n);
@@ -312,6 +303,11 @@ router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) 
         throw err;
       }
 
+      const mecanicoValidado = await validarMecanicoCatalogoTx(tx.query, {
+        tallerId: req.tallerId,
+        mecanicoInput: mecanico_asignado
+      });
+
       const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin, req.tallerId);
       const refacciones = JSON.stringify(refaccionesLista);
       const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
@@ -341,7 +337,7 @@ router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) 
           proximo_motivo,
           kilometraje_ingreso,
           evidencias,
-          mecanico_asignado,
+          mecanicoValidado,
           stock_descontado,
           inspeccion_dvi,
           porcentaje_comision,
@@ -428,8 +424,8 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
   try {
     const publicIdsRemovidos = await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
-        : 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2';
+        ? 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega, mecanico_asignado FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+        : 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega, mecanico_asignado FROM servicios WHERE id = $1 AND taller_id = $2';
 
       const existentes = await tx.query(selectSql, [srvId, req.tallerId]);
       if (existentes.length === 0) {
@@ -536,6 +532,12 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
         fechaEntregaNueva = '';
       }
 
+      const mecanicoValidado = await validarMecanicoCatalogoTx(tx.query, {
+        tallerId: req.tallerId,
+        mecanicoInput: mecanico_asignado,
+        mecanicoPrevio: ordenActual.mecanico_asignado
+      });
+
       await tx.exec(
         `UPDATE servicios
          SET fecha = $1, diagnostico = $2, trabajo_realizado = $3, costo_piezas = $4, costo_mano_obra = $5,
@@ -558,7 +560,7 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
           proximo_motivo,
           kilometraje_ingreso,
           evidencias,
-          mecanico_asignado,
+          mecanicoValidado,
           nuevoDescontado ? 1 : 0,
           porcentaje_comision,
           tiempoInicioNuevo,

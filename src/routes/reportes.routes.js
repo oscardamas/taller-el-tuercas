@@ -152,10 +152,15 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
 
     const comisionDefault = Number(cfgRows[0]?.comision_mecanico_default) || 0;
     const comisionPorMecanico = new Map();
+    const nombreCanonicoMecanico = new Map();
     (Array.isArray(mecsRows) ? mecsRows : []).forEach((m) => {
-      const clave = String(m.nombre || '').trim().toLowerCase();
+      const nombreLimpio = String(m.nombre || '').trim();
+      const clave = nombreLimpio.toLowerCase();
       const pct = Number(m.porcentaje_comision) || 0;
-      if (clave && pct > 0) comisionPorMecanico.set(clave, pct);
+      if (clave) {
+        if (!nombreCanonicoMecanico.has(clave)) nombreCanonicoMecanico.set(clave, nombreLimpio);
+        if (pct > 0) comisionPorMecanico.set(clave, pct);
+      }
     });
 
     let totalIngresos = 0;
@@ -250,10 +255,14 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         porUsuarioMap[creador].mano_obra += obra;
         porUsuarioMap[creador].total += total;
 
-        const mecanico = String(o.mecanico_asignado || '').trim() || 'Sin asignar';
-        if (!porMecanicoMap[mecanico]) {
-          porMecanicoMap[mecanico] = {
-            mecanico,
+        const mecanicoNombreRaw = String(o.mecanico_asignado || '').trim();
+        const mecanicoKey = mecanicoNombreRaw ? mecanicoNombreRaw.toLowerCase() : '__sin_asignar__';
+        const mecanicoDisplay = mecanicoNombreRaw
+          ? nombreCanonicoMecanico.get(mecanicoKey) || mecanicoNombreRaw
+          : 'Sin asignar';
+        if (!porMecanicoMap[mecanicoKey]) {
+          porMecanicoMap[mecanicoKey] = {
+            mecanico: mecanicoDisplay,
             ordenes: 0,
             piezas: 0,
             mano_obra: 0,
@@ -262,12 +271,12 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
             comision_total: 0
           };
         }
-        porMecanicoMap[mecanico].ordenes += 1;
-        porMecanicoMap[mecanico].piezas += piezas;
-        porMecanicoMap[mecanico].mano_obra += obra;
-        porMecanicoMap[mecanico].total += total;
-        porMecanicoMap[mecanico].segundos_trabajados += segs;
-        porMecanicoMap[mecanico].comision_total += comisionOrden;
+        porMecanicoMap[mecanicoKey].ordenes += 1;
+        porMecanicoMap[mecanicoKey].piezas += piezas;
+        porMecanicoMap[mecanicoKey].mano_obra += obra;
+        porMecanicoMap[mecanicoKey].total += total;
+        porMecanicoMap[mecanicoKey].segundos_trabajados += segs;
+        porMecanicoMap[mecanicoKey].comision_total += comisionOrden;
 
         try {
           const refs =

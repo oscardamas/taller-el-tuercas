@@ -355,6 +355,8 @@ export async function cargarMecanicosConfig() {
 export async function agregarMecanicoConfig() {
   const nombre = getValorElemento('cfg-nuevo-mec-nombre').trim();
   const especialidad = getValorElemento('cfg-nuevo-mec-esp').trim();
+  const comRaw = parseFloat(getValorElemento('cfg-nuevo-mec-comision'));
+  const porcentaje_comision = !Number.isNaN(comRaw) && comRaw >= 0 && comRaw <= 100 ? comRaw : 0;
   if (nombre.length < 2) {
     mostrarToast('Ingresa el nombre del mecánico (mín. 2 caracteres).', 'warning');
     return;
@@ -362,12 +364,13 @@ export async function agregarMecanicoConfig() {
   try {
     const res = await fetchSeguro('/api/mecanicos', {
       method: 'POST',
-      body: JSON.stringify({ nombre, especialidad })
+      body: JSON.stringify({ nombre, especialidad, porcentaje_comision })
     });
     const data = await leerJsonSeguro(res);
     if (res.ok) {
       setValorElemento('cfg-nuevo-mec-nombre', '');
       setValorElemento('cfg-nuevo-mec-esp', '');
+      setValorElemento('cfg-nuevo-mec-comision', '');
       mostrarToast(data.message || 'Mecánico agregado.', 'success', 2500);
       cargarMecanicosConfig();
       cargarListaMecanicos();
