@@ -2038,3 +2038,51 @@ test('Nueva orden: default Cotización, bloqueo si el mismo vehículo tiene orde
   const delOrd = await reqJson(`/api/servicios/${sCot.data.id}`, { method: 'DELETE', token: adminToken });
   assert.equal(delOrd.status, 200);
 });
+
+test('Protección de usuarios: impide borrar cuenta propia, admin principal y último admin activo', async () => {
+  // 1. GET /api/usuarios incluye flags de protección (es_tu_usuario, es_principal, activo)
+  const listRes = await reqJson('/api/usuarios', { token: adminToken });
+  assert.equal(listRes.status, 200);
+  const yo = listRes.data.find((u) => u.es_tu_usuario === true);
+  assert.ok(yo, 'Debe marcar al usuario de la sesión actual con es_tu_usuario=true');
+  assert.equal(yo.es_principal, 1);
+  assert.equal(yo.activo, 1);
+
+  // 2. No puedes borrar tu propio usuario (400)
+  const delSelf = await reqJson(`/api/usuarios/${yo.id}`, { method: 'DELETE', token: adminToken });
+  assert.equal(delSelf.status, 400);
+  assert.match(delSelf.data.error, /propio usuario/i);
+
+  // 3. Crear un co-administrador y verificar que no puede borrar al principal ni a sí mismo
+  const crearCoAdmin = await reqJson('/api/usuarios', {
+    method: 'POST',
+    token: adminToken,
+    body: { username: 'coadmin_prot', password: 'Password123!', rol: 'admin' }
+  });
+  assert.equal(crearCoAdmin.status, 200);
+
+  const loginCo = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'coadmin_prot', password: 'Password123!' }
+  });
+  assert.equal(loginCo.status, 200);
+  const coToken = loginCo.data.token;
+
+  const listCo = await reqJson('/api/usuarios', { token: coToken });
+  assert.equal(listCo.status, 200);
+  const coObj = listCo.data.find((u) => u.username === 'coadmin_prot');
+  assert.ok(coObj && coObj.es_tu_usuario === true);
+
+  // Co-admin intenta borrar al principal -> 403
+  const delPrincipal = await reqJson(`/api/usuarios/${yo.id}`, { method: 'DELETE', token: coToken });
+  assert.equal(delPrincipal.status, 403);
+  assert.match(delPrincipal.data.error, /administrador principal/i);
+
+  // Co-admin intenta borrarse a sí mismo -> 400
+  const delCoSelf = await reqJson(`/api/usuarios/${coObj.id}`, { method: 'DELETE', token: coToken });
+  assert.equal(delCoSelf.status, 400);
+
+  // Admin principal SÍ puede borrar al co-admin secundario -> 200
+  const delCoOk = await reqJson(`/api/usuarios/${coObj.id}`, { method: 'DELETE', token: adminToken });
+  assert.equal(delCoOk.status, 200);
+});

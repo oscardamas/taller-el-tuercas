@@ -555,6 +555,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // --- USUARIOS (DELEGACIÓN) ---
   document.getElementById('lista-usuarios')?.addEventListener('click', (e) => {
+    const btnMiPass = e.target.closest('.js-btn-mi-pass');
+    if (btnMiPass) {
+      document.getElementById('modal-usuarios')?.classList.add('hidden');
+      abrirModalCambiarPassword();
+      return;
+    }
     const btnReset = e.target.closest('.js-btn-reset-pass');
     if (btnReset) {
       abrirModalResetPassword(Number(btnReset.dataset.userId), btnReset.dataset.username || '');

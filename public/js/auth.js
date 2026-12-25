@@ -503,18 +503,60 @@ export async function cargarUsuarios() {
   try {
     const res = await fetchSeguro('/api/usuarios');
     const usuarios = await leerJsonSeguro(res);
-    contenedor.innerHTML = (Array.isArray(usuarios) ? usuarios : [])
-      .map(
-        u => `
+    const lista = Array.isArray(usuarios) ? usuarios : [];
+    const adminsActivos = lista.filter((u) => u.rol === 'admin' && Number(u.activo) !== 0).length;
+    const usuarioActualLower = String(state.usuarioActual || '').trim().toLowerCase();
+
+    contenedor.innerHTML = lista
+      .map((u) => {
+        const esTuUsuario =
+          Boolean(u.es_tu_usuario) ||
+          (usuarioActualLower !== '' && String(u.username || '').trim().toLowerCase() === usuarioActualLower);
+        const esPrincipal = Number(u.es_principal) === 1;
+        const esUnicoAdmin = u.rol === 'admin' && Number(u.activo) !== 0 && adminsActivos <= 1;
+        const protegido = esTuUsuario || esPrincipal || esUnicoAdmin;
+
+        let etiquetaProteccion = '';
+        let tituloProteccion = '';
+        if (esTuUsuario) {
+          etiquetaProteccion = '🔒 Tu sesión';
+          tituloProteccion = 'No puedes eliminar tu propio usuario mientras tienes la sesión activa';
+        } else if (esPrincipal) {
+          etiquetaProteccion = '🔒 Admin principal';
+          tituloProteccion = 'El administrador principal del taller no se puede eliminar';
+        } else if (esUnicoAdmin) {
+          etiquetaProteccion = '🔒 Único admin';
+          tituloProteccion = 'No puedes eliminar al único administrador activo del taller';
+        }
+
+        const rolTexto = u.rol === 'admin' ? 'Administrador' : 'Asistente';
+        const tagPrincipal = esPrincipal
+          ? ' <span class="badge badge-En-Proceso" style="font-size: 0.7rem;">Principal</span>'
+          : '';
+        const tagTu = esTuUsuario
+          ? ' <span class="badge badge-Completado" style="font-size: 0.7rem;">Tú</span>'
+          : '';
+
+        const btnClave = esTuUsuario
+          ? '<button type="button" class="btn btn-secondary btn-sm js-btn-mi-pass" title="Cambiar tu contraseña actual">🔑 Mi clave</button>'
+          : !esPrincipal
+            ? `<button type="button" class="btn btn-secondary btn-sm js-btn-reset-pass" data-user-id="${Number(u.id)}" data-username="${escapeHtml(u.username)}">🔑 Clave</button>`
+            : '';
+
+        const accionEliminar = protegido
+          ? `<span class="badge" style="background: var(--bg-subtle); color: var(--text-muted); border: 1px solid var(--border-color); font-size: 0.75rem; font-weight: 600;" title="${escapeHtml(tituloProteccion)}">${etiquetaProteccion}</span>`
+          : `<button type="button" class="ref-item-btn-del js-btn-del-user" data-user-id="${Number(u.id)}" data-username="${escapeHtml(u.username)}">Borrar</button>`;
+
+        return `
         <div class="result-item" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; cursor: default;">
-          <span>👤 <strong>${escapeHtml(u.username)}</strong> <small style="color: var(--text-muted);">(${escapeHtml(u.rol)})</small></span>
+          <span>👤 <strong>${escapeHtml(u.username)}</strong> <small style="color: var(--text-muted);">(${rolTexto})</small>${tagPrincipal}${tagTu}</span>
           <div style="display:flex; align-items:center; gap:8px;">
-            <button type="button" class="btn btn-secondary btn-sm js-btn-reset-pass" data-user-id="${Number(u.id)}" data-username="${escapeHtml(u.username)}">🔑 Clave</button>
-            <button type="button" class="ref-item-btn-del js-btn-del-user" data-user-id="${Number(u.id)}" data-username="${escapeHtml(u.username)}">Borrar</button>
+            ${btnClave}
+            ${accionEliminar}
           </div>
         </div>
-      `
-      )
+      `;
+      })
       .join('');
   } catch (e) {
     contenedor.innerHTML = '<p style="color: #ef4444;">Error al cargar la lista.</p>';

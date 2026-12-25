@@ -140,7 +140,16 @@ router.get('/api/usuarios', verificarToken, verificarAdmin, async (req, res) => 
        ORDER BY es_principal DESC, id DESC`,
       [req.tallerId]
     );
-    res.json(users);
+    const miId = Number(req.usuario.id);
+    const respuesta = users.map((u) => ({
+      id: Number(u.id),
+      username: u.username,
+      rol: u.rol,
+      es_principal: Number(u.es_principal) === 1 ? 1 : 0,
+      activo: Number(u.activo) !== 0 ? 1 : 0,
+      es_tu_usuario: Number(u.id) === miId
+    }));
+    res.json(respuesta);
   } catch (err) {
     console.error('Error en GET /api/usuarios:', err.message);
     res.status(500).json({ error: 'Error al obtener la lista de usuarios.' });
@@ -315,7 +324,7 @@ router.put('/api/usuarios/:id/password', verificarToken, verificarAdmin, passwor
   }
 });
 
-// Eliminar usuario del mismo taller (solo admin del taller; protege al admin principal)
+// Eliminar usuario del mismo taller (solo admin del taller; protege cuenta propia, admin principal y último admin activo)
 router.delete('/api/usuarios/:id', verificarToken, verificarAdmin, async (req, res) => {
   const targetId = parseInt(req.params.id, 10);
   if (Number.isNaN(targetId)) return res.status(400).json({ error: 'ID de usuario inválido.' });
@@ -325,16 +334,30 @@ router.delete('/api/usuarios/:id', verificarToken, verificarAdmin, async (req, r
       return res.status(400).json({ error: 'No puedes borrar tu propio usuario.' });
     }
     const targetRows = await queryDB(
-      `SELECT id, username, es_principal FROM usuarios WHERE id = $1 AND taller_id = $2 AND rol != 'superadmin'`,
+      `SELECT id, username, rol, es_principal, activo FROM usuarios WHERE id = $1 AND taller_id = $2 AND rol != 'superadmin'`,
       [targetId, req.tallerId]
     );
     if (targetRows.length === 0) {
       return res.status(404).json({ error: 'Usuario no encontrado en tu taller.' });
     }
-    if (Number(targetRows[0].es_principal) === 1) {
+    const objetivo = targetRows[0];
+    if (Number(objetivo.es_principal) === 1) {
       return res.status(403).json({
         error: 'No puedes eliminar al administrador principal asignado por el administrador del sistema.'
       });
+    }
+    if (objetivo.rol === 'admin' && Number(objetivo.activo) !== 0) {
+      const otrosAdmins = await queryDB(
+        `SELECT id FROM usuarios
+         WHERE taller_id = $1 AND rol = 'admin' AND COALESCE(activo, 1) = 1 AND id != $2
+         LIMIT 1`,
+        [req.tallerId, targetId]
+      );
+      if (otrosAdmins.length === 0) {
+        return res.status(400).json({
+          error: 'No puedes eliminar al único administrador activo del taller.'
+        });
+      }
     }
 
     await execDB('DELETE FROM usuarios WHERE id = $1 AND taller_id = $2', [targetId, req.tallerId]);
@@ -343,7 +366,7 @@ router.delete('/api/usuarios/:id', verificarToken, verificarAdmin, async (req, r
       accion: 'USUARIO_ELIMINADO',
       entidad: 'usuario',
       entidad_id: targetId,
-      detalle: `Usuario "${targetRows[0].username}" (#${targetId}) eliminado.`
+      detalle: `Usuario "${objetivo.username}" (#${targetId}) eliminado.`
     });
     res.json({ message: 'Usuario eliminado y sesiones revocadas.' });
   } catch (err) {

@@ -422,13 +422,19 @@ function renderizarListaUsuariosTaller() {
     return;
   }
 
+  const adminsActivos = saUsuariosListaActual.filter((u) => u.rol === 'admin' && Boolean(u.activo)).length;
+
   const filas = saUsuariosListaActual
     .map((u) => {
       const tieneClave = Boolean(u.tiene_password_vault);
+      const esUnicoAdmin = u.rol === 'admin' && Boolean(u.activo) && adminsActivos <= 1;
       const badgePrincipal = u.es_principal ? ' <span class="badge badge-En-Proceso">Principal</span>' : '';
       const badgeEstado = u.activo
         ? '<span class="badge badge-Completado">Activo</span>'
         : '<span class="badge badge-danger">Suspendido</span>';
+      const accionEliminar = esUnicoAdmin
+        ? '<span class="badge" style="background: var(--bg-subtle); color: var(--text-muted); border: 1px solid var(--border-color); font-size: 0.72rem;" title="No puedes eliminar al único administrador activo de este taller">🔒 Único admin</span>'
+        : `<button type="button" class="btn btn-danger btn-sm" data-action="sa-eliminar-usuario" data-user-id="${Number(u.id)}" aria-label="Eliminar usuario ${escapeHtml(u.username)}" title="Eliminar usuario">🗑️</button>`;
 
       return `
         <tr>
@@ -447,9 +453,9 @@ function renderizarListaUsuariosTaller() {
             }
           </td>
           <td class="nowrap-cell">
-            <div style="display: flex; gap: 6px;">
+            <div style="display: flex; align-items: center; gap: 6px;">
               <button type="button" class="btn btn-secondary btn-sm" data-action="sa-editar-usuario" data-user-id="${Number(u.id)}">✏️ Editar</button>
-              <button type="button" class="btn btn-danger btn-sm" data-action="sa-eliminar-usuario" data-user-id="${Number(u.id)}" aria-label="Eliminar usuario ${escapeHtml(u.username)}" title="Eliminar usuario">🗑️</button>
+              ${accionEliminar}
             </div>
           </td>
         </tr>
