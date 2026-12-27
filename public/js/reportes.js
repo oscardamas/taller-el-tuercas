@@ -12,8 +12,13 @@ import {
   escapeCSV
 } from './utils.js';
 import { mostrarToast, renderizarBarraPaginacion } from './ui.js';
+import {
+  descargarReporteComisionesMecanicoPDF,
+  imprimirReporteComisionesMecanico
+} from './pdf.js';
 
 let reporteReqSeq = 0;
+let comisionMecanicoFiltro = 'todos';
 
 const ETIQUETAS_RANGO_REPORTE = {
   hoy: 'Hoy',
@@ -372,30 +377,15 @@ function renderizarReporteFinanciero(data) {
 
   const comResumenEl = document.getElementById('rep-comisiones-resumen');
   if (comResumenEl) {
-    comResumenEl.innerText = `💰 Total comisiones acumuladas: ${formatearMoneda(r.total_comisiones)}  (tasa default del taller: ${Number(r.comision_default_pct || 0)}% sobre mano de obra; editable en ⚙️ Taller o por orden).`;
+    comResumenEl.innerText = `💰 Total comisiones acumuladas en el periodo: ${formatearMoneda(r.total_comisiones)}  (tasa default del taller: ${Number(r.comision_default_pct || 0)}% sobre mano de obra; editable en ⚙️ Configuración Taller o por orden).`;
   }
 
-  const mecanicosRows = (data.por_mecanico || [])
-    .map(m => {
-      const pct = totalIngresos > 0 ? ((Number(m.total) || 0) / totalIngresos) * 100 : 0;
-      return `
-        <tr>
-          <td class="nowrap-cell">👨‍🔧 <strong>${escapeHtml(m.mecanico)}</strong></td>
-          <td class="num-col">${m.ordenes}</td>
-          <td class="num-col">${formatearMoneda(m.mano_obra)}</td>
-          <td class="num-col">${formatearMoneda(m.piezas)}</td>
-          <td class="num-col"><strong style="color: var(--kpi-indigo);">${formatearMoneda(m.comision_total)}</strong></td>
-          <td class="num-col"><strong>${formatearMoneda(m.total)}</strong> <small style="color: var(--text-muted);">(${pct.toFixed(0)}%)</small></td>
-        </tr>
-      `;
-    })
-    .join('');
-  const contPorMecanico = document.getElementById('rep-por-mecanico');
-  if (contPorMecanico) {
-    contPorMecanico.innerHTML = mecanicosRows
-      ? `<table class="data-table"><thead><tr><th>Mecánico</th><th class="num-col">Órd.</th><th class="num-col">M. Obra</th><th class="num-col">Refacciones</th><th class="num-col">Comisión</th><th class="num-col">Total Gen.</th></tr></thead><tbody>${mecanicosRows}</tbody></table>`
-      : '<p style="color: var(--text-muted); font-size: 0.85rem;">Sin órdenes asignadas en este periodo.</p>';
-  }
+  // Sincronizar fechas y selector de mecánicos dentro de la pestaña "Mecánicos y Comisiones"
+  const f = data.filtros || {};
+  setValorElemento('rep-com-desde', f.desde || '');
+  setValorElemento('rep-com-hasta', f.hasta || '');
+  poblarSelectorComisionMecanico(data);
+  renderizarSeccionComisionesMecanico();
 
   const usuariosRows = (data.por_usuario || [])
     .map(u => {
@@ -464,6 +454,265 @@ export function cambiarLimiteReporteOrdenes(nuevoLimite) {
 export function cambiarPaginaReporteOrdenes(nuevaPagina) {
   state.reporteOrdenesPagina = Math.max(1, Number(nuevaPagina) || 1);
   renderizarTablaOrdenesReporte();
+}
+
+// --- SECCIÓN MECÁNICOS Y COMISIONES (SIN REFACCIONES, CON FILTRO E IMPRESIÓN POR MECÁNICO) ---
+function poblarSelectorComisionMecanico(data) {
+  const sel = document.getElementById('rep-com-mecanico');
+  if (!sel) return;
+  const filtroGlobal = data?.filtros?.mecanico || 'todos';
+  const nombres = new Map();
+  (data?.por_mecanico || []).forEach((m) => {
+    const n = String(m.mecanico || '').trim();
+    if (n && !nombres.has(n.toLowerCase())) nombres.set(n.toLowerCase(), n);
+  });
+  (state.listaMecanicosGlobal || []).forEach((nRaw) => {
+    const n = String(nRaw || '').trim();
+    if (n && !nombres.has(n.toLowerCase())) nombres.set(n.toLowerCase(), n);
+  });
+
+  const previo =
+    filtroGlobal && filtroGlobal !== 'todos'
+      ? filtroGlobal === '__SIN_ASIGNAR__'
+        ? 'Sin asignar'
+        : filtroGlobal
+      : comisionMecanicoFiltro || 'todos';
+
+  sel.innerHTML =
+    '<option value="todos">Todos los mecánicos</option>' +
+    Array.from(nombres.values())
+      .map((nombre) => `<option value="${escapeHtml(nombre)}">👨‍🔧 ${escapeHtml(nombre)}</option>`)
+      .join('');
+
+  const optMatch = Array.from(sel.options).find(
+    (opt) => opt.value.toLowerCase() === String(previo).toLowerCase()
+  );
+  sel.value = optMatch ? optMatch.value : 'todos';
+  comisionMecanicoFiltro = sel.value;
+}
+
+function obtenerDatosComisionFiltrados(mecanicoForzado = null) {
+  const data = state.reporteActualGlobal;
+  if (!data) return null;
+  const f = data.filtros || {};
+  const mecanicoSel =
+    mecanicoForzado !== null && mecanicoForzado !== undefined
+      ? String(mecanicoForzado)
+      : comisionMecanicoFiltro || getValorElemento('rep-com-mecanico', 'todos') || 'todos';
+
+  const esIndividual = Boolean(mecanicoSel && mecanicoSel !== 'todos');
+  const mecLower = mecanicoSel.trim().toLowerCase();
+
+  const resumenMecanicos = (data.por_mecanico || []).filter((m) => {
+    if (!esIndividual) return true;
+    return String(m.mecanico || '').trim().toLowerCase() === mecLower;
+  });
+
+  const estadoFiltro = f.estado || 'todos';
+  const ordenes = (data.ordenes || []).filter((o) => {
+    if (estadoFiltro !== 'Cotización' && o.estado === 'Cotización') return false;
+    if (!esIndividual) return true;
+    return String(o.mecanico_asignado || 'Sin asignar').trim().toLowerCase() === mecLower;
+  });
+
+  return {
+    mecanico: esIndividual ? mecanicoSel : 'todos',
+    desde: f.desde || '',
+    hasta: f.hasta || '',
+    estado: estadoFiltro,
+    resumenMecanicos,
+    ordenes
+  };
+}
+
+function renderizarSeccionComisionesMecanico() {
+  const data = state.reporteActualGlobal;
+  if (!data) return;
+  const info = obtenerDatosComisionFiltrados();
+  if (!info) return;
+
+  const contPorMecanico = document.getElementById('rep-por-mecanico');
+  const contDesglose = document.getElementById('rep-comisiones-desglose');
+  const tituloDesg = document.getElementById('rep-comisiones-desglose-titulo');
+  const subDesg = document.getElementById('rep-comisiones-desglose-sub');
+
+  const esIndividual = info.mecanico !== 'todos';
+
+  // Tabla 1: Productividad y Comisiones por Mecánico (SIN columna Refacciones)
+  if (contPorMecanico) {
+    const mecanicosRows = info.resumenMecanicos
+      .map((m) => {
+        const obra = Number(m.mano_obra) || 0;
+        const com = Number(m.comision_total) || 0;
+        const pctProm = obra > 0 ? `${((com / obra) * 100).toFixed(1)}%` : '0.0%';
+        const nombreEsc = escapeHtml(m.mecanico);
+        return `
+          <tr>
+            <td class="nowrap-cell">👨‍🔧 <strong>${nombreEsc}</strong></td>
+            <td class="num-col">${Number(m.ordenes) || 0}</td>
+            <td class="num-col">${formatearMoneda(obra)}</td>
+            <td class="num-col" style="color: var(--text-muted);">${pctProm}</td>
+            <td class="num-col"><strong style="color: var(--kpi-indigo);">${formatearMoneda(com)}</strong></td>
+            <td class="nowrap-cell">
+              <div style="display: flex; gap: 5px; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary btn-sm" data-action="com-ver-mecanico" data-mecanico="${nombreEsc}" title="Ver desglose de este mecánico">📋</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="com-imprimir-mecanico" data-mecanico="${nombreEsc}" title="Imprimir recibo de comisión de ${nombreEsc}">🖨️</button>
+                <button type="button" class="btn btn-approve btn-sm" data-action="com-pdf-mecanico" data-mecanico="${nombreEsc}" title="Descargar PDF de comisión de ${nombreEsc}">📄</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    contPorMecanico.innerHTML = mecanicosRows
+      ? `<table class="data-table"><thead><tr><th>Mecánico</th><th class="num-col">Órd.</th><th class="num-col">M. Obra</th><th class="num-col">% Prom.</th><th class="num-col">Comisión</th><th class="num-col">Recibo</th></tr></thead><tbody>${mecanicosRows}</tbody></table>`
+      : '<p style="color: var(--text-muted); font-size: 0.85rem;">Sin órdenes asignadas para el mecánico y periodo seleccionados.</p>';
+  }
+
+  // Tabla 2: Desglose Orden por Orden para entregar al mecánico (SIN refacciones)
+  const periodoTxt = `${info.desde || 'Inicio'} a ${info.hasta || 'Hoy'}`;
+  const totalObra = info.ordenes.reduce((acc, o) => acc + (Number(o.costo_mano_obra) || 0), 0);
+  const totalCom = info.ordenes.reduce((acc, o) => acc + (Number(o.comision_monto) || 0), 0);
+  const defaultPct = Number(data?.resumen?.comision_default_pct || 0);
+
+  const comResumenEl = document.getElementById('rep-comisiones-resumen');
+  if (comResumenEl) {
+    comResumenEl.innerText = esIndividual
+      ? `💰 Comisión acumulada para ${info.mecanico} (${periodoTxt}): ${formatearMoneda(totalCom)} sobre ${formatearMoneda(totalObra)} de mano de obra (${info.ordenes.length} orden(es); sin refacciones · tasa default taller: ${defaultPct}%).`
+      : `💰 Total comisiones acumuladas en el periodo (${periodoTxt}): ${formatearMoneda(totalCom)} sobre ${formatearMoneda(totalObra)} de mano de obra (sin refacciones · tasa default del taller: ${defaultPct}%; editable en ⚙️ Configuración Taller o por orden).`;
+  }
+
+  if (tituloDesg) {
+    tituloDesg.textContent = esIndividual
+      ? `Desglose de Comisión — ${info.mecanico}`
+      : 'Desglose de Órdenes para Pago de Comisión (Todos los Mecánicos)';
+  }
+  if (subDesg) {
+    subDesg.textContent = `Periodo: ${periodoTxt} · ${info.ordenes.length} orden(es) · Base Mano de Obra: ${formatearMoneda(totalObra)} · Comisión a pagar: ${formatearMoneda(totalCom)}`;
+  }
+
+  if (contDesglose) {
+    if (info.ordenes.length === 0) {
+      contDesglose.innerHTML =
+        '<p style="color: var(--text-muted); font-size: 0.85rem; padding: 8px 0;">No hay órdenes con comisión en este rango de fechas para el filtro seleccionado.</p>';
+      return;
+    }
+
+    const filas = info.ordenes
+      .map(
+        (o) => `
+        <tr>
+          <td class="nowrap-cell">${escapeHtml(o.fecha)}</td>
+          <td class="nowrap-cell"><strong>#${Number(o.servicio_id)}</strong></td>
+          <td class="nowrap-cell"><span class="badge badge-${normalizarClaseEstado(o.estado)}">${escapeHtml(o.estado)}</span></td>
+          ${esIndividual ? '' : `<td class="nowrap-cell">👨‍🔧 ${escapeHtml(o.mecanico_asignado || 'Sin asignar')}</td>`}
+          <td>${escapeHtml(o.vehiculo)} <small class="plate-pill">${escapeHtml(o.placas)}</small></td>
+          <td>${escapeHtml(o.diagnostico || '')}</td>
+          <td class="num-col">${formatearMoneda(o.costo_mano_obra || 0)}</td>
+          <td class="num-col" style="color: var(--text-muted);">${Number(o.comision_pct || 0).toFixed(1)}%</td>
+          <td class="num-col"><strong style="color: var(--kpi-indigo);">${formatearMoneda(o.comision_monto || 0)}</strong></td>
+        </tr>
+      `
+      )
+      .join('');
+
+    const colSpanBase = esIndividual ? 5 : 6;
+    contDesglose.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Folio</th>
+            <th>Estado</th>
+            ${esIndividual ? '' : '<th>Mecánico</th>'}
+            <th>Vehículo / Placas</th>
+            <th>Trabajo / Motivo</th>
+            <th class="num-col">Mano de Obra</th>
+            <th class="num-col">% Com.</th>
+            <th class="num-col">Comisión</th>
+          </tr>
+        </thead>
+        <tbody>${filas}</tbody>
+        <tfoot>
+          <tr style="font-weight: 700; background: var(--bg-subtle);">
+            <td colspan="${colSpanBase}">TOTAL A PAGAR (${info.ordenes.length} orden(es) · Periodo ${escapeHtml(periodoTxt)})</td>
+            <td class="num-col">${formatearMoneda(totalObra)}</td>
+            <td class="num-col">${totalObra > 0 ? `${((totalCom / totalObra) * 100).toFixed(1)}%` : '0.0%'}</td>
+            <td class="num-col" style="color: var(--kpi-indigo); font-size: 0.96rem;">${formatearMoneda(totalCom)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+  }
+}
+
+export async function filtrarComisionesPorMecanico() {
+  comisionMecanicoFiltro = getValorElemento('rep-com-mecanico', 'todos') || 'todos';
+  const filtroGlobal = state.reporteActualGlobal?.filtros?.mecanico || 'todos';
+  if (filtroGlobal && filtroGlobal !== 'todos') {
+    const globalLabel = filtroGlobal === '__SIN_ASIGNAR__' ? 'Sin asignar' : filtroGlobal;
+    if (comisionMecanicoFiltro === 'todos' || comisionMecanicoFiltro.toLowerCase() !== globalLabel.toLowerCase()) {
+      setValorElemento('rep-mecanico', 'todos');
+      await cargarReporteFinanciero();
+      return;
+    }
+  }
+  renderizarSeccionComisionesMecanico();
+}
+
+export function seleccionarMecanicoComision(nombre) {
+  const sel = document.getElementById('rep-com-mecanico');
+  if (sel) {
+    const match = Array.from(sel.options).find(
+      (opt) => opt.value.toLowerCase() === String(nombre || '').trim().toLowerCase()
+    );
+    if (match) sel.value = match.value;
+  }
+  comisionMecanicoFiltro = sel ? sel.value : String(nombre || 'todos');
+  renderizarSeccionComisionesMecanico();
+  document.getElementById('rep-comisiones-desglose-titulo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+export async function aplicarFechasComisiones() {
+  const desde = getValorElemento('rep-com-desde').trim();
+  const hasta = getValorElemento('rep-com-hasta').trim();
+  if (desde && hasta && desde > hasta) {
+    mostrarToast('La fecha "Desde" no puede ser mayor que la fecha "Hasta".', 'warning');
+    return;
+  }
+  setValorElemento('rep-desde', desde);
+  setValorElemento('rep-hasta', hasta);
+  marcarRangoPersonalizado();
+  await cargarReporteFinanciero();
+}
+
+export function imprimirComisionMecanico(mecanicoForzado = null) {
+  const info = obtenerDatosComisionFiltrados(mecanicoForzado);
+  if (!info) {
+    mostrarToast('Primero genera un reporte financiero.', 'warning');
+    return;
+  }
+  imprimirReporteComisionesMecanico(info);
+}
+
+export async function descargarComisionMecanicoPDF(mecanicoForzado = null) {
+  const f = state.reporteActualGlobal?.filtros || {};
+  const desdeInput = getValorElemento('rep-com-desde').trim();
+  const hastaInput = getValorElemento('rep-com-hasta').trim();
+  if ((desdeInput || '') !== (f.desde || '') || (hastaInput || '') !== (f.hasta || '')) {
+    if (desdeInput && hastaInput && desdeInput > hastaInput) {
+      mostrarToast('La fecha "Desde" no puede ser mayor que la fecha "Hasta".', 'warning');
+      return;
+    }
+    await aplicarFechasComisiones();
+  }
+  const info = obtenerDatosComisionFiltrados(mecanicoForzado);
+  if (!info) {
+    mostrarToast('Primero genera un reporte financiero.', 'warning');
+    return;
+  }
+  await descargarReporteComisionesMecanicoPDF(info);
 }
 
 export function renderizarTablaOrdenesReporte() {

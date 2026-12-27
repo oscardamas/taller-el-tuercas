@@ -734,15 +734,19 @@ export async function descargarReporteFinancieroPDF() {
   if (mecanicos.length > 0) {
     doc.autoTable({
       startY: yDespuesResumen,
-      head: [['Mecanico', 'Ordenes', 'Mano de Obra', 'Refacciones', 'Comision', 'Total Generado']],
-      body: mecanicos.map((m) => [
-        limpiarTextoPDF(m.mecanico),
-        String(m.ordenes || 0),
-        formatearMoneda(m.mano_obra),
-        formatearMoneda(m.piezas),
-        formatearMoneda(m.comision_total),
-        formatearMoneda(m.total)
-      ]),
+      head: [['Mecanico', 'Ordenes', 'Mano de Obra', '% Prom.', 'Comision a Pagar']],
+      body: mecanicos.map((m) => {
+        const obra = Number(m.mano_obra) || 0;
+        const com = Number(m.comision_total) || 0;
+        const pctProm = obra > 0 ? `${((com / obra) * 100).toFixed(1)}%` : '0.0%';
+        return [
+          limpiarTextoPDF(m.mecanico),
+          String(m.ordenes || 0),
+          formatearMoneda(obra),
+          pctProm,
+          formatearMoneda(com)
+        ];
+      }),
       theme: 'striped',
       headStyles: { fillColor: [67, 56, 202], fontSize: 8 },
       bodyStyles: { fontSize: 7.8 },
@@ -750,8 +754,7 @@ export async function descargarReporteFinancieroPDF() {
         1: { halign: 'right' },
         2: { halign: 'right' },
         3: { halign: 'right' },
-        4: { halign: 'right', fontStyle: 'bold' },
-        5: { halign: 'right', fontStyle: 'bold' }
+        4: { halign: 'right', fontStyle: 'bold' }
       },
       margin: { left: 14, right: 14 }
     });
@@ -1037,4 +1040,369 @@ export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo
   const archivoDvi = `Inspeccion_DVI_Orden_${Number(servicio.id)}_${String(vehiculo?.placas || 'Auto').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
   doc.save(archivoDvi);
   mostrarToast(`Inspección DVI PDF "${archivoDvi}" descargada correctamente.`, 'success', 3200);
+}
+
+// Reporte PDF formal de Comisiones a Pagar por Mecánico (sin monto de refacciones)
+export async function descargarReporteComisionesMecanicoPDF({
+  mecanico = 'todos',
+  desde = '',
+  hasta = '',
+  estado = 'todos',
+  resumenMecanicos = [],
+  ordenes = []
+} = {}) {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    mostrarToast('La librería PDF aún está cargando. Intenta de nuevo en unos segundos.', 'warning');
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const nombreTaller = limpiarTextoPDF(obtenerNombreTaller().toUpperCase());
+  const contactoTaller = limpiarTextoPDF(obtenerContactoTallerLinea());
+  const esIndividual = Boolean(mecanico && mecanico !== 'todos');
+  const etiquetaMec = esIndividual ? limpiarTextoPDF(mecanico) : 'Todos los Mecanicos';
+  const periodoTxt = `${desde || 'Inicio'} a ${hasta || 'Hoy'}`;
+
+  const totalOrdenes = ordenes.length;
+  const totalManoObra = ordenes.reduce((acc, o) => acc + (Number(o.costo_mano_obra) || 0), 0);
+  const totalComision = ordenes.reduce((acc, o) => acc + (Number(o.comision_monto) || 0), 0);
+
+  doc.setFillColor(67, 56, 202);
+  doc.rect(0, 0, 216, 4, 'F');
+
+  let textoInicioX = 14;
+  if (state.configTallerGlobal.logo_url) {
+    const logoLoaded = await cargarImagenParaPDF(state.configTallerGlobal.logo_url);
+    if (logoLoaded) {
+      const logoH = 13;
+      const logoW = Math.min(30, logoH * (logoLoaded.ratio || 1));
+      doc.addImage(logoLoaded.dataUrl, 'JPEG', 14, 8, logoW, logoH);
+      textoInicioX = 14 + logoW + 4;
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.setTextColor(67, 56, 202);
+  doc.text('DESGLOSE DE COMISIONES A PAGAR', textoInicioX, 14);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(limpiarTextoPDF(`${nombreTaller}${contactoTaller ? '  |  ' + contactoTaller : ''}`), textoInicioX, 19.5);
+  doc.text(limpiarTextoPDF(`Emitido: ${obtenerFechaLocalISO()}`), 202, 14, { align: 'right' });
+
+  doc.setDrawColor(226, 232, 240);
+  doc.line(14, 24, 202, 24);
+
+  // Encabezado del mecánico y periodo
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(14, 27, 188, 17, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text(limpiarTextoPDF(`Mecanico: ${etiquetaMec}`), 18, 34);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(51, 65, 85);
+  doc.text(
+    limpiarTextoPDF(`Periodo: ${periodoTxt}   |   Estado incluido: ${estado === 'todos' ? 'Ordenes reales (sin cotizaciones)' : estado}`),
+    18,
+    40
+  );
+
+  // Tarjeta resumen de totales (SIN refacciones)
+  doc.autoTable({
+    startY: 48,
+    head: [['Ordenes Realizadas', 'Base Mano de Obra', '% Promedio', 'Total Comision a Pagar (MXN)']],
+    body: [
+      [
+        String(totalOrdenes),
+        formatearMoneda(totalManoObra),
+        totalManoObra > 0 ? `${((totalComision / totalManoObra) * 100).toFixed(1)}%` : '0.0%',
+        formatearMoneda(totalComision)
+      ]
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
+    bodyStyles: { fontSize: 10, fontStyle: 'bold', halign: 'center' },
+    columnStyles: { 3: { textColor: [67, 56, 202] } },
+    margin: { left: 14, right: 14 }
+  });
+
+  let cursorY = doc.lastAutoTable.finalY + 7;
+
+  if (!esIndividual && resumenMecanicos.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text('Resumen por Mecanico', 14, cursorY);
+    doc.autoTable({
+      startY: cursorY + 3,
+      head: [['Mecanico', 'Ordenes', 'Mano de Obra', '% Prom.', 'Comision a Pagar']],
+      body: resumenMecanicos.map((m) => {
+        const obra = Number(m.mano_obra) || 0;
+        const com = Number(m.comision_total) || 0;
+        return [
+          limpiarTextoPDF(m.mecanico),
+          String(m.ordenes || 0),
+          formatearMoneda(obra),
+          obra > 0 ? `${((com / obra) * 100).toFixed(1)}%` : '0.0%',
+          formatearMoneda(com)
+        ];
+      }),
+      theme: 'striped',
+      headStyles: { fillColor: [67, 56, 202], fontSize: 8.2 },
+      bodyStyles: { fontSize: 8 },
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' } },
+      margin: { left: 14, right: 14 }
+    });
+    cursorY = doc.lastAutoTable.finalY + 8;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('Desglose de Ordenes del Periodo (Base Mano de Obra)', 14, cursorY);
+
+  const headDetalle = esIndividual
+    ? [['Fecha', 'Folio', 'Vehiculo / Placas', 'Trabajo / Motivo', 'M. Obra', '%', 'Comision']]
+    : [['Fecha', 'Folio', 'Mecanico', 'Vehiculo / Placas', 'Trabajo / Motivo', 'M. Obra', '%', 'Comision']];
+
+  const bodyDetalle =
+    ordenes.length > 0
+      ? ordenes.map((o) => {
+          const base = [
+            o.fecha || '',
+            `#${Number(o.servicio_id)}`,
+            ...(esIndividual ? [] : [limpiarTextoPDF(o.mecanico_asignado || 'Sin asignar')]),
+            limpiarTextoPDF(`${o.vehiculo || ''} (${o.placas || ''})`),
+            limpiarTextoPDF(String(o.diagnostico || '').slice(0, 50)),
+            formatearMoneda(o.costo_mano_obra || 0),
+            `${Number(o.comision_pct || 0).toFixed(1)}%`,
+            formatearMoneda(o.comision_monto || 0)
+          ];
+          return base;
+        })
+      : [esIndividual ? ['-', '-', '-', 'Sin ordenes en el periodo', '$0.00', '0%', '$0.00'] : ['-', '-', '-', '-', 'Sin ordenes en el periodo', '$0.00', '0%', '$0.00']];
+
+  const colStyles = esIndividual
+    ? { 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right', fontStyle: 'bold' } }
+    : { 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right', fontStyle: 'bold' } };
+
+  doc.autoTable({
+    startY: cursorY + 3,
+    head: headDetalle,
+    body: bodyDetalle,
+    theme: 'grid',
+    headStyles: { fillColor: [30, 41, 59], fontSize: 7.8 },
+    bodyStyles: { fontSize: 7.6, textColor: [30, 41, 59] },
+    columnStyles: colStyles,
+    margin: { left: 14, right: 14 }
+  });
+
+  let yFin = doc.lastAutoTable.finalY + 9;
+  if (yFin > 235) {
+    doc.addPage();
+    yFin = 25;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(67, 56, 202);
+  doc.text(`TOTAL COMISION A PAGAR: ${formatearMoneda(totalComision)} MXN`, 202, yFin, { align: 'right' });
+
+  yFin += 20;
+  doc.setDrawColor(148, 163, 184);
+  doc.line(22, yFin, 94, yFin);
+  doc.line(122, yFin, 194, yFin);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    esIndividual ? limpiarTextoPDF(`Firma de Recibido - ${etiquetaMec}`) : 'Firma de Conformidad del Mecanico',
+    58,
+    yFin + 5,
+    { align: 'center' }
+  );
+  doc.text('Autorizo / Administracion del Taller', 158, yFin + 5, { align: 'center' });
+
+  const slugMec = String(esIndividual ? mecanico : 'Todos_Mecanicos').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const archivoCom = `Comision_${slugMec}_${desde || 'inicio'}_a_${hasta || 'hoy'}.pdf`;
+  doc.save(archivoCom);
+  mostrarToast(`Recibo de comisiones PDF "${archivoCom}" descargado correctamente.`, 'success', 3200);
+}
+
+// Impresión directa de Recibo / Desglose de Comisiones por Mecánico (sin refacciones, compatible CSP estricta)
+export function imprimirReporteComisionesMecanico({
+  mecanico = 'todos',
+  desde = '',
+  hasta = '',
+  estado = 'todos',
+  resumenMecanicos = [],
+  ordenes = []
+} = {}) {
+  const esIndividual = Boolean(mecanico && mecanico !== 'todos');
+  const etiquetaMec = esIndividual ? escapeHtml(mecanico) : 'Todos los Mecánicos';
+  const periodoTxt = escapeHtml(`${desde || 'Inicio'} a ${hasta || 'Hoy'}`);
+  const nombreTallerHtml = escapeHtml(obtenerNombreTaller().toUpperCase());
+  const contactoTallerHtml = escapeHtml(obtenerContactoTallerLinea());
+  const logoHtml =
+    state.configTallerGlobal.logo_url && esUrlImagenSegura(state.configTallerGlobal.logo_url)
+      ? `<img src="${escapeHtml(state.configTallerGlobal.logo_url)}" alt="Logo" style="max-height: 58px; max-width: 190px; object-fit: contain; margin-bottom: 6px;"><br>`
+      : '';
+
+  const totalOrdenes = ordenes.length;
+  const totalManoObra = ordenes.reduce((acc, o) => acc + (Number(o.costo_mano_obra) || 0), 0);
+  const totalComision = ordenes.reduce((acc, o) => acc + (Number(o.comision_monto) || 0), 0);
+  const pctProm = totalManoObra > 0 ? `${((totalComision / totalManoObra) * 100).toFixed(1)}%` : '0.0%';
+
+  const tablaResumenHtml =
+    !esIndividual && resumenMecanicos.length > 0
+      ? `<h3>Resumen por Mecánico</h3>
+         <table>
+           <thead><tr><th>Mecánico</th><th class="r">Órdenes</th><th class="r">Mano de Obra</th><th class="r">% Prom.</th><th class="r">Comisión a Pagar</th></tr></thead>
+           <tbody>
+             ${resumenMecanicos
+               .map((m) => {
+                 const obra = Number(m.mano_obra) || 0;
+                 const com = Number(m.comision_total) || 0;
+                 const pct = obra > 0 ? `${((com / obra) * 100).toFixed(1)}%` : '0.0%';
+                 return `<tr><td><strong>${escapeHtml(m.mecanico)}</strong></td><td class="r">${Number(m.ordenes) || 0}</td><td class="r">${formatearMoneda(obra)}</td><td class="r">${pct}</td><td class="r"><strong>${formatearMoneda(com)}</strong></td></tr>`;
+               })
+               .join('')}
+           </tbody>
+         </table>`
+      : '';
+
+  const filasDetalle =
+    ordenes.length > 0
+      ? ordenes
+          .map(
+            (o) => `<tr>
+              <td>${escapeHtml(o.fecha || '')}</td>
+              <td><strong>#${Number(o.servicio_id)}</strong></td>
+              ${esIndividual ? '' : `<td>${escapeHtml(o.mecanico_asignado || 'Sin asignar')}</td>`}
+              <td>${escapeHtml(`${o.vehiculo || ''} (${o.placas || ''})`)}</td>
+              <td>${escapeHtml(o.diagnostico || '')}</td>
+              <td class="r">${formatearMoneda(o.costo_mano_obra || 0)}</td>
+              <td class="r">${Number(o.comision_pct || 0).toFixed(1)}%</td>
+              <td class="r"><strong>${formatearMoneda(o.comision_monto || 0)}</strong></td>
+            </tr>`
+          )
+          .join('')
+      : `<tr><td colspan="${esIndividual ? 7 : 8}" style="text-align:center; color:#64748b;">Sin órdenes en el periodo seleccionado.</td></tr>`;
+
+  const ventana = window.open('', '_blank', 'width=880,height=720');
+  if (!ventana) {
+    mostrarToast('El navegador bloqueó la ventana de impresión. Usa el botón "📄 Descargar PDF".', 'warning', 4500);
+    return;
+  }
+
+  const html = `<!DOCTYPE html>
+  <html lang="es">
+  <head>
+    <meta charset="UTF-8">
+    <title>Desglose_Comision_${escapeHtml(esIndividual ? mecanico : 'Mecanicos')}</title>
+    <style>
+      body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 26px; color: #1e293b; font-size: 13px; }
+      .header { text-align: center; border-bottom: 2px solid #4338ca; padding-bottom: 10px; margin-bottom: 16px; }
+      .header h1 { margin: 0; font-size: 20px; color: #4338ca; }
+      .header p { margin: 3px 0 0 0; font-size: 12px; color: #64748b; }
+      .meta { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+      .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+      .kpi { background: #f8fafc; border: 1px solid #cbd5e1; border-top: 3px solid #4338ca; border-radius: 6px; padding: 8px 10px; text-align: center; }
+      .kpi span { display: block; font-size: 11px; color: #64748b; text-transform: uppercase; }
+      .kpi strong { display: block; font-size: 16px; margin-top: 3px; color: #0f172a; }
+      .kpi.highlight strong { color: #4338ca; }
+      h3 { margin: 14px 0 6px 0; font-size: 14px; color: #0f172a; }
+      table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12px; }
+      th, td { border: 1px solid #cbd5e1; padding: 7px 8px; text-align: left; }
+      th { background: #1e293b; color: #ffffff; font-size: 11px; }
+      .r { text-align: right; white-space: nowrap; }
+      .total-final { text-align: right; font-size: 17px; font-weight: 800; color: #4338ca; margin: 12px 0 36px 0; }
+      .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 32px; }
+      .firma { border-top: 1px solid #64748b; padding-top: 6px; text-align: center; font-size: 11px; color: #475569; }
+      @media print { body { padding: 10px; } }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      ${logoHtml}
+      <h1>DESGLOSE DE COMISIONES A PAGAR</h1>
+      <p><strong>${nombreTallerHtml}</strong>${contactoTallerHtml ? ` — ${contactoTallerHtml}` : ''}</p>
+    </div>
+    <div class="meta">
+      <div><strong>Mecánico:</strong> ${etiquetaMec}</div>
+      <div><strong>Periodo:</strong> ${periodoTxt}</div>
+      <div><strong>Emitido:</strong> ${escapeHtml(obtenerFechaLocalISO())}</div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>Órdenes</span><strong>${totalOrdenes}</strong></div>
+      <div class="kpi"><span>Base Mano de Obra</span><strong>${formatearMoneda(totalManoObra)}</strong></div>
+      <div class="kpi"><span>% Promedio</span><strong>${pctProm}</strong></div>
+      <div class="kpi highlight"><span>Total Comisión a Pagar</span><strong>${formatearMoneda(totalComision)}</strong></div>
+    </div>
+    ${tablaResumenHtml}
+    <h3>Desglose Orden por Orden (${estado === 'todos' ? 'Órdenes reales, sin cotizaciones' : escapeHtml(estado)})</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Folio</th>
+          ${esIndividual ? '' : '<th>Mecánico</th>'}
+          <th>Vehículo / Placas</th>
+          <th>Trabajo / Motivo</th>
+          <th class="r">Mano de Obra</th>
+          <th class="r">% Com.</th>
+          <th class="r">Comisión</th>
+        </tr>
+      </thead>
+      <tbody>${filasDetalle}</tbody>
+    </table>
+    <div class="total-final">TOTAL COMISIÓN A PAGAR: ${formatearMoneda(totalComision)} MXN</div>
+    <div class="firmas">
+      <div class="firma">${esIndividual ? `Firma de Recibido — ${etiquetaMec}` : 'Firma de Conformidad del Mecánico'}</div>
+      <div class="firma">Autorizó / Administración del Taller</div>
+    </div>
+  </body>
+  </html>`;
+
+  ventana.document.write(html);
+  ventana.document.close();
+  ventana.focus();
+
+  const dispararImpresion = () => {
+    try {
+      ventana.print();
+    } catch (e) {}
+  };
+  const imgs = Array.from(ventana.document.images || []);
+  if (imgs.length === 0) {
+    setTimeout(dispararImpresion, 200);
+  } else {
+    let pendientes = imgs.length;
+    let impreso = false;
+    const terminarUno = () => {
+      pendientes -= 1;
+      if (pendientes <= 0 && !impreso) {
+        impreso = true;
+        dispararImpresion();
+      }
+    };
+    imgs.forEach((im) => {
+      if (im.complete) terminarUno();
+      else {
+        im.addEventListener('load', terminarUno, { once: true });
+        im.addEventListener('error', terminarUno, { once: true });
+      }
+    });
+    setTimeout(() => {
+      if (!impreso) {
+        impreso = true;
+        dispararImpresion();
+      }
+    }, 2500);
+  }
 }

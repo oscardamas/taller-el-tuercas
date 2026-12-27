@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=38">
+  <link rel="stylesheet" href="style.css?v=39">
   <script src="js/boot.js?v=36"></script>
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
@@ -1724,7 +1724,46 @@
               </div>
 
               <div id="rep-tab-equipo" class="report-tab-content hidden">
+                <div class="report-filters-panel" style="margin-bottom: 14px;">
+                  <div
+                    style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+                    <div>
+                      <strong style="font-size: 0.94rem; color: var(--text-strong);">💵 Liquidación y Desglose de
+                        Comisiones por Mecánico</strong>
+                      <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">Elige un mecánico y el
+                        rango de fechas para revisar o imprimir su desglose de comisión sobre mano de obra (sin
+                        refacciones).</div>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                      <button type="button" id="btn-comision-imprimir" class="btn btn-sm">🖨️ Imprimir Desglose</button>
+                      <button type="button" id="btn-comision-pdf" class="btn btn-approve btn-sm">📄 Descargar
+                        PDF</button>
+                    </div>
+                  </div>
+                  <div class="comisiones-filters-grid">
+                    <div>
+                      <label for="rep-com-mecanico" style="margin-top: 0;">Filtrar Comisiones por Mecánico</label>
+                      <select id="rep-com-mecanico">
+                        <option value="todos">Todos los mecánicos</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="rep-com-desde" style="margin-top: 0;">Desde</label>
+                      <input type="date" id="rep-com-desde">
+                    </div>
+                    <div>
+                      <label for="rep-com-hasta" style="margin-top: 0;">Hasta</label>
+                      <input type="date" id="rep-com-hasta">
+                    </div>
+                    <div style="display: flex; align-items: flex-end;">
+                      <button type="button" id="btn-comision-aplicar-fechas" class="btn btn-secondary btn-sm"
+                        style="height: 38px; white-space: nowrap;">Aplicar Fechas</button>
+                    </div>
+                  </div>
+                </div>
+
                 <p id="rep-comisiones-resumen" class="srv-stock-note" style="margin-bottom: 12px;"></p>
+
                 <div class="report-grid-team">
                   <div class="report-panel">
                     <h3>Productividad y Comisiones por Mecánico</h3>
@@ -1734,6 +1773,17 @@
                     <h3>Órdenes Registradas por Usuario</h3>
                     <div id="rep-por-usuario" class="table-responsive"></div>
                   </div>
+                </div>
+
+                <div class="report-panel" style="margin-top: 16px;">
+                  <div class="report-panel-header">
+                    <div>
+                      <h3 id="rep-comisiones-desglose-titulo" style="margin: 0;">Desglose de Órdenes para Pago de
+                        Comisión</h3>
+                      <span id="rep-comisiones-desglose-sub" class="report-panel-sub"></span>
+                    </div>
+                  </div>
+                  <div id="rep-comisiones-desglose" class="table-responsive"></div>
                 </div>
               </div>
 
@@ -3210,7 +3260,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=39"></script>
+  <script type="module" src="js/main.js?v=40"></script>
 </body>
 
 </html>

@@ -2232,6 +2232,12 @@ textarea:focus {
   gap: 10px;
 }
 
+.comisiones-filters-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
 .gastos-cat-strip {
   display: flex;
   gap: 8px;
@@ -3180,6 +3186,9 @@ textarea:focus {
   .gastos-filters-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .comisiones-filters-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .dash-summary-grid,
   .kpi-grid-4,
   .patio-stats-strip {
@@ -3841,6 +3850,7 @@ html.auth-checking #login-overlay {
   .form-row-2,
   .report-filters-grid,
   .gastos-filters-grid,
+  .comisiones-filters-grid,
   .vehicle-rows-list {
     grid-template-columns: 1fr;
   }

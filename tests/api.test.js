@@ -469,6 +469,24 @@ test('Flotillas, datos fiscales, paquetes reutilizables, pagos parciales, DVI, c
   const mecLuis = rep.data.por_mecanico.find((m) => m.mecanico === 'Luis');
   assert.equal(mecLuis.comision_total, 200);
   assert.equal(mecLuis.ordenes, 1);
+
+  // Verificar desglose orden por orden con comision_pct y comision_monto filtrando por mecánico y fechas
+  const ordenLuis = rep.data.ordenes.find((o) => o.servicio_id === srv.data.id);
+  assert.ok(ordenLuis, 'La orden de Luis debe aparecer en data.ordenes');
+  assert.equal(ordenLuis.mecanico_asignado, 'Luis');
+  assert.equal(ordenLuis.comision_pct, 20);
+  assert.equal(ordenLuis.comision_monto, 200);
+
+  const fechaOrden = ordenLuis.fecha;
+  const repMec = await reqJson(
+    `/api/reportes/financiero?desde=${fechaOrden}&hasta=${fechaOrden}&mecanico=Luis`,
+    { token: adminToken }
+  );
+  assert.equal(repMec.status, 200);
+  assert.equal(repMec.data.por_mecanico.length, 1);
+  assert.equal(repMec.data.por_mecanico[0].mecanico, 'Luis');
+  const sumaComOrdenes = repMec.data.ordenes.reduce((acc, o) => acc + Number(o.comision_monto || 0), 0);
+  assert.equal(sumaComOrdenes, repMec.data.por_mecanico[0].comision_total);
 });
 
 test('Regresión QA: búsqueda con guion bajo (_) y comodines (%) + favicons 200', async () => {

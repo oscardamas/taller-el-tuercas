@@ -197,6 +197,11 @@ import {
   filtrarOrdenesReporteLocal,
   cambiarLimiteReporteOrdenes,
   cambiarPaginaReporteOrdenes,
+  filtrarComisionesPorMecanico,
+  seleccionarMecanicoComision,
+  aplicarFechasComisiones,
+  imprimirComisionMecanico,
+  descargarComisionMecanicoPDF,
   exportarReporteCSV
 } from './reportes.js';
 import { descargarReporteFinancieroPDF } from './pdf.js';
@@ -609,6 +614,12 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('rep-hasta')?.addEventListener('change', marcarRangoPersonalizado);
   document.getElementById('rep-buscar-orden')?.addEventListener('input', filtrarOrdenesReporteLocal);
   document.getElementById('rep-limite-pagina')?.addEventListener('change', (e) => cambiarLimiteReporteOrdenes(e.target.value));
+  document.getElementById('rep-com-mecanico')?.addEventListener('change', filtrarComisionesPorMecanico);
+  document.getElementById('rep-com-desde')?.addEventListener('change', aplicarFechasComisiones);
+  document.getElementById('rep-com-hasta')?.addEventListener('change', aplicarFechasComisiones);
+  document.getElementById('btn-comision-aplicar-fechas')?.addEventListener('click', aplicarFechasComisiones);
+  document.getElementById('btn-comision-imprimir')?.addEventListener('click', () => imprimirComisionMecanico());
+  document.getElementById('btn-comision-pdf')?.addEventListener('click', () => descargarComisionMecanicoPDF());
 
   // --- AUDITORÍA Y RESPALDO (ADMIN) ---
   document.getElementById('btn-descargar-respaldo')?.addEventListener('click', descargarRespaldoJSON);
@@ -857,6 +868,15 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'rep-pagina':
         cambiarPaginaReporteOrdenes(Number(actionEl.dataset.pagina));
+        break;
+      case 'com-ver-mecanico':
+        seleccionarMecanicoComision(actionEl.dataset.mecanico || 'todos');
+        break;
+      case 'com-imprimir-mecanico':
+        imprimirComisionMecanico(actionEl.dataset.mecanico || 'todos');
+        break;
+      case 'com-pdf-mecanico':
+        descargarComisionMecanicoPDF(actionEl.dataset.mecanico || 'todos');
         break;
       case 'cfg-del-mecanico':
         eliminarMecanicoConfig(Number(actionEl.dataset.mecanicoId));

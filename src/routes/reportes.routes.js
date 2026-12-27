@@ -200,6 +200,7 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
 
     const porUsuarioMap = {};
     const porMecanicoMap = {};
+    const comisionPorOrdenId = new Map();
     const topRefaccionesMap = {};
     const seriesCrudas = [];
     const ahoraMs = Date.now();
@@ -247,6 +248,11 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
           pctOrdenRaw < 0 ? 0 : pctOrdenRaw > 0 ? pctOrdenRaw : pctMecanico > 0 ? pctMecanico : comisionDefault;
         const comisionOrden = (obra * pctEfectivo) / 100;
         totalComisiones += comisionOrden;
+        comisionPorOrdenId.set(Number(o.servicio_id), {
+          comision_pct: Number(pctEfectivo.toFixed(2)),
+          comision_monto: Number(comisionOrden.toFixed(2)),
+          mecanico_display: mecClave ? nombreCanonicoMecanico.get(mecClave) || String(o.mecanico_asignado).trim() : 'Sin asignar'
+        });
 
         const fechaStr = String(o.fecha || '').trim().slice(0, 10);
         if (esFechaISOSimple(fechaStr)) {
@@ -443,6 +449,11 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         const tot = calcularTotalesOrden(o);
         const total = tot.total_orden;
         const pagado = Number((Number(o.total_pagado) || 0).toFixed(2));
+        const infoCom = comisionPorOrdenId.get(Number(o.servicio_id)) || {
+          comision_pct: 0,
+          comision_monto: 0,
+          mecanico_display: String(o.mecanico_asignado || '').trim() || 'Sin asignar'
+        };
         return {
           servicio_id: o.servicio_id,
           fecha: o.fecha,
@@ -455,13 +466,15 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
           vehiculo: `${o.marca} ${o.modelo} (${o.anio})`,
           placas: o.placas,
           diagnostico: o.diagnostico,
-          mecanico_asignado: o.mecanico_asignado || 'Sin asignar',
+          mecanico_asignado: infoCom.mecanico_display,
           costo_piezas: tot.costo_piezas,
           costo_mano_obra: tot.costo_mano_obra,
           descuento: tot.descuento,
           aplicar_iva: tot.aplicar_iva,
           tasa_iva: tot.tasa_iva,
           monto_iva: tot.monto_iva,
+          comision_pct: infoCom.comision_pct,
+          comision_monto: infoCom.comision_monto,
           total,
           total_pagado: pagado,
           saldo_pendiente: Number(Math.max(0, total - pagado).toFixed(2)),
