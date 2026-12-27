@@ -172,6 +172,62 @@ export function esTelefonoValidoFrontend(telefonoRaw) {
   return digitos.length >= 10 && digitos.length <= 15 && !/^(\d)\1+$/.test(digitos);
 }
 
+const RFCS_GENERICOS_SAT_FE = new Set(['XAXX010101000', 'XEXX010101000']);
+
+export function validarRFCFiscalFrontend(rfcRaw) {
+  const texto = String(rfcRaw || '').trim();
+  if (!texto) return { valido: true, rfc: '' };
+  const rfc = texto.toUpperCase().replace(/[^A-ZÑ&0-9]/g, '').slice(0, 15);
+  if (RFCS_GENERICOS_SAT_FE.has(rfc)) {
+    return {
+      valido: false,
+      rfc,
+      error: 'No se permite capturar un RFC genérico del SAT (XAXX010101000 / XEXX010101000). Ingresa el RFC real o déjalo vacío.'
+    };
+  }
+  const m = /^([A-ZÑ&]{3,4})(\d{2})(\d{2})(\d{2})([A-Z0-9]{3})$/.exec(rfc);
+  if (!m || /^([A-ZÑ&])\1+$/.test(m[1])) {
+    return {
+      valido: false,
+      rfc,
+      error: 'RFC inválido. Usa el formato oficial SAT de 12 (empresa) o 13 caracteres (persona física), o déjalo vacío.'
+    };
+  }
+  const yy = Number(m[2]);
+  const mm = Number(m[3]);
+  const dd = Number(m[4]);
+  const maxDia = mm >= 1 && mm <= 12 ? new Date(Date.UTC(2000 + yy, mm, 0)).getUTCDate() : 0;
+  if (mm < 1 || mm > 12 || dd < 1 || dd > maxDia) {
+    return {
+      valido: false,
+      rfc,
+      error: 'La fecha dentro del RFC no es válida. Verifica el formato oficial del SAT o déjalo vacío.'
+    };
+  }
+  return { valido: true, rfc };
+}
+
+export function validarCodigoPostalFiscalFrontend(cpRaw) {
+  const texto = String(cpRaw || '').trim();
+  if (!texto) return { valido: true, cp: '' };
+  if (!/^\d{5}$/.test(texto)) {
+    return {
+      valido: false,
+      cp: texto.replace(/\D/g, '').slice(0, 5),
+      error: 'El Código Postal fiscal debe tener 5 dígitos válidos de México (entre 01000 y 99999; no se permite 00000).'
+    };
+  }
+  const num = Number(texto);
+  if (num < 1000 || num > 99999) {
+    return {
+      valido: false,
+      cp: texto,
+      error: 'El Código Postal fiscal no es válido en México (debe estar entre 01000 y 99999; no se permite 00000).'
+    };
+  }
+  return { valido: true, cp: texto };
+}
+
 export function calcularTotalesOrdenFrontend(s = {}) {
   const piezas = Math.max(0, Number(s.costo_piezas) || 0);
   const obra = Math.max(0, Number(s.costo_mano_obra) || 0);

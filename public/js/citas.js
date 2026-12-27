@@ -498,6 +498,39 @@ export function abrirModalCita(citaEditar = null) {
   if (content) content.scrollTop = 0;
 }
 
+function normalizarClaveVehiculo(txt) {
+  return String(txt || '').toLowerCase().replace(/[\s-]+/g, '').trim();
+}
+
+function buscarVehiculoCoincidente(vehiculos, terminoRaw) {
+  if (!Array.isArray(vehiculos) || vehiculos.length === 0) return null;
+  const termino = String(terminoRaw || '').trim().toLowerCase();
+  const clave = normalizarClaveVehiculo(terminoRaw);
+  if (!clave || clave.length < 2) return null;
+
+  // 1. Coincidencia exacta de placa o VIN
+  const exacto = vehiculos.find((v) => {
+    const pl = normalizarClaveVehiculo(v.placas);
+    const vin = normalizarClaveVehiculo(v.vin);
+    return (pl && pl === clave) || (vin && vin === clave);
+  });
+  if (exacto) return exacto;
+
+  // 2. Coincidencia parcial de placa o VIN
+  const parcialPlaca = vehiculos.find((v) => {
+    const pl = normalizarClaveVehiculo(v.placas);
+    const vin = normalizarClaveVehiculo(v.vin);
+    return (pl && pl.includes(clave)) || (vin && vin.includes(clave));
+  });
+  if (parcialPlaca) return parcialPlaca;
+
+  // 3. Coincidencia por marca / modelo / año
+  const porModelo = vehiculos.find((v) =>
+    `${v.marca || ''} ${v.modelo || ''} ${v.anio || ''}`.toLowerCase().includes(termino)
+  );
+  return porModelo || null;
+}
+
 async function ejecutarBusquedaClientesCita() {
   const seq = ++citasSearchSeq;
   const q = getValorElemento('cita-buscar-cliente').trim();
@@ -535,17 +568,41 @@ async function ejecutarBusquedaClientesCita() {
     cont.innerHTML = state.citaBusquedaResultados
       .slice(0, 8)
       .map((cli) => {
-        const vehs = (cli.vehiculos || [])
-          .map((v) => `${v.marca} ${v.modelo} (${v.placas})`)
+        const vehList = Array.isArray(cli.vehiculos) ? cli.vehiculos : [];
+        const vehMatch = buscarVehiculoCoincidente(vehList, q);
+        const vehIdPref = vehMatch ? Number(vehMatch.id) : '';
+        const vehsTexto = vehList
+          .map((v) => {
+            const label = `${v.marca} ${v.modelo} (${v.placas})`;
+            return vehMatch && Number(v.id) === Number(vehMatch.id)
+              ? `<strong>${escapeHtml(label)} ✓</strong>`
+              : escapeHtml(label);
+          })
           .join(', ');
+
+        const chipsVehs =
+          vehList.length > 1
+            ? `<div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;">
+                ${vehList
+                  .map((v) => {
+                    const esMatch = vehMatch && Number(v.id) === Number(vehMatch.id);
+                    return `<button type="button" class="btn btn-sm ${esMatch ? '' : 'btn-secondary'}" data-action="cita-seleccionar-cliente" data-cliente-id="${Number(cli.id)}" data-vehiculo-id="${Number(v.id)}" style="font-size: 0.75rem; padding: 3px 8px;">🚘 ${escapeHtml(v.marca)} ${escapeHtml(v.modelo)} · ${escapeHtml(v.placas)}${esMatch ? ' ✓' : ''}</button>`;
+                  })
+                  .join('')}
+               </div>`
+            : '';
+
         return `
-          <button type="button" class="cita-search-item" data-action="cita-seleccionar-cliente" data-cliente-id="${Number(cli.id)}">
-            <div>
-              <strong>${Number(cli.es_flotilla) === 1 ? '🏢 ' : '👤 '}${escapeHtml(cli.nombre)}</strong>
-              <span class="cita-search-tel">📞 ${escapeHtml(cli.telefono)}</span>
-            </div>
-            <div class="cita-search-vehs">${vehs ? `🚘 ${escapeHtml(vehs)}` : 'Sin vehículos registrados aún'}</div>
-          </button>
+          <div class="cita-search-item" style="display: block;">
+            <button type="button" style="all: unset; display: block; width: 100%; cursor: pointer;" data-action="cita-seleccionar-cliente" data-cliente-id="${Number(cli.id)}" ${vehIdPref ? `data-vehiculo-id="${vehIdPref}"` : ''}>
+              <div>
+                <strong>${Number(cli.es_flotilla) === 1 ? '🏢 ' : '👤 '}${escapeHtml(cli.nombre)}</strong>
+                <span class="cita-search-tel">📞 ${escapeHtml(cli.telefono)}</span>
+              </div>
+              <div class="cita-search-vehs">${vehsTexto ? `🚘 ${vehsTexto}` : 'Sin vehículos registrados aún'}</div>
+            </button>
+            ${chipsVehs}
+          </div>
         `;
       })
       .join('');
@@ -556,10 +613,11 @@ async function ejecutarBusquedaClientesCita() {
 
 export const buscarClientesParaCitaDebounced = debounce(ejecutarBusquedaClientesCita, 240);
 
-export function seleccionarClienteParaCita(clienteId) {
+export function seleccionarClienteParaCita(clienteId, vehiculoIdPreferido = null) {
   const cli = (state.citaBusquedaResultados || []).find((c) => Number(c.id) === Number(clienteId));
   if (!cli) return;
 
+  const terminoBuscado = getValorElemento('cita-buscar-cliente').trim();
   state.citaClienteSeleccionado = cli;
   setValorElemento('cita-cliente-id', Number(cli.id));
 
@@ -593,7 +651,17 @@ export function seleccionarClienteParaCita(clienteId) {
         .join('');
 
     if (vehiculos.length > 0) {
-      selVeh.value = String(vehiculos[0].id);
+      let vehObjetivo = null;
+      if (vehiculoIdPreferido) {
+        vehObjetivo = vehiculos.find((v) => Number(v.id) === Number(vehiculoIdPreferido)) || null;
+      }
+      if (!vehObjetivo && terminoBuscado) {
+        vehObjetivo = buscarVehiculoCoincidente(vehiculos, terminoBuscado);
+      }
+      if (!vehObjetivo) {
+        vehObjetivo = vehiculos[0];
+      }
+      selVeh.value = String(vehObjetivo.id);
       sincronizarVehiculoCitaSelect();
     } else {
       setValorElemento('cita-vehiculo-desc', '');

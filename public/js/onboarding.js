@@ -7,6 +7,8 @@ import {
   escapeHtml,
   formatearMoneda,
   esUrlImagenSegura,
+  validarRFCFiscalFrontend,
+  validarCodigoPostalFiscalFrontend,
   comprimirImagenArchivo
 } from './utils.js';
 import { aplicarTema, mostrarToast } from './ui.js';
@@ -679,23 +681,23 @@ function validarPasoOnboarding(paso) {
     }
     marcarErrorCampo('onb-telefono', 'onb-err-telefono', '');
 
-    const rfc = getValorElemento('onb-rfc').trim().toUpperCase().replace(/[^A-ZÑ&0-9]/g, '');
-    if (rfc && (rfc.length < 12 || rfc.length > 13)) {
+    const rfcVal = validarRFCFiscalFrontend(getValorElemento('onb-rfc'));
+    if (!rfcVal.valido) {
       onbPasoActual = 2;
       actualizarPasoOnboardingUI();
-      marcarErrorCampo('onb-rfc', 'onb-err-rfc', 'El RFC debe tener 12 caracteres (empresa) o 13 (persona física), o dejarse vacío.');
-      mostrarToast('Revisa el formato del RFC (12 o 13 caracteres).', 'warning');
+      marcarErrorCampo('onb-rfc', 'onb-err-rfc', rfcVal.error);
+      mostrarToast(rfcVal.error, 'warning', 5000);
       document.getElementById('onb-rfc')?.focus();
       return false;
     }
     marcarErrorCampo('onb-rfc', 'onb-err-rfc', '');
 
-    const cp = getValorElemento('onb-cp-fiscal').trim().replace(/\D/g, '');
-    if (cp && cp.length !== 5) {
+    const cpVal = validarCodigoPostalFiscalFrontend(getValorElemento('onb-cp-fiscal'));
+    if (!cpVal.valido) {
       onbPasoActual = 2;
       actualizarPasoOnboardingUI();
-      marcarErrorCampo('onb-cp-fiscal', 'onb-err-cp', 'El Código Postal fiscal en México debe tener exactamente 5 dígitos.');
-      mostrarToast('El Código Postal debe tener 5 dígitos (o dejarse vacío).', 'warning');
+      marcarErrorCampo('onb-cp-fiscal', 'onb-err-cp', cpVal.error);
+      mostrarToast(cpVal.error, 'warning', 5000);
       document.getElementById('onb-cp-fiscal')?.focus();
       return false;
     }

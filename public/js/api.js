@@ -22,7 +22,7 @@ export async function fetchSeguro(url, options = {}) {
     ...(esFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers || {})
   };
-  const config = { ...options, headers };
+  const config = { cache: 'no-store', ...options, headers };
 
   const res = await fetch(url, config);
 

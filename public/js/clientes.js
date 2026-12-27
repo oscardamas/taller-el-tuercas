@@ -14,10 +14,13 @@ import {
   leerJsonSeguro,
   escapeHtml,
   generarEnlaceWhatsAppCotizacion,
-  tieneTelefonoValidoWA
+  tieneTelefonoValidoWA,
+  validarRFCFiscalFrontend,
+  validarCodigoPostalFiscalFrontend
 } from './utils.js';
 import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
 import { navegarA } from './navigation.js';
+import { cargarFlotillas } from './flotillas.js';
 import { cargarAlertasMantenimiento, cargarPostServicio } from './alertas.js';
 import { cargarInventario } from './inventario.js';
 import {
@@ -403,6 +406,20 @@ export async function crearCliente(e) {
     if (btn) btn.disabled = false;
     return;
   }
+  const rfcVal = validarRFCFiscalFrontend(getValorElemento('cli-rfc'));
+  if (!rfcVal.valido) {
+    mostrarToast(rfcVal.error, 'warning', 5000);
+    document.getElementById('cli-rfc')?.focus();
+    if (btn) btn.disabled = false;
+    return;
+  }
+  const cpVal = validarCodigoPostalFiscalFrontend(getValorElemento('cli-cp-fiscal'));
+  if (!cpVal.valido) {
+    mostrarToast(cpVal.error, 'warning', 5000);
+    document.getElementById('cli-cp-fiscal')?.focus();
+    if (btn) btn.disabled = false;
+    return;
+  }
   const data = {
     nombre: getValorElemento('cli-nombre').trim(),
     telefono,
@@ -412,9 +429,9 @@ export async function crearCliente(e) {
     empresa_contacto: getValorElemento('cli-empresa-contacto').trim(),
     limite_credito: Math.max(0, parseFloat(getValorElemento('cli-limite-credito')) || 0),
     dias_credito: Math.max(0, parseInt(getValorElemento('cli-dias-credito'), 10) || 0),
-    rfc: getValorElemento('cli-rfc').trim().toUpperCase(),
+    rfc: rfcVal.rfc,
     razon_social: getValorElemento('cli-razon-social').trim(),
-    codigo_postal_fiscal: getValorElemento('cli-cp-fiscal').trim(),
+    codigo_postal_fiscal: cpVal.cp,
     regimen_fiscal: getValorElemento('cli-regimen-fiscal').trim(),
     uso_cfdi: getValorElemento('cli-uso-cfdi').trim()
   };
@@ -424,6 +441,7 @@ export async function crearCliente(e) {
     if (res.ok) {
       document.getElementById('form-cliente')?.reset();
       mostrarToast('Cliente registrado correctamente.', 'success');
+      if (data.es_flotilla) cargarFlotillas();
       cargarExpedienteCompleto(result.id, true);
     } else {
       mostrarToast(result.error || 'Error al registrar cliente.', 'error');
@@ -480,6 +498,20 @@ export async function guardarEdicionCliente(e) {
     if (btn) btn.disabled = false;
     return;
   }
+  const rfcVal = validarRFCFiscalFrontend(getValorElemento('edit-cli-rfc'));
+  if (!rfcVal.valido) {
+    mostrarToast(rfcVal.error, 'warning', 5000);
+    document.getElementById('edit-cli-rfc')?.focus();
+    if (btn) btn.disabled = false;
+    return;
+  }
+  const cpVal = validarCodigoPostalFiscalFrontend(getValorElemento('edit-cli-cp-fiscal'));
+  if (!cpVal.valido) {
+    mostrarToast(cpVal.error, 'warning', 5000);
+    document.getElementById('edit-cli-cp-fiscal')?.focus();
+    if (btn) btn.disabled = false;
+    return;
+  }
   const data = {
     nombre: getValorElemento('edit-cli-nombre').trim(),
     telefono,
@@ -489,9 +521,9 @@ export async function guardarEdicionCliente(e) {
     empresa_contacto: getValorElemento('edit-cli-empresa-contacto').trim(),
     limite_credito: Math.max(0, parseFloat(getValorElemento('edit-cli-limite-credito')) || 0),
     dias_credito: Math.max(0, parseInt(getValorElemento('edit-cli-dias-credito'), 10) || 0),
-    rfc: getValorElemento('edit-cli-rfc').trim().toUpperCase(),
+    rfc: rfcVal.rfc,
     razon_social: getValorElemento('edit-cli-razon-social').trim(),
-    codigo_postal_fiscal: getValorElemento('edit-cli-cp-fiscal').trim(),
+    codigo_postal_fiscal: cpVal.cp,
     regimen_fiscal: getValorElemento('edit-cli-regimen-fiscal').trim(),
     uso_cfdi: getValorElemento('edit-cli-uso-cfdi').trim()
   };
@@ -504,6 +536,7 @@ export async function guardarEdicionCliente(e) {
     if (res.ok) {
       cerrarModales();
       mostrarToast('Cliente actualizado.', 'success');
+      cargarFlotillas();
       cargarExpedienteCompleto(id, true);
       cargarAlertasMantenimiento();
       cargarPostServicio();
@@ -542,6 +575,7 @@ export async function eliminarClienteActual() {
       cargarAlertasMantenimiento();
       cargarPostServicio();
       cargarInventario(false);
+      cargarFlotillas();
       navegarA('vista-menu');
     } else {
       mostrarToast(data.error || 'No se pudo eliminar el cliente.', 'error');

@@ -21,6 +21,8 @@ const {
   esUrlHttpSegura,
   esPublicIdLogoValido,
   normalizarRFC,
+  validarRFCFiscal,
+  validarCodigoPostalFiscal,
   parseNumeroNoNegativo
 } = require('../utils/validators');
 const {
@@ -118,10 +120,12 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   const subtitulo = String(req.body.subtitulo || '').trim().slice(0, 200);
   const telefono = String(req.body.telefono || '').trim().slice(0, 60);
   const direccion = String(req.body.direccion || '').trim().slice(0, 255);
-  const rfc = normalizarRFC(req.body.rfc);
+  const rfcVal = validarRFCFiscal(req.body.rfc);
+  const rfc = rfcVal.rfc;
   const razon_social = String(req.body.razon_social || '').trim().slice(0, 255);
   const regimen_fiscal = String(req.body.regimen_fiscal || '').trim().slice(0, 120);
-  const codigo_postal_fiscal = String(req.body.codigo_postal_fiscal || '').trim().replace(/\D/g, '').slice(0, 10);
+  const cpVal = validarCodigoPostalFiscal(req.body.codigo_postal_fiscal);
+  const codigo_postal_fiscal = cpVal.cp;
   const logo_url = String(req.body.logo_url || '').trim();
   const logo_public_id = String(req.body.logo_public_id || '').trim().slice(0, 255);
   const tema_default = normalizarTema(req.body.tema_default);
@@ -131,8 +135,11 @@ router.put('/api/config/taller', verificarToken, verificarAdmin, async (req, res
   if (!nombre_taller) {
     return res.status(400).json({ error: 'El nombre del taller no puede quedar vacío.' });
   }
-  if (rfc && (rfc.length < 12 || rfc.length > 13)) {
-    return res.status(400).json({ error: 'El RFC del taller debe tener 12 o 13 caracteres (o dejarse vacío).' });
+  if (!rfcVal.valido) {
+    return res.status(400).json({ error: rfcVal.error });
+  }
+  if (!cpVal.valido) {
+    return res.status(400).json({ error: cpVal.error });
   }
   if (logo_url && !esUrlImagenSegura(logo_url)) {
     return res.status(400).json({ error: 'La URL del logo no es válida.' });

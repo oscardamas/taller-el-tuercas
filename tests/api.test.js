@@ -2506,3 +2506,94 @@ test('Super-Panel: Manual PDF exclusivo protegido por rol + Bitácora Global pag
   assert.equal(rSistema.status, 200);
   assert.ok(rSistema.data.items.every((x) => x.taller_id === null));
 });
+
+test('Regresión pruebas de campo: rechazo CP 00000 y RFC genérico, Cache-Control no-store y búsqueda placa sin guion', async () => {
+  // 1. Cliente con CP 00000 -> 400
+  const cliCpCero = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      nombre: 'Empresa CP Invalido',
+      telefono: '9987654320',
+      codigo_postal_fiscal: '00000'
+    }
+  });
+  assert.equal(cliCpCero.status, 400);
+
+  // 2. Cliente con RFC genérico SAT (XAXX010101000 / XEXX010101000) -> 400
+  const cliRfcGen = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      nombre: 'Empresa RFC Generico',
+      telefono: '9987654321',
+      rfc: 'XAXX010101000'
+    }
+  });
+  assert.equal(cliRfcGen.status, 400);
+
+  const cliRfcExt = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      nombre: 'Empresa RFC Extranjero',
+      telefono: '9987654322',
+      rfc: 'XEXX010101000'
+    }
+  });
+  assert.equal(cliRfcExt.status, 400);
+
+  // 3. Config taller con CP 00000 o RFC genérico -> 400
+  const cfgCpCero = await reqJson('/api/config/taller', {
+    method: 'PUT',
+    token: adminToken,
+    body: { nombre_taller: 'Taller Prueba Pro', codigo_postal_fiscal: '00000' }
+  });
+  assert.equal(cfgCpCero.status, 400);
+
+  const cfgRfcGen = await reqJson('/api/config/taller', {
+    method: 'PUT',
+    token: adminToken,
+    body: { nombre_taller: 'Taller Prueba Pro', rfc: 'XAXX010101000' }
+  });
+  assert.equal(cfgRfcGen.status, 400);
+
+  // 4. Encabezado Cache-Control: no-store en /api/clientes/flotillas
+  const flotRaw = await fetch(`${baseUrl}/api/clientes/flotillas`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(flotRaw.status, 200);
+  assert.match(flotRaw.headers.get('cache-control') || '', /no-store/i);
+  await flotRaw.json();
+
+  // 5. Búsqueda de cliente por placa sin guiones encuentra vehículo de flotilla con guion
+  const cliFlot2 = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      nombre: 'Flotilla Caribe QA',
+      telefono: '9987654329',
+      es_flotilla: true,
+      rfc: 'FCA210315AB9',
+      codigo_postal_fiscal: '77500'
+    }
+  });
+  assert.equal(cliFlot2.status, 200);
+
+  const v1 = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cliFlot2.data.id, marca: 'Nissan', modelo: 'NP300', anio: 2023, placas: 'CAR-101', kilometraje: 15000 }
+  });
+  const v2 = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cliFlot2.data.id, marca: 'Toyota', modelo: 'Hiace', anio: 2024, placas: 'CAR-202', kilometraje: 8000 }
+  });
+  assert.equal(v1.status, 200);
+  assert.equal(v2.status, 200);
+
+  const busqSinGuion = await reqJson('/api/clientes/buscar?q=CAR101', { token: adminToken });
+  assert.equal(busqSinGuion.status, 200);
+  assert.ok(busqSinGuion.data.some((c) => c.id === cliFlot2.data.id));
+});

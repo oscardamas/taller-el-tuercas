@@ -93,6 +93,13 @@ function crearApp() {
   app.use(express.static(path.join(__dirname, '..', 'public')));
   app.use('/docs', express.static(path.join(__dirname, '..', 'docs')));
 
+  // Evita que navegadores o proxies/CDN sirvan respuestas JSON obsoletas en rutas de API
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+
   // Rutas de API modulares
   app.use(configRoutes);
   app.use(authRoutes);

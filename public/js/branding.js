@@ -8,6 +8,8 @@ import {
   setValorElemento,
   getValorElemento,
   escapeHtml,
+  validarRFCFiscalFrontend,
+  validarCodigoPostalFiscalFrontend,
   comprimirImagenArchivo
 } from './utils.js';
 import { fetchSeguro } from './api.js';
@@ -497,6 +499,20 @@ export async function guardarConfigTaller(e) {
     mostrarToast('El nombre del taller es obligatorio.', 'warning');
     return;
   }
+  const rfcVal = validarRFCFiscalFrontend(payload.rfc);
+  if (!rfcVal.valido) {
+    mostrarToast(rfcVal.error, 'warning', 5000);
+    document.getElementById('cfg-rfc')?.focus();
+    return;
+  }
+  payload.rfc = rfcVal.rfc;
+  const cpVal = validarCodigoPostalFiscalFrontend(payload.codigo_postal_fiscal);
+  if (!cpVal.valido) {
+    mostrarToast(cpVal.error, 'warning', 5000);
+    document.getElementById('cfg-cp-fiscal')?.focus();
+    return;
+  }
+  payload.codigo_postal_fiscal = cpVal.cp;
 
   if (btnGuardar) {
     btnGuardar.disabled = true;

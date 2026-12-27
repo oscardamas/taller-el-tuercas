@@ -345,6 +345,63 @@ function normalizarRFC(rfc) {
   return String(rfc || '').trim().toUpperCase().replace(/[^A-ZÑ&0-9]/g, '').slice(0, 15);
 }
 
+const RFCS_GENERICOS_SAT = new Set(['XAXX010101000', 'XEXX010101000']);
+
+function esFechaRfcValida(yyStr, mmStr, ddStr) {
+  const yy = Number(yyStr);
+  const mm = Number(mmStr);
+  const dd = Number(ddStr);
+  if (Number.isNaN(yy) || Number.isNaN(mm) || Number.isNaN(dd)) return false;
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return false;
+  // Año bisiesto conservador: 2000 + yy permite 29 de febrero en años múltiplos de 4
+  const anioRef = 2000 + yy;
+  const maxDia = new Date(Date.UTC(anioRef, mm, 0)).getUTCDate();
+  return dd <= maxDia;
+}
+
+function validarRFCFiscal(rfcRaw) {
+  const texto = String(rfcRaw || '').trim();
+  if (!texto) return { valido: true, rfc: '' };
+  const rfc = normalizarRFC(texto);
+  if (RFCS_GENERICOS_SAT.has(rfc)) {
+    return {
+      valido: false,
+      rfc,
+      error: 'No se permite capturar un RFC genérico del SAT (XAXX010101000 / XEXX010101000). Ingresa el RFC real del contribuyente o déjalo vacío.'
+    };
+  }
+  const match = /^([A-ZÑ&]{3,4})(\d{2})(\d{2})(\d{2})([A-Z0-9]{3})$/.exec(rfc);
+  if (!match || /^([A-ZÑ&])\1+$/.test(match[1]) || !esFechaRfcValida(match[2], match[3], match[4])) {
+    return {
+      valido: false,
+      rfc,
+      error: 'RFC inválido. Debe seguir el formato oficial del SAT: 12 caracteres (Persona Moral) o 13 (Persona Física) con fecha válida (o dejarse vacío).'
+    };
+  }
+  return { valido: true, rfc };
+}
+
+function validarCodigoPostalFiscal(cpRaw) {
+  const texto = String(cpRaw || '').trim();
+  if (!texto) return { valido: true, cp: '' };
+  if (!/^\d{5}$/.test(texto)) {
+    return {
+      valido: false,
+      cp: texto.replace(/\D/g, '').slice(0, 10),
+      error: 'El Código Postal fiscal debe tener exactamente 5 dígitos válidos de México (entre 01000 y 99999; no se permite 00000).'
+    };
+  }
+  const num = Number(texto);
+  if (num < 1000 || num > 99999) {
+    return {
+      valido: false,
+      cp: texto,
+      error: 'El Código Postal fiscal no es válido en México (debe estar entre 01000 y 99999; no se permite 00000).'
+    };
+  }
+  return { valido: true, cp: texto };
+}
+
 function normalizarDigitosTelefono(telefono) {
   return String(telefono || '').replace(/\D/g, '');
 }
@@ -433,6 +490,8 @@ module.exports = {
   esPublicIdLogoValido,
   esVinValido,
   normalizarRFC,
+  validarRFCFiscal,
+  validarCodigoPostalFiscal,
   normalizarDigitosTelefono,
   SQL_TELEFONO_NORMALIZADO,
   detectarTipoImagenPorBytes,

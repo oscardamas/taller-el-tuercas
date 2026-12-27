@@ -15,6 +15,8 @@ const {
   esUrlImagenSegura,
   esVinValido,
   normalizarRFC,
+  validarRFCFiscal,
+  validarCodigoPostalFiscal,
   sanitizarInspeccionDVI,
   calcularSegundosTotalesServicio,
   escaparLike
@@ -129,4 +131,25 @@ test('TEMAS_VALIDOS solo permite light, dark y slate; temas legados caen a slate
   assert.equal(normalizarTema('futuristic'), 'slate');
   assert.equal(normalizarTema('classic'), 'slate');
   assert.equal(normalizarTema(''), 'slate');
+});
+
+test('validación fiscal estricta SAT: rechaza RFC genérico, fechas imposibles y CP 00000', () => {
+  assert.equal(validarRFCFiscal('').valido, true);
+  assert.equal(validarRFCFiscal('TMA200101ABC').valido, true);
+  assert.equal(validarRFCFiscal('GODE561231GR8').valido, true);
+  assert.equal(validarRFCFiscal('XAXX010101000').valido, false);
+  assert.equal(validarRFCFiscal('XEXX010101000').valido, false);
+  assert.equal(validarRFCFiscal('xaxx-010101-000').valido, false);
+  assert.equal(validarRFCFiscal('ABC209999XYZ').valido, false);
+  assert.equal(validarRFCFiscal('AAAA000000AAA').valido, false);
+  assert.equal(validarRFCFiscal('123456789012').valido, false);
+
+  assert.equal(validarCodigoPostalFiscal('').valido, true);
+  assert.equal(validarCodigoPostalFiscal('01000').valido, true);
+  assert.equal(validarCodigoPostalFiscal('77500').valido, true);
+  assert.equal(validarCodigoPostalFiscal('99999').valido, true);
+  assert.equal(validarCodigoPostalFiscal('00000').valido, false);
+  assert.equal(validarCodigoPostalFiscal('00123').valido, false);
+  assert.equal(validarCodigoPostalFiscal('123').valido, false);
+  assert.equal(validarCodigoPostalFiscal('ABCDE').valido, false);
 });

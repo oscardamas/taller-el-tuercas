@@ -18,6 +18,7 @@ import {
 } from './pdf.js';
 
 let reporteReqSeq = 0;
+let reporteQueryEnVuelo = '';
 let comisionMecanicoFiltro = 'todos';
 
 const ETIQUETAS_RANGO_REPORTE = {
@@ -124,34 +125,89 @@ export function aplicarRangoReporte(tipo) {
   cargarReporteFinanciero();
 }
 
-export async function cargarReporteFinanciero() {
-  const seq = ++reporteReqSeq;
+export async function cargarReporteFinanciero(forzar = false) {
   const desde = getValorElemento('rep-desde');
   const hasta = getValorElemento('rep-hasta');
   const estado = getValorElemento('rep-estado', 'todos');
   const mecanico = getValorElemento('rep-mecanico', 'todos');
 
-  const kpisEl = document.getElementById('rep-kpis');
-  if (kpisEl) kpisEl.innerHTML = '<p style="color: var(--text-muted);">Calculando estadísticas...</p>';
+  if (desde && hasta && desde > hasta) {
+    mostrarToast('La fecha "Desde" no puede ser mayor que la fecha "Hasta".', 'warning');
+    return;
+  }
 
   const params = new URLSearchParams();
   if (desde) params.append('desde', desde);
   if (hasta) params.append('hasta', hasta);
   if (estado) params.append('estado', estado);
   if (mecanico && mecanico !== 'todos') params.append('mecanico', mecanico);
+  const queryKey = params.toString();
+
+  // Evita doble disparo idéntico (ej. al cambiar fecha y pulsar "Aplicar Fechas" de inmediato)
+  if (!forzar && reporteQueryEnVuelo && reporteQueryEnVuelo === queryKey) {
+    return;
+  }
+
+  const seq = ++reporteReqSeq;
+  reporteQueryEnVuelo = queryKey;
+
+  const kpisEl = document.getElementById('rep-kpis');
+  const resumenEl = document.getElementById('rep-resumen-filtro');
+  const tieneReportePrevio = Boolean(state.reporteActualGlobal);
+
+  if (kpisEl) {
+    if (tieneReportePrevio) {
+      kpisEl.style.opacity = '0.6';
+    } else {
+      kpisEl.innerHTML = '<p style="color: var(--text-muted);">Calculando estadísticas...</p>';
+    }
+  }
+  if (resumenEl && tieneReportePrevio) {
+    resumenEl.innerText = 'Actualizando estadísticas...';
+  }
+
+  const restaurarErrorReporte = (mensajeError) => {
+    if (tieneReportePrevio && state.reporteActualGlobal) {
+      actualizarResumenFiltroReporte(state.reporteActualGlobal.filtros || {});
+      return;
+    }
+    if (kpisEl) {
+      kpisEl.innerHTML = `
+        <div style="grid-column: 1 / -1; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-soft); color: var(--kpi-red); font-size: 0.88rem; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+          <span>⚠️ ${escapeHtml(mensajeError || 'No se pudo cargar el reporte financiero.')}</span>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="rep-reintentar">🔄 Reintentar</button>
+        </div>
+      `;
+    }
+  };
 
   try {
-    const res = await fetchSeguro(`/api/reportes/financiero?${params.toString()}`);
+    const res = await fetchSeguro(`/api/reportes/financiero?${queryKey}`);
     const data = await leerJsonSeguro(res);
     if (seq !== reporteReqSeq) return;
     if (!res.ok) {
       mostrarToast(data.error || 'No se pudo cargar el reporte.', 'error');
+      restaurarErrorReporte(data.error);
       return;
     }
     state.reporteActualGlobal = data;
     renderizarReporteFinanciero(data);
   } catch (err) {
+    if (seq !== reporteReqSeq) return;
     console.error('Error cargando reporte:', err);
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      mostrarToast('Error de conexión al cargar el reporte financiero.', 'error');
+    }
+    restaurarErrorReporte(
+      err.message === 'Sin permisos'
+        ? 'Solo el administrador del taller puede consultar los reportes financieros.'
+        : 'Error de conexión al cargar las estadísticas.'
+    );
+  } finally {
+    if (seq === reporteReqSeq) {
+      reporteQueryEnVuelo = '';
+      if (kpisEl) kpisEl.style.opacity = '';
+    }
   }
 }
 
@@ -218,7 +274,10 @@ function renderizarReporteFinanciero(data) {
   const tabCountEl = document.getElementById('rep-tab-count-ordenes');
   if (tabCountEl) tabCountEl.innerText = Array.isArray(data.ordenes) ? data.ordenes.length : 0;
 
-  document.getElementById('rep-kpis').innerHTML = `
+  const kpisCont = document.getElementById('rep-kpis');
+  if (kpisCont) {
+    kpisCont.style.opacity = '';
+    kpisCont.innerHTML = `
     <div class="kpi-card" style="border-top-color: #10b981;">
       <div class="kpi-label">Ingresos Facturados</div>
       <div class="kpi-value" style="color: var(--kpi-green);">${formatearMoneda(r.total_ingresos)}</div>
@@ -260,6 +319,7 @@ function renderizarReporteFinanciero(data) {
       <div class="kpi-sub">Cobrado − Gastos · Op: ${formatearMoneda(r.utilidad_operativa)}</div>
     </div>
   `;
+  }
 
   if (r.detalle_truncado) {
     mostrarToast(
@@ -337,12 +397,15 @@ function renderizarReporteFinanciero(data) {
       `;
     })
     .join('');
-  document.getElementById('rep-por-estado').innerHTML = `
+  const estadoCont = document.getElementById('rep-por-estado');
+  if (estadoCont) {
+    estadoCont.innerHTML = `
     <table class="data-table">
       <thead><tr><th>Estado</th><th class="num-col">Cant.</th><th>Proporción</th><th class="num-col">Monto</th></tr></thead>
       <tbody>${estadosHtml}</tbody>
     </table>
   `;
+  }
 
   // Cobros por Método de Pago (Corte de Caja)
   const contMetodos = document.getElementById('rep-por-metodo-pago');
@@ -405,9 +468,12 @@ function renderizarReporteFinanciero(data) {
       `;
     })
     .join('');
-  document.getElementById('rep-por-usuario').innerHTML = usuariosRows
-    ? `<table class="data-table"><thead><tr><th>Usuario</th><th class="num-col">Órd.</th><th class="num-col">Total</th><th>Participación</th></tr></thead><tbody>${usuariosRows}</tbody></table>`
-    : '<p style="color: var(--text-muted); font-size: 0.85rem;">Sin órdenes en este periodo.</p>';
+  const usrCont = document.getElementById('rep-por-usuario');
+  if (usrCont) {
+    usrCont.innerHTML = usuariosRows
+      ? `<table class="data-table"><thead><tr><th>Usuario</th><th class="num-col">Órd.</th><th class="num-col">Total</th><th>Participación</th></tr></thead><tbody>${usuariosRows}</tbody></table>`
+      : '<p style="color: var(--text-muted); font-size: 0.85rem;">Sin órdenes en este periodo.</p>';
+  }
 
   const maxRefTotal = Math.max(...(data.top_refacciones || []).map(rf => Number(rf.total) || 0), 1);
   const refRows = (data.top_refacciones || [])
@@ -427,9 +493,12 @@ function renderizarReporteFinanciero(data) {
       `;
     })
     .join('');
-  document.getElementById('rep-top-refacciones').innerHTML = refRows
-    ? `<table class="data-table"><thead><tr><th>Refacción</th><th class="num-col">Cant.</th><th class="num-col">Importe</th></tr></thead><tbody>${refRows}</tbody></table>`
-    : '<p style="color: var(--text-muted); font-size: 0.85rem;">No hay refacciones desglosadas en este periodo.</p>';
+  const refCont = document.getElementById('rep-top-refacciones');
+  if (refCont) {
+    refCont.innerHTML = refRows
+      ? `<table class="data-table"><thead><tr><th>Refacción</th><th class="num-col">Cant.</th><th class="num-col">Importe</th></tr></thead><tbody>${refRows}</tbody></table>`
+      : '<p style="color: var(--text-muted); font-size: 0.85rem;">No hay refacciones desglosadas en este periodo.</p>';
+  }
 
   state.reporteBusquedaTexto = '';
   setValorElemento('rep-buscar-orden', '');

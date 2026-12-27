@@ -4718,6 +4718,17 @@ html.auth-checking #login-overlay {
   border-top: 1px solid var(--border);
 }
 
+input[type="number"][step="0.01"]::-webkit-outer-spin-button,
+input[type="number"][step="0.01"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"][step="0.01"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 .sa-u-form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr 0.85fr 0.75fr;

@@ -527,9 +527,9 @@ export async function guardarServicio(e) {
     trabajo_realizado: getValorElemento('srv-trabajo').trim(),
     refacciones: JSON.stringify(Array.isArray(state.refaccionesTemporales) ? state.refaccionesTemporales : []),
     evidencias: JSON.stringify(Array.isArray(state.evidenciasTemporales) ? state.evidenciasTemporales : []),
-    costo_piezas: Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0),
-    costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
-    descuento: Math.max(0, parseFloat(getValorElemento('srv-descuento')) || 0),
+    costo_piezas: Number(Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0).toFixed(2)),
+    costo_mano_obra: Number(Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0).toFixed(2)),
+    descuento: Number(Math.max(0, parseFloat(getValorElemento('srv-descuento')) || 0).toFixed(2)),
     aplicar_iva: Boolean(document.getElementById('srv-aplicar-iva')?.checked),
     tasa_iva: parseFloat(getValorElemento('srv-tasa-iva', '16')) || 16,
     estado: getValorElemento('srv-estado', 'Cotización'),
@@ -539,6 +539,33 @@ export async function guardarServicio(e) {
     proximo_servicio_km: Math.max(0, parseInt(getValorElemento('srv-proximo-km'), 10) || 0),
     proximo_motivo: getValorElemento('srv-proximo-motivo').trim()
   };
+
+  // Si se entrega una orden de Flotilla con saldo pendiente, avisar explícitamente que quedará a crédito corporativo
+  if (data.estado === 'Entregado' && Number(state.clienteDataGlobal?.es_flotilla) === 1) {
+    const vehObj = (state.clienteDataGlobal?.vehiculos || []).find(
+      (v) => Number(v.id) === Number(vehiculoId)
+    );
+    const srvPrev = srvId && vehObj
+      ? (vehObj.servicios || []).find((s) => Number(s.id) === Number(srvId))
+      : null;
+    if (!srvPrev || srvPrev.estado !== 'Entregado') {
+      const totCalculado = calcularTotalesOrdenFrontend(data).total_orden;
+      const pagadoPrev = srvPrev ? Number(srvPrev.total_pagado) || 0 : 0;
+      const saldoEntrega = Number(Math.max(0, totCalculado - pagadoPrev).toFixed(2));
+      if (saldoEntrega > 0.009) {
+        const limCred = Number(state.clienteDataGlobal?.limite_credito) || 0;
+        const diasCred = Number(state.clienteDataGlobal?.dias_credito) || 0;
+        const infoCred =
+          limCred > 0 ? ` (Límite autorizado: ${formatearMoneda(limCred)}${diasCred > 0 ? ` · ${diasCred} días` : ''})` : '';
+        const okCredito = await confirmarAccion({
+          titulo: '🏢 Entregar Flotilla a Crédito',
+          mensaje: `Esta orden de la flotilla "${state.clienteDataGlobal.nombre}" tiene un saldo pendiente de ${formatearMoneda(saldoEntrega)} (Total: ${formatearMoneda(totCalculado)} · Pagado: ${formatearMoneda(pagadoPrev)})${infoCred}. Se registrará como entregada a crédito corporativo. ¿Confirmas continuar?`,
+          textoConfirmar: 'Sí, entregar a crédito'
+        });
+        if (!okCredito) return;
+      }
+    }
+  }
 
   const method = srvId ? 'PUT' : 'POST';
   const url = srvId ? `/api/servicios/${srvId}` : '/api/servicios';

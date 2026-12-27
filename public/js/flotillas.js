@@ -2,22 +2,54 @@ import { state } from './state.js';
 import { fetchSeguro } from './api.js';
 import { formatearMoneda, leerJsonSeguro, escapeHtml } from './utils.js';
 import { navegarA } from './navigation.js';
-import { renderizarBarraPaginacion } from './ui.js';
+import { renderizarBarraPaginacion, mostrarToast } from './ui.js';
 
 const FLOTILLAS_POR_PAGINA = 12;
+let flotillasReqSeq = 0;
 
 export async function cargarFlotillas() {
+  const seq = ++flotillasReqSeq;
   const cont = document.getElementById('flotillas-lista-contenedor');
+  const kpisEl = document.getElementById('flotillas-kpis');
+  const tieneCachePrevia = Array.isArray(state.flotillasGlobal) && state.flotillasGlobal.length > 0;
+
+  if (!tieneCachePrevia && cont) {
+    cont.innerHTML = '<p style="color: var(--text-muted); font-size: 0.9rem; padding: 10px 0;">Cargando cuentas de flotilla...</p>';
+  }
+  if (kpisEl) kpisEl.style.opacity = '0.65';
+
   try {
     const res = await fetchSeguro('/api/clientes/flotillas');
-    if (!res.ok) return;
     const data = await leerJsonSeguro(res);
+    if (seq !== flotillasReqSeq) return;
+    if (!res.ok) {
+      mostrarToast(data.error || 'No se pudieron cargar las cuentas de flotilla.', 'error');
+      if (!tieneCachePrevia && cont) {
+        cont.innerHTML = `
+          <div style="padding: 12px 0; color: var(--kpi-red); font-size: 0.9rem;">
+            No se pudieron cargar las cuentas de flotilla.
+            <button type="button" class="btn btn-secondary btn-sm" style="margin-left: 8px;" data-action="flotillas-reintentar">🔄 Reintentar</button>
+          </div>
+        `;
+      }
+      return;
+    }
     state.flotillasGlobal = Array.isArray(data) ? data : [];
     renderizarVistaFlotillas();
   } catch (err) {
+    if (seq !== flotillasReqSeq) return;
     console.error('Error cargando flotillas:', err);
-    if (cont) {
-      cont.innerHTML = '<p style="color: var(--text-muted);">No se pudieron cargar las cuentas de flotilla.</p>';
+    if (!tieneCachePrevia && cont) {
+      cont.innerHTML = `
+        <div style="padding: 12px 0; color: var(--kpi-red); font-size: 0.9rem;">
+          Error de conexión al cargar las cuentas de flotilla.
+          <button type="button" class="btn btn-secondary btn-sm" style="margin-left: 8px;" data-action="flotillas-reintentar">🔄 Reintentar</button>
+        </div>
+      `;
+    }
+  } finally {
+    if (seq === flotillasReqSeq && kpisEl) {
+      kpisEl.style.opacity = '';
     }
   }
 }

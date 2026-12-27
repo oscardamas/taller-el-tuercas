@@ -350,6 +350,20 @@ registrarHandlersVista({
 });
 
 document.addEventListener('DOMContentLoaded', () => {
+  // Evita que la rueda del ratón / scroll del trackpad altere silenciosamente inputs numéricos (ej. $400 -> $399.98)
+  document.addEventListener(
+    'wheel',
+    (e) => {
+      const activo = document.activeElement;
+      if (activo && activo.tagName === 'INPUT' && activo.type === 'number') {
+        activo.blur();
+      } else if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'number') {
+        e.target.blur();
+      }
+    },
+    { passive: true, capture: true }
+  );
+
   inicializarInteraccionesModales();
   if (!state.token) {
     cargarConfiguracionPublica();
@@ -861,7 +875,10 @@ document.addEventListener('DOMContentLoaded', () => {
         cambiarTipoClienteCita(actionEl.dataset.tipo);
         break;
       case 'cita-seleccionar-cliente':
-        seleccionarClienteParaCita(Number(actionEl.dataset.clienteId));
+        seleccionarClienteParaCita(
+          Number(actionEl.dataset.clienteId),
+          actionEl.dataset.vehiculoId ? Number(actionEl.dataset.vehiculoId) : null
+        );
         break;
       case 'cita-limpiar-cliente':
         limpiarClienteSeleccionadoCita();
@@ -883,6 +900,9 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'flotillas-pagina':
         cambiarPaginaFlotillas(Number(actionEl.dataset.pagina));
+        break;
+      case 'flotillas-reintentar':
+        cargarFlotillas();
         break;
       case 'radar-mant-pagina':
         cambiarPaginaRadarMant(Number(actionEl.dataset.pagina));
@@ -942,6 +962,9 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'rep-pagina':
         cambiarPaginaReporteOrdenes(Number(actionEl.dataset.pagina));
+        break;
+      case 'rep-reintentar':
+        cargarReporteFinanciero(true);
         break;
       case 'com-ver-mecanico':
         seleccionarMecanicoComision(actionEl.dataset.mecanico || 'todos');

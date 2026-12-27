@@ -6,6 +6,8 @@ const {
   combinarMapasInventario,
   extraerPublicIdsEvidencias,
   normalizarRFC,
+  validarRFCFiscal,
+  validarCodigoPostalFiscal,
   normalizarDigitosTelefono,
   esTelefonoValido,
   SQL_TELEFONO_NORMALIZADO,
@@ -33,6 +35,8 @@ router.get('/api/clientes/buscar', verificarToken, verificarTaller, async (req, 
     let clientes = [];
     if (termino) {
       const patron = `%${escaparLike(termino)}%`;
+      const terminoCompacto = termino.replace(/[\s-]+/g, '');
+      const patronCompacto = `%${escaparLike(terminoCompacto || termino)}%`;
       const extraWhere = soloFlotillas ? 'AND COALESCE(c.es_flotilla, 0) = 1' : '';
       clientes = await queryDB(
         `SELECT DISTINCT c.id, c.nombre, c.telefono, c.email, c.notas, c.fecha_registro,
@@ -49,13 +53,14 @@ router.get('/api/clientes/buscar', verificarToken, verificarTaller, async (req, 
               OR LOWER(COALESCE(c.razon_social, '')) LIKE LOWER($2) ESCAPE '!'
               OR LOWER(COALESCE(c.empresa_contacto, '')) LIKE LOWER($2) ESCAPE '!'
               OR LOWER(COALESCE(v.placas, '')) LIKE LOWER($2) ESCAPE '!'
+              OR REPLACE(REPLACE(LOWER(COALESCE(v.placas, '')), '-', ''), ' ', '') LIKE LOWER($3) ESCAPE '!'
               OR LOWER(COALESCE(v.vin, '')) LIKE LOWER($2) ESCAPE '!'
               OR LOWER(COALESCE(v.marca, '') || ' ' || COALESCE(v.modelo, '')) LIKE LOWER($2) ESCAPE '!'
            )
            ${extraWhere}
          ORDER BY c.id DESC
          LIMIT 25`,
-        [req.tallerId, patron]
+        [req.tallerId, patron, patronCompacto]
       );
     } else {
       clientes = await queryDB(
@@ -283,7 +288,7 @@ function extraerCamposCliente(body = {}) {
     rfc: normalizarRFC(body.rfc),
     razon_social: String(body.razon_social || '').trim().slice(0, 255),
     regimen_fiscal: String(body.regimen_fiscal || '').trim().slice(0, 120),
-    codigo_postal_fiscal: String(body.codigo_postal_fiscal || '').trim().replace(/\D/g, '').slice(0, 10),
+    codigo_postal_fiscal: String(body.codigo_postal_fiscal || '').trim().slice(0, 10),
     uso_cfdi: String(body.uso_cfdi || '').trim().slice(0, 80),
     es_flotilla: body.es_flotilla === true || body.es_flotilla === 1 || body.es_flotilla === '1' ? 1 : 0,
     empresa_contacto: String(body.empresa_contacto || '').trim().slice(0, 150),
@@ -309,9 +314,16 @@ router.post('/api/clientes', verificarToken, verificarTaller, async (req, res) =
       error: 'Ingresa un teléfono válido de 10 dígitos (ej. 998 123 4567) para que funcionen WhatsApp y los seguimientos.'
     });
   }
-  if (c.rfc && (c.rfc.length < 12 || c.rfc.length > 13)) {
-    return res.status(400).json({ error: 'El RFC debe tener 12 caracteres (Persona Moral) o 13 (Persona Física).' });
+  const rfcVal = validarRFCFiscal(c.rfc);
+  if (!rfcVal.valido) {
+    return res.status(400).json({ error: rfcVal.error });
   }
+  c.rfc = rfcVal.rfc;
+  const cpVal = validarCodigoPostalFiscal(c.codigo_postal_fiscal);
+  if (!cpVal.valido) {
+    return res.status(400).json({ error: cpVal.error });
+  }
+  c.codigo_postal_fiscal = cpVal.cp;
 
   try {
     const digitosTel = normalizarDigitosTelefono(c.telefono);
@@ -370,9 +382,16 @@ router.put('/api/clientes/:id', verificarToken, verificarTaller, async (req, res
       error: 'Ingresa un teléfono válido de 10 dígitos (ej. 998 123 4567) para que funcionen WhatsApp y los seguimientos.'
     });
   }
-  if (c.rfc && (c.rfc.length < 12 || c.rfc.length > 13)) {
-    return res.status(400).json({ error: 'El RFC debe tener 12 caracteres (Persona Moral) o 13 (Persona Física).' });
+  const rfcVal = validarRFCFiscal(c.rfc);
+  if (!rfcVal.valido) {
+    return res.status(400).json({ error: rfcVal.error });
   }
+  c.rfc = rfcVal.rfc;
+  const cpVal = validarCodigoPostalFiscal(c.codigo_postal_fiscal);
+  if (!cpVal.valido) {
+    return res.status(400).json({ error: cpVal.error });
+  }
+  c.codigo_postal_fiscal = cpVal.cp;
 
   try {
     const digitosTel = normalizarDigitosTelefono(c.telefono);

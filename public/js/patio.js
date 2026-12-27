@@ -27,6 +27,16 @@ import { cargarPostServicio } from './alertas.js';
 
 let patioTableroSeq = 0;
 let patioListaSeq = 0;
+let patioListaActual = [];
+
+function buscarOrdenPatioPorId(servicioId) {
+  const idNum = Number(servicioId);
+  return (
+    (state.patioActivosGlobal || []).find((it) => Number(it.servicio_id) === idNum) ||
+    (patioListaActual || []).find((it) => Number(it.servicio_id) === idNum) ||
+    null
+  );
+}
 
 function calcularDiasEnPatio(fechaStr) {
   const limpia = String(fechaStr || '').trim().slice(0, 10);
@@ -262,7 +272,21 @@ export function aplicarFiltrosPatio(desdeTexto = false) {
 }
 
 export async function avanzarEstadoPatio(servicioId, nuevoEstado, pedirConfirmacion = true) {
-  if (pedirConfirmacion) {
+  const orden = buscarOrdenPatioPorId(servicioId);
+  const totalOrden = orden ? calcularTotalesOrdenFrontend(orden).total_orden : 0;
+  const pagadoOrden = orden ? Number(orden.total_pagado) || 0 : 0;
+  const saldoOrden = Math.max(0, Number((totalOrden - pagadoOrden).toFixed(2)));
+  const esEntregaFlotillaConSaldo =
+    nuevoEstado === 'Entregado' && Boolean(orden?.es_flotilla) && saldoOrden > 0.009;
+
+  if (esEntregaFlotillaConSaldo) {
+    const okCredito = await confirmarAccion({
+      titulo: '🏢 Entregar Flotilla a Crédito',
+      mensaje: `La orden #${Number(servicioId)} pertenece a la flotilla "${orden.cliente_nombre || 'Empresa'}" y tiene un saldo pendiente de ${formatearMoneda(saldoOrden)} (Total: ${formatearMoneda(totalOrden)} · Abonado: ${formatearMoneda(pagadoOrden)}). El vehículo se entregará a crédito corporativo y el adeudo permanecerá en su estado de cuenta. ¿Confirmas la entrega a crédito?`,
+      textoConfirmar: 'Sí, entregar a crédito'
+    });
+    if (!okCredito) return;
+  } else if (pedirConfirmacion) {
     const ok = await confirmarAccion({
       titulo: 'Cambiar estado de orden',
       mensaje: `¿Confirmas cambiar la orden #${Number(servicioId)} al estado "${nuevoEstado}"?`,
@@ -359,11 +383,13 @@ export function renderizarTableroKanban() {
 
         const bloqueadoPorSaldo =
           item.estado === 'Completado' && !item.es_flotilla && saldo > 0.009;
+        const entregaCreditoFlotilla =
+          item.estado === 'Completado' && Boolean(item.es_flotilla) && saldo > 0.009;
 
         const btnSiguiente = bloqueadoPorSaldo
           ? `<button type="button" class="btn btn-sm btn-secondary" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}" data-stop-propagation="true" title="Liquida el saldo pendiente (${formatearMoneda(saldo)}) antes de pasar a Entregado. Solo Flotillas / Empresas pueden entregarse con saldo pendiente.">🔒 Liquidar saldo</button>`
           : accionSig
-            ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}" data-stop-propagation="true">${accionSig.etiqueta}</button>`
+            ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}" data-stop-propagation="true" ${entregaCreditoFlotilla ? `title="Entrega corporativa a crédito con saldo pendiente de ${formatearMoneda(saldo)}"` : ''}>${entregaCreditoFlotilla ? '🚗 Entregar (Crédito)' : accionSig.etiqueta}</button>`
             : '';
 
         return `
@@ -473,6 +499,7 @@ export async function filtrarPorEstado(estado, pagina = 1) {
       return filtrarPorEstado(estado, paginacion.total_pages);
     }
 
+    patioListaActual = items;
     renderizarListaEstadoPatio(items, estado);
 
     if (pagCont && paginacion && paginacion.total > 0) {
@@ -541,6 +568,13 @@ function renderizarListaEstadoPatio(lista, estado) {
           )
         : '';
       const urlWaListo = esCompletado ? generarEnlaceWhatsAppListo(item) : '';
+      const bloqueadoPorSaldo = esCompletado && !item.es_flotilla && saldo > 0.009;
+      const entregaCreditoFlotilla = esCompletado && Boolean(item.es_flotilla) && saldo > 0.009;
+      const btnAccionLista = bloqueadoPorSaldo
+        ? `<button type="button" class="btn btn-sm btn-secondary" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}" title="Liquida el saldo pendiente (${formatearMoneda(saldo)}) antes de entregar.">🔒 Liquidar saldo</button>`
+        : accionSig
+          ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}">${entregaCreditoFlotilla ? '🚗 Entregar a Crédito ➔ Entregado' : `${accionSig.etiqueta} ➔ ${accionSig.siguiente}`}</button>`
+          : '';
 
       return `
         <div class="vehicle-card ${claseTarjetaPago}" style="margin-bottom: 12px;">
@@ -566,7 +600,7 @@ function renderizarListaEstadoPatio(lista, estado) {
             </p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
-            ${accionSig ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}">${accionSig.etiqueta} ➔ ${accionSig.siguiente}</button>` : ''}
+            ${btnAccionLista}
             <button type="button" class="btn btn-secondary btn-sm" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}">💳 Pagos</button>
             ${esCotizacion ? `<a href="${urlWaCot}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Enviar Cotización WA</a>` : ''}
             ${esCompletado ? `<a href="${urlWaListo}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">💬 Avisar Auto Listo WA</a>` : ''}
