@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=39">
+  <link rel="stylesheet" href="style.css?v=40">
   <script src="js/boot.js?v=36"></script>
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
@@ -303,8 +303,8 @@
               <h3 style="margin-top: 0;">🏢 Alta y Onboarding de Talleres</h3>
               <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0; line-height: 1.55;">
                 Usa <strong>+ Crear Nuevo Taller</strong> para aprovisionar una instancia aislada con su usuario
-                Administrador Principal. Al ingresar por primera vez, el taller completa un asistente guiado de 3 pasos
-                (logo, dirección/fiscales, mecánicos y paquetes sugeridos) y queda listo para operar.
+                Administrador Principal. Al ingresar por primera vez, el taller completa un asistente guiado de 4 pasos
+                (identidad y tema, contacto/fiscales, mecánicos/paquetes sugeridos y confirmación final) y queda listo para operar.
               </p>
             </div>
             <div class="card" style="margin: 0;">
@@ -340,137 +340,433 @@
   <!-- =========================================================
        ASISTENTE DE CONFIGURACIÓN INICIAL (PRIMER LOGIN TALLER)
        ========================================================= -->
-  <div id="onboarding-overlay" class="onboarding-overlay hidden">
-    <div id="onb-espera-admin-card" class="onb-card hidden" style="max-width: 520px; text-align: center;">
-      <h2>⚙️ Configuración Inicial Pendiente</h2>
-      <p style="color: var(--text-muted); margin: 12px 0 20px 0; line-height: 1.6;">
-        Este taller aún está pendiente de completar su configuración inicial (nombre, logo, datos fiscales, primer
-        mecánico y paquetes).
-        Solicita al <strong>Administrador Principal</strong> de tu taller que inicie sesión para completar el asistente.
+  <div id="onboarding-overlay" class="onboarding-overlay hidden" role="dialog" aria-modal="true"
+    aria-labelledby="onb-paso-titulo">
+
+    <!-- PANTALLA DE ESPERA (SOLO SI ENTRA UN EMPLEADO ANTES DEL ADMIN PRINCIPAL) -->
+    <div id="onb-espera-admin-card" class="onb-wait-card hidden">
+      <div class="onb-wait-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+        </svg>
+      </div>
+      <span class="onb-badge-pill">Configuración Inicial Pendiente</span>
+      <h2 id="onb-espera-taller" style="margin: 12px 0 8px 0;">Tu taller está casi listo</h2>
+      <p style="color: var(--text-muted); margin: 0 0 22px 0; line-height: 1.6; font-size: 0.9rem;">
+        El <strong>Administrador Principal</strong> aún debe completar el asistente rápido de bienvenida (identidad,
+        primer mecánico y paquetes de servicio). En cuanto termine, podrás ingresar normalmente con tu cuenta.
       </p>
       <button type="button" id="btn-onb-espera-logout" class="btn btn-secondary">Cerrar Sesión</button>
     </div>
 
-    <div id="onb-wizard-card" class="onb-card">
-      <div class="onb-header">
-        <div>
-          <span class="login-pill">Primer Acceso · Asistente Guiado</span>
-          <h2 style="margin: 8px 0 4px 0;">Configura tu Taller para Comenzar a Operar</h2>
-          <p style="margin: 0; font-size: 0.86rem; color: var(--text-muted);">Completa estos 3 pasos rápidos. Después
-            podrás modificar cualquier dato en Configuración del Taller.</p>
-        </div>
-        <button type="button" id="btn-onb-logout" class="btn btn-secondary btn-sm">Cerrar Sesión</button>
-      </div>
+    <!-- ASISTENTE EMPRESARIAL DE 4 PASOS CON VISTA PREVIA EN VIVO -->
+    <div id="onb-wizard-card" class="onb-shell">
 
-      <div class="onb-steps-bar">
-        <div id="onb-pill-1" class="onb-step-pill active"><span>1</span> Identidad y Logo</div>
-        <div id="onb-pill-2" class="onb-step-pill"><span>2</span> Dirección y Datos Fiscales</div>
-        <div id="onb-pill-3" class="onb-step-pill"><span>3</span> Mecánicos y Paquetes</div>
-      </div>
-
-      <form id="form-onboarding" novalidate>
-        <!-- PASO 1 -->
-        <div id="onb-step-1" class="onb-step-panel">
-          <input type="hidden" id="onb-logo-url">
-          <input type="hidden" id="onb-logo-public-id">
-
-          <div class="logo-preview-box">
-            <img id="onb-logo-preview" class="logo-preview-img hidden" src="" alt="Vista previa del logo">
-            <p id="onb-logo-empty" style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">Sube el logo de tu
-              taller (opcional, aparecerá en el sistema y tus PDFs).</p>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; width: 100%;">
-              <input type="file" id="onb-logo-archivo" aria-label="Archivo de logo del taller"
-                accept="image/png,image/jpeg,image/webp"
-                style="flex: 1; min-width: 180px; padding: 6px; font-size: 0.84rem;">
-              <button type="button" id="btn-onb-subir-logo" class="btn btn-sm"
-                style="background: #0284c7; color: #fff;">⬆ Subir Logo</button>
-              <button type="button" id="btn-onb-quitar-logo" class="btn btn-secondary btn-sm">Quitar</button>
-            </div>
-            <span id="onb-logo-estado" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px;"></span>
+      <!-- COLUMNA IZQUIERDA: BIENVENIDA, PROGRESO Y VISTA PREVIA EN VIVO -->
+      <aside class="onb-rail" aria-label="Progreso y vista previa del taller">
+        <div class="onb-rail-top">
+          <div class="onb-brand-kicker">
+            <span class="onb-brand-dot" aria-hidden="true"></span>
+            <span>Configuración de Primer Acceso</span>
           </div>
+          <h2 id="onb-saludo-usuario" class="onb-rail-title">¡Bienvenido a tu nuevo taller!</h2>
+          <p class="onb-rail-sub">
+            Prepara tu espacio de trabajo en menos de 2 minutos. Podrás ajustar cualquier dato cuando quieras en
+            <strong>Configuración del Taller</strong>.
+          </p>
 
-          <label for="onb-nombre">Nombre Comercial del Taller *</label>
-          <input type="text" id="onb-nombre" required maxlength="150" placeholder="Ej. Servicio Automotriz Monterrey">
-
-          <label for="onb-subtitulo">Eslogan o Subtítulo</label>
-          <input type="text" id="onb-subtitulo" maxlength="200"
-            placeholder="Ej. Mecánica General, Frenos y Diagnóstico Computarizado">
-
-          <label for="onb-tema">Tema Visual Preferido</label>
-          <select id="onb-tema">
-            <option value="light">Claro</option>
-            <option value="dark">Oscuro</option>
-            <option value="slate" selected>Gris Oscuro (Corporativo)</option>
-          </select>
-        </div>
-
-        <!-- PASO 2 -->
-        <div id="onb-step-2" class="onb-step-panel hidden">
-          <div class="form-row-2">
-            <div>
-              <label for="onb-telefono">Teléfono / WhatsApp del Taller</label>
-              <input type="tel" id="onb-telefono" maxlength="60" placeholder="Ej. 55 1234 5678">
+          <div class="onb-progress-wrap" aria-label="Progreso de configuración">
+            <div class="onb-progress-head">
+              <span>Progreso de activación</span>
+              <strong id="onb-progress-pct">25%</strong>
             </div>
-            <div>
-              <label for="onb-cp-fiscal">Código Postal Fiscal</label>
-              <input type="text" id="onb-cp-fiscal" maxlength="10" placeholder="Ej. 06600">
+            <div class="onb-progress-track">
+              <div id="onb-progress-fill" class="onb-progress-fill" style="width: 25%;"></div>
             </div>
           </div>
 
-          <label for="onb-direccion">Dirección Completa del Taller</label>
-          <input type="text" id="onb-direccion" maxlength="255" placeholder="Calle, número, colonia, ciudad y estado">
-
-          <div class="form-row-2">
-            <div>
-              <label for="onb-rfc">RFC del Taller (Opcional)</label>
-              <input type="text" id="onb-rfc" maxlength="15" placeholder="12 o 13 caracteres">
-            </div>
-            <div>
-              <label for="onb-razon-social">Razón Social (Opcional)</label>
-              <input type="text" id="onb-razon-social" maxlength="255" placeholder="Nombre o razón social para notas">
-            </div>
-          </div>
-
-          <label for="onb-regimen-fiscal">Régimen Fiscal SAT (Opcional)</label>
-          <input type="text" id="onb-regimen-fiscal" list="datalist-regimenes-sat" maxlength="120"
-            placeholder="Selecciona o escribe el régimen fiscal">
-
-          <label for="onb-google-maps">Enlace de Reseñas en Google Maps (Opcional)</label>
-          <input type="url" id="onb-google-maps" maxlength="500" placeholder="https://g.page/r/.../review">
+          <nav class="onb-stepper" aria-label="Pasos del asistente">
+            <button type="button" id="onb-pill-1" class="onb-step-item active" data-action="onb-ir-paso" data-paso="1">
+              <span class="onb-step-num">1</span>
+              <span class="onb-step-copy">
+                <strong>Identidad y Apariencia</strong>
+                <small>Nombre, logo y tema visual</small>
+              </span>
+            </button>
+            <button type="button" id="onb-pill-2" class="onb-step-item" data-action="onb-ir-paso" data-paso="2">
+              <span class="onb-step-num">2</span>
+              <span class="onb-step-copy">
+                <strong>Contacto y Datos Fiscales</strong>
+                <small>Opcional · Notas PDF y reseñas</small>
+              </span>
+            </button>
+            <button type="button" id="onb-pill-3" class="onb-step-item" data-action="onb-ir-paso" data-paso="3">
+              <span class="onb-step-num">3</span>
+              <span class="onb-step-copy">
+                <strong>Mecánicos y Paquetes</strong>
+                <small>Equipo, comisiones y servicios</small>
+              </span>
+            </button>
+            <button type="button" id="onb-pill-4" class="onb-step-item" data-action="onb-ir-paso" data-paso="4">
+              <span class="onb-step-num">4</span>
+              <span class="onb-step-copy">
+                <strong>Revisión y Lanzamiento</strong>
+                <small>Confirma y abre tu taller</small>
+              </span>
+            </button>
+          </nav>
         </div>
 
-        <!-- PASO 3 -->
-        <div id="onb-step-3" class="onb-step-panel hidden">
-          <div style="margin-bottom: 16px;">
-            <label for="onb-mec-nombre" style="margin-top: 0; color: var(--accent);">👨‍🔧 Registra al menos 1 Mecánico
-              *</label>
-            <div class="onb-mec-grid">
-              <input type="text" id="onb-mec-nombre" maxlength="120" placeholder="Nombre del mecánico *">
-              <input type="text" id="onb-mec-especialidad" maxlength="120" placeholder="Especialidad (ej. Frenos)"
-                aria-label="Especialidad del mecánico">
-              <input type="number" id="onb-mec-comision" min="0" max="100" step="0.5" placeholder="% Com."
-                aria-label="Porcentaje de comisión">
-              <button type="button" id="btn-onb-add-mec" class="btn btn-sm">+ Agregar</button>
+        <!-- TARJETA DE VISTA PREVIA EN VIVO DEL MEMBRETE DEL TALLER -->
+        <div class="onb-preview-box" aria-live="polite">
+          <div class="onb-preview-label">✨ Vista previa de tus Notas y Sistema</div>
+          <div class="onb-preview-card">
+            <div class="onb-preview-accent"></div>
+            <div class="onb-preview-head">
+              <div class="onb-preview-logo-wrap">
+                <img id="onb-prev-logo" class="onb-preview-logo hidden" src="" alt="Vista previa del logo">
+                <span id="onb-prev-monograma" class="onb-preview-monograma">TM</span>
+              </div>
+              <div class="onb-preview-titles">
+                <strong id="onb-prev-nombre">Tu Taller Mecánico</strong>
+                <span id="onb-prev-subtitulo">Mecánica General y Servicio Automotriz</span>
+              </div>
             </div>
-            <div id="onb-lista-mecanicos" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+            <div id="onb-prev-contacto" class="onb-preview-meta">Agrega teléfono y dirección en el Paso 2</div>
+            <div id="onb-prev-rfc" class="onb-preview-rfc hidden"></div>
+            <div class="onb-preview-pills">
+              <span id="onb-prev-tema-badge" class="onb-mini-pill">🎨 Gris Oscuro</span>
+              <span id="onb-prev-mecs-badge" class="onb-mini-pill">👨‍🔧 0 mecánicos</span>
+              <span id="onb-prev-pkgs-badge" class="onb-mini-pill">📦 0 paquetes</span>
             </div>
           </div>
+          <div class="onb-rail-trust">🔒 Entorno aislado y exclusivo para tu taller · Progreso guardado automáticamente</div>
+        </div>
+      </aside>
 
+      <!-- COLUMNA DERECHA: ESPACIO DE CONFIGURACIÓN GUIADA -->
+      <section class="onb-main">
+        <header class="onb-topbar">
           <div>
-            <p style="font-weight: 700; font-size: 0.88rem; color: var(--accent); margin: 0 0 8px 0;">📦 Paquetes
-              Básicos Sugeridos (marca los que deseas precargar)</p>
-            <div id="onb-lista-paquetes" class="onb-pkg-grid"></div>
+            <span id="onb-paso-kicker" class="onb-step-kicker">Paso 1 de 4 · Obligatorio</span>
+            <h2 id="onb-paso-titulo" class="onb-main-title">Dale identidad y estilo a tu taller</h2>
+            <p id="onb-paso-desc" class="onb-main-desc">
+              El nombre y el logo aparecerán en la barra superior del sistema, cotizaciones y Notas de Servicio en PDF.
+            </p>
           </div>
+          <button type="button" id="btn-onb-logout" class="btn btn-secondary btn-sm">Cerrar Sesión</button>
+        </header>
+
+        <div id="onb-estado-carga" class="onb-status-banner hidden">
+          <span class="onb-mini-spinner" aria-hidden="true"></span>
+          <span>Cargando datos iniciales de tu taller...</span>
         </div>
 
-        <div class="onb-footer">
-          <button type="button" id="btn-onb-anterior" class="btn btn-secondary hidden">← Anterior</button>
-          <div style="flex: 1;"></div>
-          <button type="button" id="btn-onb-siguiente" class="btn">Siguiente →</button>
-          <button type="submit" id="btn-onb-finalizar" class="btn btn-approve hidden">🚀 Finalizar Configuración y Abrir
-            Taller</button>
+        <div id="onb-error-conexion" class="onb-error-banner hidden">
+          <span>⚠️ No se pudieron descargar los datos iniciales por un problema temporal de red.</span>
+          <button type="button" id="btn-onb-reintentar" class="btn btn-secondary btn-sm">Reintentar</button>
         </div>
-      </form>
+
+        <form id="form-onboarding" class="onb-form" novalidate>
+          <!-- ===================================================
+               PASO 1: IDENTIDAD VISUAL Y APARIENCIA
+               =================================================== -->
+          <div id="onb-step-1" class="onb-step-panel">
+            <input type="hidden" id="onb-logo-url">
+            <input type="hidden" id="onb-logo-public-id">
+            <input type="hidden" id="onb-tema" value="slate">
+
+            <div class="onb-section-card">
+              <div class="onb-section-head">
+                <strong>🖼️ Logotipo del Taller</strong>
+                <span class="onb-opt-tag">Opcional · Recomendado</span>
+              </div>
+              <div id="onb-logo-dropzone" class="onb-dropzone" tabindex="0" role="button"
+                aria-label="Seleccionar o arrastrar logotipo del taller">
+                <input type="file" id="onb-logo-archivo" class="onb-file-hidden"
+                  aria-label="Archivo de logo del taller" accept="image/png,image/jpeg,image/webp">
+                <div class="onb-dropzone-preview">
+                  <img id="onb-logo-preview" class="onb-logo-img hidden" src="" alt="Vista previa del logo">
+                  <div id="onb-logo-empty" class="onb-logo-placeholder">
+                    <span class="onb-upload-ico" aria-hidden="true">☁️</span>
+                    <div>
+                      <strong>Haz clic para elegir tu logo o arrástralo aquí</strong>
+                      <small>PNG (fondo transparente ideal), JPG o WEBP · Máx. 5 MB · Se sube automáticamente</small>
+                    </div>
+                  </div>
+                </div>
+                <div class="onb-dropzone-actions">
+                  <button type="button" id="btn-onb-subir-logo" class="btn btn-sm">⬆ Elegir Imagen</button>
+                  <button type="button" id="btn-onb-quitar-logo" class="btn btn-secondary btn-sm hidden">Quitar Logo</button>
+                </div>
+              </div>
+              <div id="onb-logo-estado" class="onb-field-hint" aria-live="polite"></div>
+            </div>
+
+            <div class="onb-section-card">
+              <div class="onb-section-head">
+                <strong>🏪 Información Comercial</strong>
+                <span class="onb-req-tag">Nombre obligatorio</span>
+              </div>
+              <div class="form-row-2">
+                <div>
+                  <label for="onb-nombre" style="margin-top: 0;">Nombre Comercial del Taller *</label>
+                  <input type="text" id="onb-nombre" required maxlength="150"
+                    placeholder="Ej. Servicio Automotriz Monterrey">
+                  <div id="onb-err-nombre" class="onb-field-error hidden"></div>
+                  <div class="onb-field-hint">Es el nombre principal que verán tus clientes en notas y cotizaciones.</div>
+                </div>
+                <div>
+                  <label for="onb-subtitulo" style="margin-top: 0;">Eslogan o Especialidad</label>
+                  <input type="text" id="onb-subtitulo" maxlength="200"
+                    placeholder="Ej. Mecánica General, Frenos y Diagnóstico">
+                  <div class="onb-field-hint">Frase corta debajo de tu nombre en el sistema y recibos.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="onb-section-card">
+              <div class="onb-section-head">
+                <strong>🎨 Apariencia Visual (Se aplica en vivo)</strong>
+                <span class="onb-opt-tag">Elige el que más te guste</span>
+              </div>
+              <div class="onb-theme-grid" role="radiogroup" aria-label="Tema visual del taller">
+                <button type="button" class="onb-theme-card" data-action="onb-tema" data-tema="light"
+                  aria-pressed="false">
+                  <span class="onb-theme-swatch onb-swatch-light" aria-hidden="true">
+                    <span class="sw-side"></span>
+                    <span class="sw-body"><i></i><i></i></span>
+                  </span>
+                  <strong>Claro</strong>
+                  <small>Alta luminosidad para oficinas muy iluminadas</small>
+                </button>
+                <button type="button" class="onb-theme-card active" data-action="onb-tema" data-tema="slate"
+                  aria-pressed="true">
+                  <span class="onb-theme-swatch onb-swatch-slate" aria-hidden="true">
+                    <span class="sw-side"></span>
+                    <span class="sw-body"><i></i><i></i></span>
+                  </span>
+                  <strong>Gris Oscuro</strong>
+                  <small>Corporativo equilibrado · Recomendado</small>
+                </button>
+                <button type="button" class="onb-theme-card" data-action="onb-tema" data-tema="dark"
+                  aria-pressed="false">
+                  <span class="onb-theme-swatch onb-swatch-dark" aria-hidden="true">
+                    <span class="sw-side"></span>
+                    <span class="sw-body"><i></i><i></i></span>
+                  </span>
+                  <strong>Oscuro Profundo</strong>
+                  <small>Máximo descanso visual en jornadas largas</small>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===================================================
+               PASO 2: CONTACTO, UBICACIÓN Y DATOS FISCALES (OPCIONAL)
+               =================================================== -->
+          <div id="onb-step-2" class="onb-step-panel hidden">
+            <div class="onb-tip-banner">
+              <span aria-hidden="true">💡</span>
+              <div>
+                <strong>Todos los campos de este paso son opcionales.</strong>
+                Si los llenas ahora, tus Notas de Servicio PDF ya saldrán con teléfono, dirección y membrete fiscal desde
+                el primer día. Si prefieres, pulsa <em>Omitir por ahora</em> y llénalos luego en Configuración.
+              </div>
+            </div>
+
+            <div class="onb-section-card">
+              <div class="onb-section-head">
+                <strong>📞 Contacto y Ubicación del Taller</strong>
+                <span class="onb-opt-tag">Aparece en Notas y Cotizaciones</span>
+              </div>
+              <div class="form-row-2">
+                <div>
+                  <label for="onb-telefono" style="margin-top: 0;">Teléfono / WhatsApp del Taller</label>
+                  <input type="tel" id="onb-telefono" maxlength="60" placeholder="Ej. 998 123 4567 (10 dígitos)">
+                  <div id="onb-err-telefono" class="onb-field-error hidden"></div>
+                  <div class="onb-field-hint">Captura 10 dígitos para que tus clientes puedan llamarte o escribirte.</div>
+                </div>
+                <div>
+                  <label for="onb-direccion" style="margin-top: 0;">Dirección del Taller</label>
+                  <input type="text" id="onb-direccion" maxlength="255"
+                    placeholder="Calle, número, colonia, ciudad y estado">
+                  <div class="onb-field-hint">Se imprime en el encabezado de cada orden y presupuesto PDF.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="onb-section-card">
+              <div class="onb-section-head">
+                <strong>🧾 Datos Fiscales del Taller</strong>
+                <span class="onb-opt-tag">Opcional · Para membrete fiscal</span>
+              </div>
+              <div class="form-row-2">
+                <div>
+                  <label for="onb-rfc" style="margin-top: 0;">RFC del Taller</label>
+                  <input type="text" id="onb-rfc" maxlength="15" placeholder="Ej. TNP200101AB1 (12 o 13 caracteres)">
+                  <div id="onb-err-rfc" class="onb-field-error hidden"></div>
+                </div>
+                <div>
+                  <label for="onb-cp-fiscal" style="margin-top: 0;">Código Postal Fiscal</label>
+                  <input type="text" id="onb-cp-fiscal" maxlength="5" inputmode="numeric" placeholder="Ej. 77500">
+                  <div id="onb-err-cp" class="onb-field-error hidden"></div>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div>
+                  <label for="onb-razon-social">Razón Social</label>
+                  <input type="text" id="onb-razon-social" maxlength="255"
+                    placeholder="Nombre legal o razón social del taller">
+                </div>
+                <div>
+                  <label for="onb-regimen-fiscal">Régimen Fiscal SAT</label>
+                  <input type="text" id="onb-regimen-fiscal" list="datalist-regimenes-sat" maxlength="120"
+                    placeholder="Selecciona o escribe tu régimen">
+                </div>
+              </div>
+            </div>
+
+            <div class="onb-section-card">
+              <div class="onb-section-head">
+                <strong>⭐ Reseñas en Google Maps</strong>
+                <span class="onb-opt-tag">Opcional · Seguimiento Post-Servicio</span>
+              </div>
+              <label for="onb-google-maps" style="margin-top: 0;">Enlace directo de reseñas en Google Maps</label>
+              <input type="url" id="onb-google-maps" maxlength="500" placeholder="https://g.page/r/.../review">
+              <div id="onb-err-gmaps" class="onb-field-error hidden"></div>
+              <div class="onb-field-hint">Cuando entregues un vehículo, el sistema incluirá este enlace en el mensaje de
+                WhatsApp para conseguir más reseñas 5 estrellas.</div>
+            </div>
+          </div>
+
+          <!-- ===================================================
+               PASO 3: EQUIPO DE MECÁNICOS Y PAQUETES DE SERVICIO
+               =================================================== -->
+          <div id="onb-step-3" class="onb-step-panel hidden">
+            <div class="onb-section-card">
+              <div class="onb-section-head">
+                <div>
+                  <strong>👨‍🔧 Equipo de Mecánicos y Comisiones</strong>
+                  <div class="onb-field-hint" style="margin-top: 2px;">Registra al menos 1 mecánico para poder asignar
+                    órdenes, citas y calcular comisiones automáticamente.</div>
+                </div>
+                <span id="onb-mecs-contador" class="onb-req-tag">Falta 1 mecánico</span>
+              </div>
+
+              <div class="onb-commission-box">
+                <div class="onb-commission-copy">
+                  <label for="onb-comision-default" style="margin: 0;">Comisión general del taller (% sobre Mano de
+                    Obra)</label>
+                  <small>Se aplica automáticamente a cada mecánico que no tenga un porcentaje propio. Nunca se calcula
+                    sobre refacciones.</small>
+                </div>
+                <div class="onb-commission-controls">
+                  <input type="number" id="onb-comision-default" min="0" max="100" step="0.5" value="0"
+                    aria-label="Comisión por defecto del taller">
+                  <div class="onb-preset-chips">
+                    <button type="button" class="onb-mini-chip active" data-action="onb-comision-preset"
+                      data-valor="0">0%</button>
+                    <button type="button" class="onb-mini-chip" data-action="onb-comision-preset"
+                      data-valor="10">10%</button>
+                    <button type="button" class="onb-mini-chip" data-action="onb-comision-preset"
+                      data-valor="15">15%</button>
+                    <button type="button" class="onb-mini-chip" data-action="onb-comision-preset"
+                      data-valor="20">20%</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="onb-mec-grid" style="margin-top: 12px;">
+                <div>
+                  <label for="onb-mec-nombre" style="margin-top: 0;">Nombre del Mecánico *</label>
+                  <input type="text" id="onb-mec-nombre" maxlength="120" placeholder="Ej. Carlos Ramírez">
+                </div>
+                <div>
+                  <label for="onb-mec-especialidad" style="margin-top: 0;">Especialidad (Opcional)</label>
+                  <input type="text" id="onb-mec-especialidad" maxlength="120" placeholder="Ej. Mecánica General">
+                </div>
+                <div>
+                  <label for="onb-mec-comision" style="margin-top: 0;">% Propio</label>
+                  <input type="number" id="onb-mec-comision" min="0" max="100" step="0.5" placeholder="Default"
+                    aria-label="Porcentaje de comisión individual del mecánico">
+                </div>
+                <button type="button" id="btn-onb-add-mec" class="btn btn-sm" style="height: 40px;">+ Agregar</button>
+              </div>
+
+              <div class="onb-quick-specs">
+                <span>Especialidades rápidas:</span>
+                <button type="button" class="onb-spec-chip" data-action="onb-esp-preset"
+                  data-valor="Mecánica General">Mecánica General</button>
+                <button type="button" class="onb-spec-chip" data-action="onb-esp-preset"
+                  data-valor="Frenos y Suspensión">Frenos y Suspensión</button>
+                <button type="button" class="onb-spec-chip" data-action="onb-esp-preset"
+                  data-valor="Diagnóstico y Eléctrico">Diagnóstico y Eléctrico</button>
+                <button type="button" class="onb-spec-chip" data-action="onb-esp-preset"
+                  data-valor="Motor y Transmisión">Motor y Transmisión</button>
+              </div>
+
+              <div id="onb-err-mecanicos" class="onb-field-error hidden"></div>
+              <div id="onb-lista-mecanicos" class="onb-mecs-list"></div>
+            </div>
+
+            <div class="onb-section-card">
+              <div class="onb-section-head">
+                <div>
+                  <strong>📦 Paquetes de Servicio Prearmados</strong>
+                  <div class="onb-field-hint" style="margin-top: 2px;">Marca los servicios que manejas y ajusta el
+                    precio sugerido de Mano de Obra. Te ahorrarán minutos en cada cotización.</div>
+                </div>
+                <div class="onb-pkg-toolbar">
+                  <span id="onb-pkgs-contador" class="onb-opt-tag">0 seleccionados</span>
+                  <button type="button" id="btn-onb-pkgs-todos" class="btn btn-secondary btn-sm">Todos</button>
+                  <button type="button" id="btn-onb-pkgs-ninguno" class="btn btn-secondary btn-sm">Ninguno</button>
+                </div>
+              </div>
+              <div id="onb-lista-paquetes" class="onb-pkg-grid"></div>
+            </div>
+          </div>
+
+          <!-- ===================================================
+               PASO 4: REVISIÓN FINAL Y LANZAMIENTO DEL TALLER
+               =================================================== -->
+          <div id="onb-step-4" class="onb-step-panel hidden">
+            <div class="onb-launch-hero">
+              <div class="onb-launch-badge">🎉 ¡Casi listo!</div>
+              <h3>Revisa tu configuración antes de abrir tu taller</h3>
+              <p>Si deseas cambiar algún dato, usa el botón <strong>Editar</strong> en cualquier bloque o vuelve al paso
+                desde el menú izquierdo.</p>
+            </div>
+
+            <div id="onb-resumen-final" class="onb-summary-grid"></div>
+
+            <div class="onb-ready-box">
+              <strong>✅ Qué quedará activo en cuanto presiones "Abrir Mi Taller":</strong>
+              <div class="onb-ready-chips">
+                <span>🚗 Control de Patio (Kanban)</span>
+                <span>📋 Expedientes y Órdenes de Servicio</span>
+                <span>📄 Notas y Cotizaciones PDF con tu marca</span>
+                <span>📅 Agenda de Citas</span>
+                <span>📦 Inventario y Radar Preventivo</span>
+                <span>💵 Reportes Financieros y Comisiones</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- BARRA INFERIOR DE NAVEGACIÓN -->
+          <div class="onb-footer">
+            <button type="button" id="btn-onb-anterior" class="btn btn-secondary hidden">← Anterior</button>
+            <div style="flex: 1;"></div>
+            <button type="button" id="btn-onb-omitir-paso2" class="btn btn-secondary hidden">Omitir por ahora →</button>
+            <button type="button" id="btn-onb-siguiente" class="btn">Siguiente →</button>
+            <button type="submit" id="btn-onb-finalizar" class="btn btn-approve hidden">🚀 Finalizar y Abrir Mi
+              Taller</button>
+          </div>
+        </form>
+      </section>
     </div>
   </div>
 
@@ -3260,7 +3556,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=40"></script>
+  <script type="module" src="js/main.js?v=41"></script>
 </body>
 
 </html>

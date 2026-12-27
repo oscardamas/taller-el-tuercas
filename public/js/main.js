@@ -239,12 +239,24 @@ import {
 } from './superadmin.js';
 import {
   registrarOnOnboardingCompletado,
+  iniciarAsistenteOnboarding,
+  abrirSelectorLogoOnboarding,
   subirLogoOnboarding,
   quitarLogoOnboarding,
+  seleccionarTemaOnboarding,
+  seleccionarComisionDefaultOnboarding,
+  manejarCambioComisionDefaultOnb,
+  aplicarEspecialidadPresetOnb,
+  onCampoOnboardingInput,
+  irAPasoOnboarding,
   avanzarPasoOnboarding,
+  omitirPaso2Onboarding,
   retrocederPasoOnboarding,
   agregarMecanicoOnboarding,
   eliminarMecanicoOnboarding,
+  togglePaqueteOnboarding,
+  actualizarPrecioPaqueteOnboarding,
+  seleccionarTodosPaquetesOnboarding,
   finalizarOnboarding,
   limpiarLogoTemporalOnboarding
 } from './onboarding.js';
@@ -413,9 +425,71 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-sa-audit-actualizar')?.addEventListener('click', () => cargarAuditoriaSuperAdmin());
   document.getElementById('btn-cancelar-edit-sa-usuario')?.addEventListener('click', limpiarFormularioUsuarioSa);
 
-  document.getElementById('btn-onb-subir-logo')?.addEventListener('click', subirLogoOnboarding);
-  document.getElementById('btn-onb-quitar-logo')?.addEventListener('click', quitarLogoOnboarding);
+  document.getElementById('btn-onb-reintentar')?.addEventListener('click', iniciarAsistenteOnboarding);
+  document.getElementById('btn-onb-subir-logo')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    abrirSelectorLogoOnboarding();
+  });
+  document.getElementById('btn-onb-quitar-logo')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    quitarLogoOnboarding();
+  });
+  document.getElementById('onb-logo-archivo')?.addEventListener('change', () => subirLogoOnboarding());
+  const onbDropzone = document.getElementById('onb-logo-dropzone');
+  if (onbDropzone) {
+    onbDropzone.addEventListener('click', (e) => {
+      if (e.target.closest('button') || e.target.closest('input')) return;
+      abrirSelectorLogoOnboarding();
+    });
+    onbDropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        abrirSelectorLogoOnboarding();
+      }
+    });
+    onbDropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      onbDropzone.classList.add('is-dragover');
+    });
+    onbDropzone.addEventListener('dragleave', () => {
+      onbDropzone.classList.remove('is-dragover');
+    });
+    onbDropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      onbDropzone.classList.remove('is-dragover');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) subirLogoOnboarding(file);
+    });
+  }
+
+  [
+    'onb-nombre',
+    'onb-subtitulo',
+    'onb-telefono',
+    'onb-direccion',
+    'onb-rfc',
+    'onb-razon-social',
+    'onb-regimen-fiscal',
+    'onb-cp-fiscal',
+    'onb-google-maps',
+    'onb-mec-nombre'
+  ].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', () => onCampoOnboardingInput(id));
+  });
+  document.getElementById('onb-comision-default')?.addEventListener('input', manejarCambioComisionDefaultOnb);
+  document.getElementById('btn-onb-pkgs-todos')?.addEventListener('click', () => seleccionarTodosPaquetesOnboarding(true));
+  document.getElementById('btn-onb-pkgs-ninguno')?.addEventListener('click', () => seleccionarTodosPaquetesOnboarding(false));
+  document.getElementById('onb-lista-paquetes')?.addEventListener('change', (e) => {
+    const chk = e.target.closest('.js-onb-pkg-chk');
+    if (chk) togglePaqueteOnboarding(Number(chk.dataset.index), chk.checked);
+  });
+  document.getElementById('onb-lista-paquetes')?.addEventListener('input', (e) => {
+    const inp = e.target.closest('.js-onb-pkg-precio');
+    if (inp) actualizarPrecioPaqueteOnboarding(Number(inp.dataset.index), inp.value);
+  });
+
   document.getElementById('btn-onb-anterior')?.addEventListener('click', retrocederPasoOnboarding);
+  document.getElementById('btn-onb-omitir-paso2')?.addEventListener('click', omitirPaso2Onboarding);
   document.getElementById('btn-onb-siguiente')?.addEventListener('click', avanzarPasoOnboarding);
   document.getElementById('btn-onb-add-mec')?.addEventListener('click', agregarMecanicoOnboarding);
   ['onb-mec-nombre', 'onb-mec-especialidad', 'onb-mec-comision'].forEach((id) => {
@@ -883,6 +957,18 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'onb-del-mecanico':
         eliminarMecanicoOnboarding(Number(actionEl.dataset.index));
+        break;
+      case 'onb-ir-paso':
+        irAPasoOnboarding(Number(actionEl.dataset.paso));
+        break;
+      case 'onb-tema':
+        seleccionarTemaOnboarding(actionEl.dataset.tema || 'slate');
+        break;
+      case 'onb-comision-preset':
+        seleccionarComisionDefaultOnboarding(actionEl.dataset.valor);
+        break;
+      case 'onb-esp-preset':
+        aplicarEspecialidadPresetOnb(actionEl.dataset.valor);
         break;
       case 'sa-tab':
         cambiarTabSuperAdmin(actionEl.dataset.tab);

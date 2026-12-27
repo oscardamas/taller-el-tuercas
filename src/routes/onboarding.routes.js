@@ -12,11 +12,12 @@ const {
   esUrlImagenSegura,
   esUrlHttpSegura,
   esPublicIdLogoValido,
+  esTelefonoValido,
   normalizarRFC,
   parseNumeroNoNegativo,
   parseEnteroNoNegativo
 } = require('../utils/validators');
-const { destruirPublicIdSeguro } = require('../services/cloudinary.service');
+const { cloudinaryConfigurado, destruirPublicIdSeguro } = require('../services/cloudinary.service');
 const { registrarAuditoria } = require('../services/audit.service');
 
 const router = express.Router();
@@ -34,6 +35,8 @@ function crearSlug(texto) {
 const PAQUETES_BASICOS_SUGERIDOS = [
   {
     codigo: 'afinacion',
+    icono: '🔧',
+    recomendado: true,
     nombre: 'Afinación Mayor / Menor',
     descripcion_diagnostico: 'Servicio preventivo de afinación completa',
     trabajo_realizado: 'Cambio de aceite de motor, filtro de aceite, filtro de aire, bujías y revisión general de niveles y bandas.',
@@ -44,6 +47,8 @@ const PAQUETES_BASICOS_SUGERIDOS = [
   },
   {
     codigo: 'frenos',
+    icono: '🛑',
+    recomendado: true,
     nombre: 'Servicio de Frenos',
     descripcion_diagnostico: 'Revisión y mantenimiento del sistema de frenos',
     trabajo_realizado: 'Cambio de balatas, limpieza y ajuste de calipers, inspección de discos y nivel de líquido de frenos.',
@@ -54,6 +59,8 @@ const PAQUETES_BASICOS_SUGERIDOS = [
   },
   {
     codigo: 'diagnostico',
+    icono: '💻',
+    recomendado: true,
     nombre: 'Diagnóstico Computarizado OBD-II',
     descripcion_diagnostico: 'Escaneo electrónico y diagnóstico de fallas',
     trabajo_realizado: 'Escaneo completo de módulos OBD-II, lectura y análisis de códigos DTC, pruebas de sensores y reporte técnico.',
@@ -61,6 +68,30 @@ const PAQUETES_BASICOS_SUGERIDOS = [
     proximo_meses: 0,
     proximo_km_delta: 0,
     proximo_motivo: ''
+  },
+  {
+    codigo: 'cambio_aceite',
+    icono: '🛢️',
+    recomendado: false,
+    nombre: 'Cambio de Aceite y Filtros',
+    descripcion_diagnostico: 'Servicio express de lubricación y niveles',
+    trabajo_realizado: 'Drenado de aceite usado, instalación de filtro nuevo, llenado de aceite recomendado e inspección visual de fugas y fluidos.',
+    costo_mano_obra: 300,
+    proximo_meses: 6,
+    proximo_km_delta: 8000,
+    proximo_motivo: 'Próximo cambio de aceite de motor'
+  },
+  {
+    codigo: 'suspension',
+    icono: '🚗',
+    recomendado: false,
+    nombre: 'Revisión de Suspensión y Dirección',
+    descripcion_diagnostico: 'Inspección y ajuste de tren delantero y trasero',
+    trabajo_realizado: 'Revisión de amortiguadores, rótulas, terminales, bujes, horquillas y prueba de manejo para eliminar ruidos y vibraciones.',
+    costo_mano_obra: 450,
+    proximo_meses: 12,
+    proximo_km_delta: 15000,
+    proximo_motivo: 'Revisión preventiva de suspensión y dirección'
   }
 ];
 
@@ -79,6 +110,8 @@ router.get('/api/onboarding/estado', verificarToken, verificarTallerSinOnboardin
     res.json({
       taller_id: req.tallerId,
       taller_nombre: taller.nombre,
+      usuario_actual: req.usuario.username || '',
+      cloudinary_activo: Boolean(cloudinaryConfigurado),
       onboarding_completado: Number(taller.onboarding_completado) === 1,
       es_admin: req.usuario.rol === 'admin',
       config: {
@@ -93,6 +126,7 @@ router.get('/api/onboarding/estado', verificarToken, verificarTallerSinOnboardin
         logo_url: cfg.logo_url || '',
         logo_public_id: cfg.logo_public_id || '',
         tema_default: normalizarTema(cfg.tema_default),
+        comision_mecanico_default: Number(cfg.comision_mecanico_default) || 0,
         google_maps_review_url: cfg.google_maps_review_url || ''
       },
       mecanicos: mecsRows,
@@ -122,6 +156,12 @@ router.post('/api/onboarding/completar', verificarToken, verificarAdminSinOnboar
 
   if (!nombre_taller || nombre_taller.length < 2) {
     return res.status(400).json({ error: 'El nombre del taller es obligatorio.' });
+  }
+  if (telefono && !esTelefonoValido(telefono)) {
+    return res.status(400).json({ error: 'Si ingresas teléfono del taller, debe tener al menos 10 dígitos válidos (o dejarse vacío).' });
+  }
+  if (codigo_postal_fiscal && codigo_postal_fiscal.length !== 5) {
+    return res.status(400).json({ error: 'El Código Postal fiscal debe tener 5 dígitos (o dejarse vacío).' });
   }
   if (rfc && (rfc.length < 12 || rfc.length > 13)) {
     return res.status(400).json({ error: 'El RFC debe tener 12 caracteres (Moral) o 13 (Física), o dejarse vacío.' });

@@ -1394,7 +1394,15 @@ test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, cla
   const miTallerPreOnb = await reqJson('/api/config/mi-taller', { token: t2Token });
   assert.equal(miTallerPreOnb.status, 200);
 
-  // Onboarding exige al menos 1 mecánico
+  // Consultar /api/onboarding/estado antes de completar: devuelve 5 paquetes sugeridos y comision_mecanico_default
+  const onbEstado = await reqJson('/api/onboarding/estado', { token: t2Token });
+  assert.equal(onbEstado.status, 200);
+  assert.equal(onbEstado.data.onboarding_completado, false);
+  assert.equal(onbEstado.data.es_admin, true);
+  assert.equal(typeof onbEstado.data.config.comision_mecanico_default, 'number');
+  assert.ok(Array.isArray(onbEstado.data.paquetes_sugeridos) && onbEstado.data.paquetes_sugeridos.length >= 5);
+
+  // Onboarding exige al menos 1 mecánico y valida teléfono/CP opcionales si se envían mal
   const onbFail = await reqJson('/api/onboarding/completar', {
     method: 'POST',
     token: t2Token,
@@ -1402,7 +1410,21 @@ test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, cla
   });
   assert.equal(onbFail.status, 400);
 
-  // Completar asistente inicial con identidad, datos fiscales, 1 mecánico y 3 paquetes básicos
+  const onbTelMalo = await reqJson('/api/onboarding/completar', {
+    method: 'POST',
+    token: t2Token,
+    body: { nombre_taller: 'Taller Norte Pro', telefono: '123', mecanicos: [{ nombre: 'Miguel Norte' }] }
+  });
+  assert.equal(onbTelMalo.status, 400);
+
+  const onbCpMalo = await reqJson('/api/onboarding/completar', {
+    method: 'POST',
+    token: t2Token,
+    body: { nombre_taller: 'Taller Norte Pro', codigo_postal_fiscal: '640', mecanicos: [{ nombre: 'Miguel Norte' }] }
+  });
+  assert.equal(onbCpMalo.status, 400);
+
+  // Completar asistente inicial con identidad, datos fiscales, comisión default, 1 mecánico y 3 paquetes básicos
   const onbOk = await reqJson('/api/onboarding/completar', {
     method: 'POST',
     token: t2Token,
@@ -1416,6 +1438,7 @@ test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, cla
       regimen_fiscal: '601 - General de Ley Personas Morales',
       codigo_postal_fiscal: '64000',
       tema_default: 'dark',
+      comision_mecanico_default: 10,
       mecanicos: [{ nombre: 'Miguel Norte', especialidad: 'Afinación y Frenos', porcentaje_comision: 15 }],
       paquetes: [
         { nombre: 'Afinación Mayor / Menor', descripcion_diagnostico: 'Afinación', trabajo_realizado: 'Cambio de aceite y filtros', costo_mano_obra: 650, proximo_meses: 6, proximo_km_delta: 10000 },
@@ -1426,6 +1449,7 @@ test('Arquitectura Multi-Taller: Super-Admin, aislamiento total, onboarding, cla
   });
   assert.equal(onbOk.status, 200);
   assert.equal(onbOk.data.onboarding_completado, true);
+  assert.equal(onbOk.data.config.comision_mecanico_default, 10);
   assert.equal(onbOk.data.mecanicos_creados, 1);
   assert.equal(onbOk.data.paquetes_creados, 3);
 
