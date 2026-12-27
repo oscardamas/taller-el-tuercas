@@ -79,11 +79,48 @@ function renderizarModalPagos(data) {
     btnLiquidar.disabled = saldo <= 0.009;
   }
 
+  // Sincronizar controles de IVA y Descuento directamente dentro de Pagos y Anticipos
+  const chkIva = document.getElementById('pago-aplicar-iva');
+  const selTasa = document.getElementById('pago-tasa-iva');
+  const inpDesc = document.getElementById('pago-descuento');
+  const btnFiscal = document.getElementById('btn-aplicar-fiscal-pago');
+  const desgloseEl = document.getElementById('pagos-desglose-subtotal');
+
+  const bloqueadoPorEntregado = data.estado_orden === 'Entregado' && state.rolUsuario !== 'admin';
+  if (chkIva) {
+    chkIva.checked = Number(data.aplicar_iva) === 1;
+    chkIva.disabled = bloqueadoPorEntregado;
+  }
+  if (selTasa) {
+    selTasa.value = Number(data.tasa_iva) === 8 ? '8' : '16';
+    selTasa.disabled = bloqueadoPorEntregado;
+  }
+  if (inpDesc) {
+    inpDesc.value = Number(data.descuento) > 0 ? Number(data.descuento).toFixed(2) : '0';
+    inpDesc.disabled = bloqueadoPorEntregado;
+  }
+  if (btnFiscal) {
+    btnFiscal.disabled = bloqueadoPorEntregado;
+  }
+  if (desgloseEl) {
+    const partes = [`Subtotal: ${formatearMoneda(data.subtotal_bruto || 0)}`];
+    if (Number(data.descuento) > 0) partes.push(`Desc: -${formatearMoneda(data.descuento)}`);
+    if (Number(data.aplicar_iva) === 1) partes.push(`IVA (${Number(data.tasa_iva) || 16}%): +${formatearMoneda(data.monto_iva || 0)}`);
+    desgloseEl.textContent = partes.join(' · ');
+  }
+
   if (kpiEl) {
+    const subTotalTag =
+      Number(data.aplicar_iva) === 1
+        ? `Incluye IVA ${Number(data.tasa_iva) || 16}% (${formatearMoneda(data.monto_iva)})`
+        : Number(data.descuento) > 0
+          ? `Desc. aplicado: -${formatearMoneda(data.descuento)}`
+          : 'Sin IVA agregado';
     kpiEl.innerHTML = `
       <div class="kpi-card" style="border-top-color: #3b82f6;">
         <div class="kpi-label">Total Orden</div>
         <div class="kpi-value">${formatearMoneda(data.total_orden)}</div>
+        <div class="kpi-sub">${subTotalTag}</div>
       </div>
       <div class="kpi-card" style="border-top-color: #10b981;">
         <div class="kpi-label">Total Abonado</div>
@@ -143,6 +180,48 @@ export function liquidarSaldoPago() {
   if (saldo > 0) {
     setValorElemento('pago-monto', saldo.toFixed(2));
     document.getElementById('pago-monto')?.focus();
+  }
+}
+
+export async function aplicarFiscalDesdePagos() {
+  const srvId = parseInt(getValorElemento('pago-servicio-id'), 10);
+  if (Number.isNaN(srvId)) return;
+
+  const btn = document.getElementById('btn-aplicar-fiscal-pago');
+  const aplicar_iva = Boolean(document.getElementById('pago-aplicar-iva')?.checked);
+  const tasa_iva = parseFloat(getValorElemento('pago-tasa-iva', '16')) || 16;
+  const descuento = Math.max(0, parseFloat(getValorElemento('pago-descuento')) || 0);
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = 'Aplicando...';
+  }
+
+  try {
+    const res = await fetchSeguro(`/api/servicios/${srvId}/fiscal`, {
+      method: 'PUT',
+      body: JSON.stringify({ aplicar_iva, tasa_iva, descuento })
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      state.pagosOrdenActual = data;
+      renderizarModalPagos(data);
+      mostrarToast(data.message || 'IVA y descuento actualizados.', 'success', 3500);
+      if (onPagosActualizadosCb) await onPagosActualizadosCb();
+    } else {
+      mostrarToast(data.error || 'No se pudo actualizar IVA o descuento.', 'error', 4500);
+      if (state.pagosOrdenActual) renderizarModalPagos(state.pagosOrdenActual);
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error aplicando IVA/descuento:', err);
+      mostrarToast('Error de conexión al actualizar IVA/descuento.', 'error');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerText = 'Aplicar IVA / Desc.';
+    }
   }
 }
 

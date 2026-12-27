@@ -7,7 +7,9 @@ import {
   setValorElemento,
   escapeHtml
 } from './utils.js';
-import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
+import { cerrarModales, confirmarAccion, mostrarToast, renderizarBarraPaginacion } from './ui.js';
+
+const INVENTARIO_POR_PAGINA = 20;
 
 let onRefaccionesActualizadasCb = null;
 
@@ -119,6 +121,7 @@ export function renderizarTablaInventario() {
   });
 
   if (filtrados.length === 0) {
+    renderizarBarraPaginacion('inv-paginacion', { totalItems: 0 });
     cont.innerHTML =
       state.inventarioGlobal.length === 0
         ? `<p style="color: var(--text-muted); font-size: 0.9rem; padding: 12px 0;">Aún no hay productos en el inventario.${admin ? ' Haz clic en <strong>"➕ Nuevo Producto"</strong> para agregar el primero.' : ''}</p>`
@@ -126,7 +129,13 @@ export function renderizarTablaInventario() {
     return;
   }
 
-  const rowsHtml = filtrados
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / INVENTARIO_POR_PAGINA));
+  const pag = Math.max(1, Math.min(state.invPagina || 1, totalPaginas));
+  state.invPagina = pag;
+  const inicioIdx = (pag - 1) * INVENTARIO_POR_PAGINA;
+  const paginaItems = filtrados.slice(inicioIdx, inicioIdx + INVENTARIO_POR_PAGINA);
+
+  const rowsHtml = paginaItems
     .map(p => {
       const qty = Number(p.cantidad) || 0;
       const min = Number(p.stock_minimo) || 0;
@@ -187,6 +196,22 @@ export function renderizarTablaInventario() {
       <tbody>${rowsHtml}</tbody>
     </table>
   `;
+
+  renderizarBarraPaginacion('inv-paginacion', {
+    paginaActual: pag,
+    totalPaginas,
+    totalItems: filtrados.length,
+    inicio: inicioIdx + 1,
+    fin: Math.min(filtrados.length, inicioIdx + paginaItems.length),
+    dataAction: 'inv-pagina',
+    etiqueta: 'productos'
+  });
+}
+
+export function cambiarPaginaInventario(nuevaPagina) {
+  state.invPagina = Math.max(1, parseInt(nuevaPagina, 10) || 1);
+  renderizarTablaInventario();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 export function abrirModalProductoInventario(producto = null) {
@@ -339,25 +364,85 @@ export function poblarSelectorInventarioOrden() {
       const reservadoPorEstaOrden = state.servicioEditandoStockOriginal.get(Number(p.id)) || 0;
       const stockEfectivo = stockBD + reservadoPorEstaOrden;
       const skuTxt = p.codigo ? `[${p.codigo}] ` : '';
-      const stockTxt = stockEfectivo > 0 ? `Stock: ${stockEfectivo}` : 'AGOTADO';
-      return `<option value="${Number(p.id)}">${escapeHtml(skuTxt + p.nombre)} — ${formatearMoneda(p.precio)} (${stockTxt})</option>`;
+      let stockTxt = '';
+      if (reservadoPorEstaOrden > 0) {
+        stockTxt = `Almacén: ${stockBD} · En orden: ${reservadoPorEstaOrden} · Máx: ${stockEfectivo}`;
+      } else {
+        stockTxt = stockBD > 0 ? `Stock: ${stockBD} disp.` : 'AGOTADO';
+      }
+      return `<option value="${Number(p.id)}" ${stockEfectivo <= 0 ? 'disabled' : ''}>${escapeHtml(skuTxt + p.nombre)} — ${formatearMoneda(p.precio)} (${stockTxt})</option>`;
     })
     .join('');
 
   select.innerHTML = `<option value="">-- Selecciona un producto del inventario --</option>${opciones}`;
   if (valorPrevio) select.value = valorPrevio;
+  actualizarLimiteCantidadInventario();
+}
+
+export function actualizarLimiteCantidadInventario() {
+  const selectEl = document.getElementById('ref-inv-producto');
+  const cantEl = document.getElementById('ref-inv-cantidad');
+  const infoEl = document.getElementById('ref-inv-disponible-info');
+  if (!selectEl || !cantEl) return;
+
+  const prodId = parseInt(selectEl.value, 10);
+  if (Number.isNaN(prodId) || prodId <= 0) {
+    cantEl.removeAttribute('max');
+    if (infoEl) infoEl.textContent = '';
+    return;
+  }
+
+  const prod = state.inventarioGlobal.find(p => Number(p.id) === prodId);
+  if (!prod) {
+    cantEl.removeAttribute('max');
+    if (infoEl) infoEl.textContent = '';
+    return;
+  }
+
+  const stockBD = Number(prod.cantidad) || 0;
+  const reservadoPorEstaOrden = state.servicioEditandoStockOriginal.get(prodId) || 0;
+  const stockDisponible = stockBD + reservadoPorEstaOrden;
+  const yaEnOrden = (Array.isArray(state.refaccionesTemporales) ? state.refaccionesTemporales : [])
+    .filter(r => Number(r.producto_id) === prodId)
+    .reduce((acc, r) => acc + Math.max(1, parseInt(r.cantidad, 10) || 1), 0);
+  const restante = Math.max(0, stockDisponible - yaEnOrden);
+
+  cantEl.max = String(Math.max(1, restante));
+  const actualVal = parseInt(cantEl.value, 10) || 1;
+  if (restante > 0 && actualVal > restante) {
+    cantEl.value = String(restante);
+  }
+
+  if (infoEl) {
+    if (restante <= 0) {
+      infoEl.textContent = `⚠️ Sin existencias adicionales disponibles para "${prod.nombre}" (Almacén: ${stockBD}${reservadoPorEstaOrden > 0 ? `, ya apartado en esta orden: ${reservadoPorEstaOrden}` : ''}, en lista: ${yaEnOrden}).`;
+      infoEl.style.color = 'var(--kpi-red)';
+    } else if (reservadoPorEstaOrden > 0) {
+      infoEl.textContent = `📦 Almacén libre: ${stockBD} · Ya apartado en esta orden: ${reservadoPorEstaOrden} · Puedes agregar hasta ${restante} más.`;
+      infoEl.style.color = 'var(--text-muted)';
+    } else {
+      infoEl.textContent = `📦 Existencias disponibles: ${stockBD}${yaEnOrden > 0 ? ` · En esta orden: ${yaEnOrden} · Máx. adicional: ${restante}` : ''}.`;
+      infoEl.style.color = 'var(--text-muted)';
+    }
+  }
 }
 
 export function agregarRefaccionDesdeInventario() {
   const selectEl = document.getElementById('ref-inv-producto');
   const cantEl = document.getElementById('ref-inv-cantidad');
   const prodId = parseInt(selectEl?.value, 10);
-  const cantidad = Math.max(1, parseInt(cantEl?.value, 10) || 1);
+  const cantidadRaw = parseInt(cantEl?.value, 10);
 
   if (Number.isNaN(prodId) || prodId <= 0) {
     mostrarToast('Selecciona un producto del inventario primero.', 'warning');
     return;
   }
+  if (Number.isNaN(cantidadRaw) || cantidadRaw <= 0) {
+    mostrarToast('Ingresa una cantidad válida mayor a 0.', 'warning');
+    cantEl?.focus();
+    return;
+  }
+  const cantidad = cantidadRaw;
 
   const prod = state.inventarioGlobal.find(p => Number(p.id) === prodId);
   if (!prod) {
@@ -371,14 +456,38 @@ export function agregarRefaccionDesdeInventario() {
     .filter(r => Number(r.producto_id) === prodId)
     .reduce((acc, r) => acc + Math.max(1, parseInt(r.cantidad, 10) || 1), 0);
 
-  const stockDisponible = (Number(prod.cantidad) || 0) + (state.servicioEditandoStockOriginal.get(prodId) || 0);
-  const estadoSeleccionado = getValorElemento('srv-estado', 'En Proceso');
+  const stockBD = Number(prod.cantidad) || 0;
+  const reservadoPorEstaOrden = state.servicioEditandoStockOriginal.get(prodId) || 0;
+  const stockDisponible = stockBD + reservadoPorEstaOrden;
 
-  if (estadoSeleccionado !== 'Cotización' && yaEnOrden + cantidad > stockDisponible) {
+  if (stockDisponible <= 0) {
     mostrarToast(
-      `Stock insuficiente para "${prod.nombre}". Disponible: ${stockDisponible}, ya agregados: ${yaEnOrden}.`,
-      'warning'
+      `No se puede agregar "${prod.nombre}": el producto está AGOTADO (0 en almacén).`,
+      'warning',
+      5000
     );
+    return;
+  }
+
+  if (yaEnOrden + cantidad > stockDisponible) {
+    const restante = Math.max(0, stockDisponible - yaEnOrden);
+    const detalleOrden =
+      reservadoPorEstaOrden > 0
+        ? ` (Almacén: ${stockBD} + ya apartado en esta orden: ${reservadoPorEstaOrden} = máx. ${stockDisponible})`
+        : ` (Stock disponible: ${stockDisponible})`;
+    mostrarToast(
+      `Stock insuficiente para "${prod.nombre}"${detalleOrden}. ${
+        restante > 0
+          ? `Ya tienes ${yaEnOrden} en la orden; puedes agregar máximo ${restante} más.`
+          : `Ya agregaste el máximo disponible (${stockDisponible}).`
+      }`,
+      'warning',
+      5500
+    );
+    if (cantEl && restante > 0) {
+      cantEl.value = String(restante);
+      cantEl.focus();
+    }
     return;
   }
 
@@ -399,7 +508,12 @@ export function agregarRefaccionDesdeInventario() {
   }
 
   if (selectEl) selectEl.value = '';
-  if (cantEl) cantEl.value = 1;
+  if (cantEl) {
+    cantEl.value = 1;
+    cantEl.removeAttribute('max');
+  }
+  const infoEl = document.getElementById('ref-inv-disponible-info');
+  if (infoEl) infoEl.textContent = '';
   if (onRefaccionesActualizadasCb) onRefaccionesActualizadasCb();
 }
 

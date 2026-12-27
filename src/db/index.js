@@ -129,6 +129,10 @@ if (usePostgres) {
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS porcentaje_comision NUMERIC(5,2) DEFAULT 0`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS fecha_entrega VARCHAR(50) DEFAULT ''`,
       `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS seguimiento_enviado INTEGER DEFAULT 0`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS descuento NUMERIC(10,2) DEFAULT 0`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS aplicar_iva INTEGER DEFAULT 0`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS tasa_iva NUMERIC(5,2) DEFAULT 16`,
+      `ALTER TABLE servicios ADD COLUMN IF NOT EXISTS monto_iva NUMERIC(10,2) DEFAULT 0`,
       `CREATE TABLE IF NOT EXISTS inventario (id SERIAL PRIMARY KEY, taller_id INTEGER NOT NULL DEFAULT 1, codigo VARCHAR(60) DEFAULT '', nombre VARCHAR(180) NOT NULL, categoria VARCHAR(80) DEFAULT 'General', precio NUMERIC(10,2) NOT NULL DEFAULT 0, cantidad INTEGER NOT NULL DEFAULT 0, stock_minimo INTEGER DEFAULT 3, fecha_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `ALTER TABLE inventario ADD COLUMN IF NOT EXISTS taller_id INTEGER DEFAULT 1`,
       `CREATE TABLE IF NOT EXISTS paquetes_servicio (id SERIAL PRIMARY KEY, taller_id INTEGER NOT NULL DEFAULT 1, nombre VARCHAR(150) NOT NULL, descripcion_diagnostico TEXT DEFAULT '', trabajo_realizado TEXT DEFAULT '', costo_mano_obra NUMERIC(10,2) DEFAULT 0, refacciones TEXT DEFAULT '[]', proximo_meses INTEGER DEFAULT 0, proximo_km_delta INTEGER DEFAULT 0, proximo_motivo TEXT DEFAULT '', fecha_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
@@ -370,6 +374,10 @@ if (usePostgres) {
         db.run(`ALTER TABLE servicios ADD COLUMN porcentaje_comision REAL DEFAULT 0`, () => {});
         db.run(`ALTER TABLE servicios ADD COLUMN fecha_entrega TEXT DEFAULT ''`, () => {});
         db.run(`ALTER TABLE servicios ADD COLUMN seguimiento_enviado INTEGER DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN descuento REAL DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN aplicar_iva INTEGER DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN tasa_iva REAL DEFAULT 16`, () => {});
+        db.run(`ALTER TABLE servicios ADD COLUMN monto_iva REAL DEFAULT 0`, () => {});
         db.run(`CREATE TABLE IF NOT EXISTS inventario (id INTEGER PRIMARY KEY AUTOINCREMENT, taller_id INTEGER NOT NULL DEFAULT 1, codigo TEXT DEFAULT '', nombre TEXT NOT NULL, categoria TEXT DEFAULT 'General', precio REAL NOT NULL DEFAULT 0, cantidad INTEGER NOT NULL DEFAULT 0, stock_minimo INTEGER DEFAULT 3, fecha_actualizacion DATETIME DEFAULT CURRENT_TIMESTAMP)`);
         db.run(`ALTER TABLE inventario ADD COLUMN taller_id INTEGER DEFAULT 1`, () => {});
         db.run(`CREATE TABLE IF NOT EXISTS paquetes_servicio (id INTEGER PRIMARY KEY AUTOINCREMENT, taller_id INTEGER NOT NULL DEFAULT 1, nombre TEXT NOT NULL, descripcion_diagnostico TEXT DEFAULT '', trabajo_realizado TEXT DEFAULT '', costo_mano_obra REAL DEFAULT 0, refacciones TEXT DEFAULT '[]', proximo_meses INTEGER DEFAULT 0, proximo_km_delta INTEGER DEFAULT 0, proximo_motivo TEXT DEFAULT '', fecha_actualizacion DATETIME DEFAULT CURRENT_TIMESTAMP)`);

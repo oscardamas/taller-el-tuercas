@@ -73,6 +73,38 @@ async function ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo, tallerId) {
   }
 }
 
+// Validación previa de stock para Cotizaciones (verifica sin descontar que las cantidades existan en almacén)
+async function validarStockDisponibleSinDescontarTx(tx, mapaAnterior, mapaNuevo, tallerId) {
+  const tId = parseInt(tallerId, 10);
+  if (Number.isNaN(tId) || tId <= 0) return;
+  const ids = Array.from(mapaNuevo.keys()).sort((a, b) => a - b);
+  for (const prodId of ids) {
+    const requerido = mapaNuevo.get(prodId)?.cantidad || 0;
+    if (requerido <= 0) continue;
+    const yaApartado = mapaAnterior.get(prodId)?.cantidad || 0;
+    const rows = await tx.query(
+      'SELECT id, nombre, cantidad FROM inventario WHERE id = $1 AND taller_id = $2',
+      [prodId, tId]
+    );
+    if (rows.length === 0) {
+      const nombreFb = mapaNuevo.get(prodId)?.descripcion || `Producto #${prodId}`;
+      const err = new Error(`El producto "${nombreFb}" ya no existe en el inventario.`);
+      err.statusCode = 400;
+      throw err;
+    }
+    const stockReal = Number(rows[0].cantidad) || 0;
+    const disponibleEfectivo = stockReal + yaApartado;
+    if (requerido > disponibleEfectivo) {
+      const err = new Error(
+        `Stock insuficiente para "${rows[0].nombre}": disponible ${disponibleEfectivo}, solicitado ${requerido}. Ajusta la cantidad o reabastece el inventario.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+}
+
 module.exports = {
-  ajustarStockInventarioTx
+  ajustarStockInventarioTx,
+  validarStockDisponibleSinDescontarTx
 };

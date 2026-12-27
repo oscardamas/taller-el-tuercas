@@ -7,7 +7,9 @@ import {
   generarEnlaceWhatsApp,
   generarEnlaceWhatsAppPostServicio
 } from './utils.js';
-import { mostrarToast } from './ui.js';
+import { mostrarToast, renderizarBarraPaginacion } from './ui.js';
+
+const RADAR_POR_PAGINA = 12;
 
 function calcularDiasDiferencia(fechaObjetivoStr) {
   const hoy = new Date();
@@ -81,6 +83,7 @@ export async function cargarAlertasMantenimiento() {
     const data = await leerJsonSeguro(res);
     if (seq !== alertasMantSeq) return;
     state.alertasMantenimientoGlobal = Array.isArray(data) ? data : [];
+    state.radarMantPagina = 1;
     renderizarAlertasMantenimiento();
   } catch (error) {
     console.error('Error cargando alertas:', error);
@@ -105,6 +108,7 @@ export function renderizarAlertasMantenimiento() {
       : state.alertasMantenimientoGlobal;
 
   if (listaFiltrada.length === 0) {
+    renderizarBarraPaginacion('radar-mant-paginacion', { totalItems: 0 });
     const textoRango = ETIQUETAS_RANGO_ALERTAS[rango] || `los próximos ${rango} días`;
     const sugerencia =
       rango === 'todos'
@@ -114,7 +118,13 @@ export function renderizarAlertasMantenimiento() {
     return;
   }
 
-  contenedor.innerHTML = listaFiltrada
+  const totalPaginas = Math.max(1, Math.ceil(listaFiltrada.length / RADAR_POR_PAGINA));
+  const pag = Math.max(1, Math.min(state.radarMantPagina || 1, totalPaginas));
+  state.radarMantPagina = pag;
+  const inicioIdx = (pag - 1) * RADAR_POR_PAGINA;
+  const paginaItems = listaFiltrada.slice(inicioIdx, inicioIdx + RADAR_POR_PAGINA);
+
+  contenedor.innerHTML = paginaItems
     .map(alerta => {
       const dias = calcularDiasDiferencia(alerta.proximo_servicio_fecha);
       const yaAvisado = Number(alerta.aviso_enviado) === 1;
@@ -170,6 +180,22 @@ export function renderizarAlertasMantenimiento() {
       `;
     })
     .join('');
+
+  renderizarBarraPaginacion('radar-mant-paginacion', {
+    paginaActual: pag,
+    totalPaginas,
+    totalItems: listaFiltrada.length,
+    inicio: inicioIdx + 1,
+    fin: Math.min(listaFiltrada.length, inicioIdx + paginaItems.length),
+    dataAction: 'radar-mant-pagina',
+    etiqueta: 'recordatorios'
+  });
+}
+
+export function cambiarPaginaRadarMant(nuevaPagina) {
+  state.radarMantPagina = Math.max(1, parseInt(nuevaPagina, 10) || 1);
+  renderizarAlertasMantenimiento();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 export async function marcarAvisoEnviado(servicioId, estadoEnviado) {
@@ -197,6 +223,7 @@ export async function cargarPostServicio() {
     const data = await leerJsonSeguro(res);
     if (seq !== alertasPostSeq) return;
     state.postServicioGlobal = Array.isArray(data) ? data : [];
+    state.radarPostPagina = 1;
     renderizarPostServicio();
   } catch (err) {
     console.error('Error cargando post-servicio:', err);
@@ -225,12 +252,19 @@ export function renderizarPostServicio() {
       : state.postServicioGlobal;
 
   if (lista.length === 0) {
+    renderizarBarraPaginacion('radar-post-paginacion', { totalItems: 0 });
     cont.innerHTML =
       '<p style="color: var(--text-muted); font-size: 0.9rem;">⭐ No hay seguimientos post-servicio pendientes de los últimos 30 días.</p>';
     return;
   }
 
-  cont.innerHTML = lista
+  const totalPaginas = Math.max(1, Math.ceil(lista.length / RADAR_POR_PAGINA));
+  const pag = Math.max(1, Math.min(state.radarPostPagina || 1, totalPaginas));
+  state.radarPostPagina = pag;
+  const inicioIdx = (pag - 1) * RADAR_POR_PAGINA;
+  const paginaItems = lista.slice(inicioIdx, inicioIdx + RADAR_POR_PAGINA);
+
+  cont.innerHTML = paginaItems
     .map(item => {
       const yaEnviado = Number(item.seguimiento_enviado) === 1;
       const fechaEnt = item.fecha_entrega_efectiva || item.fecha_entrega || item.fecha;
@@ -274,6 +308,22 @@ export function renderizarPostServicio() {
       `;
     })
     .join('');
+
+  renderizarBarraPaginacion('radar-post-paginacion', {
+    paginaActual: pag,
+    totalPaginas,
+    totalItems: lista.length,
+    inicio: inicioIdx + 1,
+    fin: Math.min(lista.length, inicioIdx + paginaItems.length),
+    dataAction: 'radar-post-pagina',
+    etiqueta: 'seguimientos'
+  });
+}
+
+export function cambiarPaginaRadarPost(nuevaPagina) {
+  state.radarPostPagina = Math.max(1, parseInt(nuevaPagina, 10) || 1);
+  renderizarPostServicio();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 export async function marcarSeguimientoEnviado(servicioId, estadoEnviado) {

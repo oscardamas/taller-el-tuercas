@@ -4,6 +4,7 @@ import { esUrlImagenSegura } from './utils.js';
 const hooksCierreModales = [];
 let confirmResolver = null;
 let confirmInputHandler = null;
+let confirmRetornarDetalle = false;
 
 export function registrarHookCierreModales(fn) {
   if (typeof fn === 'function') {
@@ -111,14 +112,17 @@ export function mostrarToast(mensaje, tipo = 'info', duracionMs = 4000) {
   }
 }
 
-// --- MODAL DE CONFIRMACIÓN PERSONALIZADO (con soporte de confirmación escrita para borrados críticos) ---
+// --- MODAL DE CONFIRMACIÓN PERSONALIZADO (con soporte de confirmación escrita y casilla opcional) ---
 export function confirmarAccion({
   titulo = 'Confirmar acción',
   mensaje = '¿Deseas continuar?',
   textoConfirmar = 'Confirmar',
   peligroso = false,
   textoRequerido = '',
-  etiquetaRequerido = ''
+  etiquetaRequerido = '',
+  checkboxTexto = '',
+  checkboxDefault = false,
+  retornarDetalle = false
 } = {}) {
   const modal = document.getElementById('modal-confirmar');
   const tituloEl = document.getElementById('confirm-titulo');
@@ -128,14 +132,18 @@ export function confirmarAccion({
   const inputWrap = document.getElementById('confirm-input-wrap');
   const inputLabel = document.getElementById('confirm-input-label');
   const inputEl = document.getElementById('confirm-input');
+  const chkWrap = document.getElementById('confirm-checkbox-wrap');
+  const chkEl = document.getElementById('confirm-checkbox');
+  const chkLabel = document.getElementById('confirm-checkbox-label');
 
   if (!modal || !btnOk || !btnCancel) {
-    return Promise.resolve(window.confirm(mensaje));
+    const ok = window.confirm(mensaje);
+    return Promise.resolve(retornarDetalle ? { confirmado: ok, checkboxMarcado: Boolean(checkboxDefault) } : ok);
   }
 
   // Si había una confirmación previa abierta, cancelarla limpiamente
   if (confirmResolver) {
-    confirmResolver(false);
+    confirmResolver(confirmRetornarDetalle ? { confirmado: false, checkboxMarcado: false } : false);
     confirmResolver = null;
   }
 
@@ -144,11 +152,23 @@ export function confirmarAccion({
     confirmInputHandler = null;
   }
 
+  confirmRetornarDetalle = Boolean(retornarDetalle);
+
   if (tituloEl) tituloEl.textContent = titulo;
   if (msgEl) msgEl.textContent = mensaje;
   btnOk.textContent = textoConfirmar;
   btnOk.classList.toggle('btn-danger', Boolean(peligroso));
   btnOk.classList.toggle('btn-approve', !peligroso);
+
+  const chkTxt = String(checkboxTexto || '').trim();
+  if (chkTxt && chkWrap && chkEl) {
+    chkWrap.classList.remove('hidden');
+    if (chkLabel) chkLabel.textContent = chkTxt;
+    chkEl.checked = Boolean(checkboxDefault);
+  } else {
+    chkWrap?.classList.add('hidden');
+    if (chkEl) chkEl.checked = false;
+  }
 
   const reqLimpio = String(textoRequerido || '').trim();
   if (reqLimpio && inputWrap && inputEl) {
@@ -188,20 +208,95 @@ export function resolverConfirmModal(aceptado) {
   const btnOk = document.getElementById('btn-confirm-aceptar');
   const inputWrap = document.getElementById('confirm-input-wrap');
   const inputEl = document.getElementById('confirm-input');
+  const chkWrap = document.getElementById('confirm-checkbox-wrap');
+  const chkEl = document.getElementById('confirm-checkbox');
   if (aceptado && btnOk && btnOk.disabled) return;
+  const checkboxMarcado = Boolean(chkEl && !chkWrap?.classList.contains('hidden') && chkEl.checked);
   if (inputEl && confirmInputHandler) {
     inputEl.removeEventListener('input', confirmInputHandler);
     confirmInputHandler = null;
   }
   if (inputEl) inputEl.value = '';
   inputWrap?.classList.add('hidden');
+  chkWrap?.classList.add('hidden');
+  if (chkEl) chkEl.checked = false;
   if (btnOk) btnOk.disabled = false;
   if (modal) modal.classList.add('hidden');
   if (confirmResolver) {
     const fn = confirmResolver;
+    const devolverDetalle = confirmRetornarDetalle;
     confirmResolver = null;
-    fn(Boolean(aceptado));
+    confirmRetornarDetalle = false;
+    fn(devolverDetalle ? { confirmado: Boolean(aceptado), checkboxMarcado } : Boolean(aceptado));
   }
+}
+
+// --- PAGINACIÓN VISUAL REUTILIZABLE PARA LISTAS Y TABLAS ---
+export function renderizarBarraPaginacion(
+  contenedorId,
+  {
+    paginaActual = 1,
+    totalPaginas = 1,
+    totalItems = 0,
+    inicio = 0,
+    fin = 0,
+    dataAction = '',
+    etiqueta = 'registros'
+  } = {}
+) {
+  const cont = document.getElementById(contenedorId);
+  if (!cont) return;
+
+  if (totalItems <= 0) {
+    cont.innerHTML = '';
+    return;
+  }
+
+  const pag = Math.max(1, Math.min(paginaActual, totalPaginas));
+  const botonesPagina = [];
+
+  if (totalPaginas > 1) {
+    const ventana = 2;
+    const minP = Math.max(1, pag - ventana);
+    const maxP = Math.min(totalPaginas, pag + ventana);
+
+    if (minP > 1) {
+      botonesPagina.push(
+        `<button type="button" class="btn btn-secondary btn-sm" data-action="${dataAction}" data-pagina="1">1</button>`
+      );
+      if (minP > 2) botonesPagina.push('<span style="color: var(--text-muted); padding: 0 4px;">…</span>');
+    }
+    for (let i = minP; i <= maxP; i++) {
+      botonesPagina.push(
+        `<button type="button" class="btn ${i === pag ? '' : 'btn-secondary'} btn-sm" data-action="${dataAction}" data-pagina="${i}" ${i === pag ? 'aria-current="page"' : ''}>${i}</button>`
+      );
+    }
+    if (maxP < totalPaginas) {
+      if (maxP < totalPaginas - 1) {
+        botonesPagina.push('<span style="color: var(--text-muted); padding: 0 4px;">…</span>');
+      }
+      botonesPagina.push(
+        `<button type="button" class="btn btn-secondary btn-sm" data-action="${dataAction}" data-pagina="${totalPaginas}">${totalPaginas}</button>`
+      );
+    }
+  }
+
+  cont.innerHTML = `
+    <span class="pagination-info">Mostrando <strong>${inicio}–${fin}</strong> de <strong>${totalItems}</strong> ${etiqueta} (Página ${pag} de ${totalPaginas})</span>
+    ${
+      totalPaginas > 1
+        ? `<div class="pagination-actions">
+             <button type="button" class="btn btn-secondary btn-sm" ${pag <= 1 ? 'disabled' : ''} data-action="${dataAction}" data-pagina="${pag - 1}">⬅ Anterior</button>
+             ${botonesPagina.join('')}
+             <button type="button" class="btn btn-secondary btn-sm" ${pag >= totalPaginas ? 'disabled' : ''} data-action="${dataAction}" data-pagina="${pag + 1}">Siguiente ➡</button>
+           </div>`
+        : ''
+    }
+  `;
+}
+
+export function abrirModalAyuda() {
+  document.getElementById('modal-ayuda')?.classList.remove('hidden');
 }
 
 // --- LIGHTBOX ---

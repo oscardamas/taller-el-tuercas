@@ -11,7 +11,7 @@ import {
   escapeHtml,
   escapeCSV
 } from './utils.js';
-import { mostrarToast } from './ui.js';
+import { mostrarToast, renderizarBarraPaginacion } from './ui.js';
 
 let reporteReqSeq = 0;
 
@@ -519,7 +519,7 @@ export function renderizarTablaOrdenesReporte() {
         <td class="nowrap-cell">${escapeHtml(o.mecanico_asignado || 'Sin asignar')}</td>
         <td class="num-col">${formatearMoneda(o.costo_piezas)}</td>
         <td class="num-col">${formatearMoneda(o.costo_mano_obra)}</td>
-        <td class="num-col"><strong>${formatearMoneda(o.total)}</strong></td>
+        <td class="num-col"><strong>${formatearMoneda(o.total)}</strong>${Number(o.aplicar_iva) === 1 ? `<div style="font-size: 0.7rem; color: var(--text-muted);">IVA ${Number(o.tasa_iva) || 16}%</div>` : ''}</td>
         <td class="num-col" style="color: var(--kpi-green);">${formatearMoneda(o.total_pagado || 0)}</td>
         <td class="nowrap-cell"><button type="button" class="btn btn-secondary btn-sm" data-action="ir-historial-vehiculo" data-cliente-id="${Number(o.cliente_id)}" data-vehiculo-id="${Number(o.vehiculo_id)}">Abrir</button></td>
       </tr>
@@ -535,17 +535,15 @@ export function renderizarTablaOrdenesReporte() {
   `;
 
   if (pagCont) {
-    pagCont.innerHTML = `
-      <span class="pagination-info">Mostrando <strong>${inicioIdx + 1}–${finIdx}</strong> de <strong>${total}</strong> órdenes (Página ${state.reporteOrdenesPagina} de ${totalPages})</span>
-      ${
-        totalPages > 1
-          ? `<div class="pagination-actions">
-               <button type="button" class="btn btn-secondary btn-sm" ${state.reporteOrdenesPagina <= 1 ? 'disabled' : ''} data-action="rep-pagina" data-pagina="${state.reporteOrdenesPagina - 1}">⬅ Anterior</button>
-               <button type="button" class="btn btn-secondary btn-sm" ${state.reporteOrdenesPagina >= totalPages ? 'disabled' : ''} data-action="rep-pagina" data-pagina="${state.reporteOrdenesPagina + 1}">Siguiente ➡</button>
-             </div>`
-          : ''
-      }
-    `;
+    renderizarBarraPaginacion('rep-paginacion-ordenes', {
+      paginaActual: state.reporteOrdenesPagina,
+      totalPaginas: totalPages,
+      totalItems: total,
+      inicio: inicioIdx + 1,
+      fin: finIdx,
+      dataAction: 'rep-pagina',
+      etiqueta: 'órdenes'
+    });
   }
 }
 
@@ -567,6 +565,8 @@ export function exportarReporteCSV() {
     'Diagnostico',
     'Piezas',
     'Mano de Obra',
+    'Descuento',
+    'IVA',
     'Total',
     'Pagado',
     'Saldo Pendiente',
@@ -588,6 +588,8 @@ export function exportarReporteCSV() {
         o.diagnostico,
         o.costo_piezas.toFixed(2),
         o.costo_mano_obra.toFixed(2),
+        (Number(o.descuento) || 0).toFixed(2),
+        (Number(o.monto_iva) || 0).toFixed(2),
         o.total.toFixed(2),
         (Number(o.total_pagado) || 0).toFixed(2),
         (Number(o.saldo_pendiente) || 0).toFixed(2),
@@ -603,9 +605,11 @@ export function exportarReporteCSV() {
   const link = document.createElement('a');
   link.href = objectUrl;
   const f = state.reporteActualGlobal.filtros || {};
-  link.download = `Reporte_Taller_${f.desde || 'todo'}_a_${f.hasta || 'hoy'}.csv`;
+  const archivoCsv = `Reporte_Taller_${f.desde || 'todo'}_a_${f.hasta || 'hoy'}.csv`;
+  link.download = archivoCsv;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  mostrarToast(`Archivo CSV "${archivoCsv}" descargado correctamente.`, 'success', 3000);
 }

@@ -10,6 +10,7 @@ import {
   ordenarPorFechaReciente,
   normalizarClaseEstado,
   formatearMoneda,
+  calcularTotalesOrdenFrontend,
   getValorElemento,
   setValorElemento,
   parseEvidencias,
@@ -20,7 +21,7 @@ import {
   generarEnlaceWhatsAppListo,
   tieneTelefonoValidoWA
 } from './utils.js';
-import { confirmarAccion, mostrarToast } from './ui.js';
+import { confirmarAccion, mostrarToast, renderizarBarraPaginacion } from './ui.js';
 import { cargarInventario } from './inventario.js';
 import { cargarPostServicio } from './alertas.js';
 
@@ -233,8 +234,8 @@ function filtrarYOrdenarItemsKanban(lista) {
     });
   } else if (orden === 'monto') {
     filtrados = [...filtrados].sort((a, b) => {
-      const tA = (Number(a.costo_piezas) || 0) + (Number(a.costo_mano_obra) || 0);
-      const tB = (Number(b.costo_piezas) || 0) + (Number(b.costo_mano_obra) || 0);
+      const tA = calcularTotalesOrdenFrontend(a).total_orden;
+      const tB = calcularTotalesOrdenFrontend(b).total_orden;
       return tB - tA;
     });
   } else {
@@ -304,7 +305,7 @@ export function renderizarTableroKanban() {
 
     const itemsCol = filtrados.filter(item => item.estado === estado);
     const totalCol = itemsCol.reduce(
-      (acc, it) => acc + (Number(it.costo_piezas) || 0) + (Number(it.costo_mano_obra) || 0),
+      (acc, it) => acc + calcularTotalesOrdenFrontend(it).total_orden,
       0
     );
 
@@ -319,7 +320,7 @@ export function renderizarTableroKanban() {
 
     bodyEl.innerHTML = itemsCol
       .map(item => {
-        const total = (Number(item.costo_piezas) || 0) + (Number(item.costo_mano_obra) || 0);
+        const total = calcularTotalesOrdenFrontend(item).total_orden;
         const pagado = Number(item.total_pagado) || 0;
         const saldo = Math.max(0, total - pagado);
         const mecanicoTexto = String(item.mecanico_asignado || '').trim();
@@ -477,17 +478,15 @@ export async function filtrarPorEstado(estado, pagina = 1) {
     if (pagCont && paginacion && paginacion.total > 0) {
       const inicio = (paginacion.page - 1) * paginacion.limit + 1;
       const fin = Math.min(paginacion.total, paginacion.page * paginacion.limit);
-      pagCont.innerHTML = `
-        <span class="pagination-info">Mostrando <strong>${inicio}–${fin}</strong> de <strong>${paginacion.total}</strong> órdenes (Página ${paginacion.page} de ${paginacion.total_pages})</span>
-        ${
-          paginacion.total_pages > 1
-            ? `<div class="pagination-actions">
-                 <button type="button" class="btn btn-secondary btn-sm" ${paginacion.page <= 1 ? 'disabled' : ''} data-action="patio-pagina" data-pagina="${paginacion.page - 1}">⬅ Anterior</button>
-                 <button type="button" class="btn btn-secondary btn-sm" ${paginacion.page >= paginacion.total_pages ? 'disabled' : ''} data-action="patio-pagina" data-pagina="${paginacion.page + 1}">Siguiente ➡</button>
-               </div>`
-            : ''
-        }
-      `;
+      renderizarBarraPaginacion('paginacion-estado-servicios', {
+        paginaActual: paginacion.page,
+        totalPaginas: paginacion.total_pages,
+        totalItems: paginacion.total,
+        inicio,
+        fin,
+        dataAction: 'patio-pagina',
+        etiqueta: 'órdenes'
+      });
     }
   } catch (error) {
     console.error(error);
@@ -505,7 +504,7 @@ function renderizarListaEstadoPatio(lista, estado) {
 
   contenedor.innerHTML = lista
     .map(item => {
-      const totalNum = (Number(item.costo_piezas) || 0) + (Number(item.costo_mano_obra) || 0);
+      const totalNum = calcularTotalesOrdenFrontend(item).total_orden;
       const total = totalNum.toFixed(2);
       const pagado = Number(item.total_pagado) || 0;
       const saldo = Math.max(0, totalNum - pagado);

@@ -6,9 +6,12 @@ import {
   debounce,
   obtenerFechaLocalISO
 } from './utils.js';
-import { mostrarToast } from './ui.js';
+import { mostrarToast, renderizarBarraPaginacion } from './ui.js';
+import { state } from './state.js';
 
 let auditReqSeq = 0;
+let auditItemsCache = [];
+const AUDITORIA_POR_PAGINA = 25;
 
 function formatearFechaAuditoria(raw) {
   const txt = String(raw || '').trim();
@@ -59,19 +62,41 @@ export async function cargarAuditoria() {
     }
 
     const items = Array.isArray(data.items) ? data.items : [];
+    auditItemsCache = items;
+    state.auditoriaPagina = 1;
     if (countEl) {
-      countEl.textContent = `${items.length} evento(s) mostrados`;
+      countEl.textContent = `${items.length} evento(s) encontrados`;
     }
-
-    if (items.length === 0) {
-      cont.innerHTML =
-        '<p style="color: var(--text-muted); font-size: 0.9rem; padding: 12px 0;">No hay eventos registrados con los filtros seleccionados.</p>';
-      return;
+    renderizarTablaAuditoria();
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error cargando auditoría:', err);
+      cont.innerHTML = '<p style="color: var(--text-muted); padding: 10px 0;">Error al cargar la bitácora de auditoría.</p>';
     }
+  }
+}
 
-    const filas = items
-      .map(
-        (ev) => `
+function renderizarTablaAuditoria() {
+  const cont = document.getElementById('auditoria-tabla-contenedor');
+  if (!cont) return;
+  const items = auditItemsCache || [];
+
+  if (items.length === 0) {
+    renderizarBarraPaginacion('auditoria-paginacion', { totalItems: 0 });
+    cont.innerHTML =
+      '<p style="color: var(--text-muted); font-size: 0.9rem; padding: 12px 0;">No hay eventos registrados con los filtros seleccionados.</p>';
+    return;
+  }
+
+  const totalPaginas = Math.max(1, Math.ceil(items.length / AUDITORIA_POR_PAGINA));
+  const pag = Math.max(1, Math.min(state.auditoriaPagina || 1, totalPaginas));
+  state.auditoriaPagina = pag;
+  const inicioIdx = (pag - 1) * AUDITORIA_POR_PAGINA;
+  const paginaItems = items.slice(inicioIdx, inicioIdx + AUDITORIA_POR_PAGINA);
+
+  const filas = paginaItems
+    .map(
+      (ev) => `
         <tr>
           <td class="nowrap-cell">${escapeHtml(formatearFechaAuditoria(ev.fecha))}</td>
           <td class="nowrap-cell"><strong>${escapeHtml(ev.usuario || 'sistema')}</strong></td>
@@ -82,31 +107,41 @@ export async function cargarAuditoria() {
           <td class="nowrap-cell" style="color: var(--text-muted); font-size: 0.8rem;">${escapeHtml(ev.ip || '—')}</td>
         </tr>
       `
-      )
-      .join('');
+    )
+    .join('');
 
-    cont.innerHTML = `
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Fecha / Hora</th>
-            <th>Usuario</th>
-            <th>Rol</th>
-            <th>Acción</th>
-            <th>Módulo</th>
-            <th>Detalle</th>
-            <th>IP</th>
-          </tr>
-        </thead>
-        <tbody>${filas}</tbody>
-      </table>
-    `;
-  } catch (err) {
-    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
-      console.error('Error cargando auditoría:', err);
-      cont.innerHTML = '<p style="color: var(--text-muted); padding: 10px 0;">Error al cargar la bitácora de auditoría.</p>';
-    }
-  }
+  cont.innerHTML = `
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Fecha / Hora</th>
+          <th>Usuario</th>
+          <th>Rol</th>
+          <th>Acción</th>
+          <th>Módulo</th>
+          <th>Detalle</th>
+          <th>IP</th>
+        </tr>
+      </thead>
+      <tbody>${filas}</tbody>
+    </table>
+  `;
+
+  renderizarBarraPaginacion('auditoria-paginacion', {
+    paginaActual: pag,
+    totalPaginas,
+    totalItems: items.length,
+    inicio: inicioIdx + 1,
+    fin: Math.min(items.length, inicioIdx + paginaItems.length),
+    dataAction: 'auditoria-pagina',
+    etiqueta: 'eventos'
+  });
+}
+
+export function cambiarPaginaAuditoria(nuevaPagina) {
+  state.auditoriaPagina = Math.max(1, parseInt(nuevaPagina, 10) || 1);
+  renderizarTablaAuditoria();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 export const cargarAuditoriaDebounced = debounce(() => {

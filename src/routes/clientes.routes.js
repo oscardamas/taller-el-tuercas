@@ -7,10 +7,12 @@ const {
   extraerPublicIdsEvidencias,
   normalizarRFC,
   normalizarDigitosTelefono,
+  esTelefonoValido,
   SQL_TELEFONO_NORMALIZADO,
   escaparLike,
   parseEnteroNoNegativo,
-  parseNumeroNoNegativo
+  parseNumeroNoNegativo,
+  calcularTotalesOrden
 } = require('../utils/validators');
 const { ajustarStockInventarioTx } = require('../services/inventory.service');
 const { destruirEvidenciasEnLote } = require('../services/cloudinary.service');
@@ -119,11 +121,12 @@ router.get('/api/clientes/flotillas', verificarToken, verificarTaller, async (re
     if (flotillas.length === 0) return res.json([]);
 
     const flotillaIds = flotillas.map((f) => Number(f.id));
+    const SQL_TOTAL_ORDEN = `(CASE WHEN (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - COALESCE(s.descuento, 0)) > 0 THEN (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - COALESCE(s.descuento, 0)) ELSE 0 END + COALESCE(s.monto_iva, 0))`;
     let ordenesFlotillas = [];
     if (usePostgres) {
       ordenesFlotillas = await queryDB(
         `SELECT v.cliente_id, s.id,
-                (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) AS total_orden,
+                ${SQL_TOTAL_ORDEN} AS total_orden,
                 COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0) AS total_pagado
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
@@ -134,7 +137,7 @@ router.get('/api/clientes/flotillas', verificarToken, verificarTaller, async (re
       const ph = flotillaIds.map(() => '?').join(',');
       ordenesFlotillas = await queryDB(
         `SELECT v.cliente_id, s.id,
-                (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) AS total_orden,
+                ${SQL_TOTAL_ORDEN} AS total_orden,
                 COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0) AS total_pagado
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
@@ -231,7 +234,8 @@ router.get('/api/clientes/:id/completo', verificarToken, verificarTaller, async 
     let totalPagadoCuenta = 0;
 
     const serviciosNormalizados = servicios.map(s => {
-      const totalOrden = Number(((Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0)).toFixed(2));
+      const tot = calcularTotalesOrden(s);
+      const totalOrden = tot.total_orden;
       const pagado = Number((Number(s.total_pagado) || 0).toFixed(2));
       const saldo = Number(Math.max(0, totalOrden - pagado).toFixed(2));
       if (s.estado !== 'Cotización') {
@@ -240,6 +244,11 @@ router.get('/api/clientes/:id/completo', verificarToken, verificarTaller, async 
       }
       return {
         ...s,
+        descuento: tot.descuento,
+        aplicar_iva: tot.aplicar_iva,
+        tasa_iva: tot.tasa_iva,
+        monto_iva: tot.monto_iva,
+        total_orden: totalOrden,
         total_pagado: pagado,
         saldo_pendiente: saldo
       };
@@ -294,6 +303,11 @@ router.post('/api/clientes', verificarToken, verificarTaller, async (req, res) =
 
   if (!c.nombre || !c.telefono) {
     return res.status(400).json({ error: 'El nombre y el teléfono son obligatorios.' });
+  }
+  if (!esTelefonoValido(c.telefono)) {
+    return res.status(400).json({
+      error: 'Ingresa un teléfono válido de 10 dígitos (ej. 998 123 4567) para que funcionen WhatsApp y los seguimientos.'
+    });
   }
   if (c.rfc && (c.rfc.length < 12 || c.rfc.length > 13)) {
     return res.status(400).json({ error: 'El RFC debe tener 12 caracteres (Persona Moral) o 13 (Persona Física).' });
@@ -350,6 +364,11 @@ router.put('/api/clientes/:id', verificarToken, verificarTaller, async (req, res
 
   if (Number.isNaN(clienteId) || !c.nombre || !c.telefono) {
     return res.status(400).json({ error: 'Datos del cliente incompletos o inválidos.' });
+  }
+  if (!esTelefonoValido(c.telefono)) {
+    return res.status(400).json({
+      error: 'Ingresa un teléfono válido de 10 dígitos (ej. 998 123 4567) para que funcionen WhatsApp y los seguimientos.'
+    });
   }
   if (c.rfc && (c.rfc.length < 12 || c.rfc.length > 13)) {
     return res.status(400).json({ error: 'El RFC debe tener 12 caracteres (Persona Moral) o 13 (Persona Física).' });

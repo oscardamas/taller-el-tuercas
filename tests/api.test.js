@@ -2232,3 +2232,167 @@ test('Catálogo estricto de mecánicos: solo catálogo oficial en lista/filtros,
   });
   assert.equal(editLibre.status, 400);
 });
+
+test('Correcciones QA v3.0: stock en Cotización, validación teléfono, IVA/descuento en Pagos, dependencias de gastos y radar +6 meses', async () => {
+  const { sumarMesesAFechaLocalISO } = require('../src/utils/validators');
+
+  // 1. Validación estricta de teléfono (rechaza "123", "0000000000" en clientes y citas)
+  const telCorto = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Tel Corto', telefono: '123' }
+  });
+  assert.equal(telCorto.status, 400);
+  assert.match(telCorto.data.error, /10 dígitos/i);
+
+  const telRepetido = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente Tel Falso', telefono: '0000000000' }
+  });
+  assert.equal(telRepetido.status, 400);
+
+  const citaTelCorto = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'nuevo',
+      cliente_nombre: 'Cita Tel Corto',
+      cliente_telefono: '12345',
+      fecha: '2026-12-30',
+      hora: '10:00',
+      motivo: 'Diagnóstico'
+    }
+  });
+  assert.equal(citaTelCorto.status, 400);
+
+  // Cliente y vehículo válidos para las pruebas
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: { nombre: 'Cliente QA v3', telefono: '998-321-6540' }
+  });
+  assert.equal(cli.status, 200);
+
+  const veh = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Kia', modelo: 'Rio', anio: 2023, placas: 'QAV-300' }
+  });
+  assert.equal(veh.status, 200);
+
+  // 2. Inventario: impedir agregar 999 unidades cuando el stock es 10 (incluso en Cotización)
+  const prod = await reqJson('/api/inventario', {
+    method: 'POST',
+    token: adminToken,
+    body: { codigo: 'QA-V3-01', nombre: 'Bujía QA v3', precio: 100, cantidad: 10, stock_minimo: 2 }
+  });
+  assert.equal(prod.status, 200);
+
+  const cotExceso = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      diagnostico: 'Intento 999 piezas',
+      estado: 'Cotización',
+      costo_mano_obra: 500,
+      refacciones: JSON.stringify([
+        { producto_id: prod.data.id, descripcion: 'Bujía QA v3', cantidad: 999, precio_unitario: 100, precio: 99900 }
+      ])
+    }
+  });
+  assert.equal(cotExceso.status, 400);
+  assert.match(cotExceso.data.error, /stock insuficiente/i);
+
+  // 3. Crear orden válida con Descuento + Radar +6 meses exacto calendario
+  const fecha6Meses = sumarMesesAFechaLocalISO(6);
+  const srv = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      vehiculo_id: veh.data.id,
+      diagnostico: 'Servicio con IVA y recordatorio +6 meses',
+      estado: 'En Proceso',
+      costo_mano_obra: 1000,
+      descuento: 100,
+      aplicar_iva: false,
+      proximo_servicio_fecha: fecha6Meses,
+      refacciones: JSON.stringify([
+        { producto_id: prod.data.id, descripcion: 'Bujía QA v3', cantidad: 2, precio_unitario: 100, precio: 200 }
+      ])
+    }
+  });
+  assert.equal(srv.status, 200);
+
+  // Verificar que recordatorio de +6 meses SÍ aparece en el filtro "Próximos 6 meses" (dias=180)
+  const radar6 = await reqJson('/api/alertas/mantenimiento?dias=180', { token: adminToken });
+  assert.equal(radar6.status, 200);
+  assert.equal(
+    radar6.data.some((a) => a.servicio_id === srv.data.id),
+    true,
+    `El recordatorio +6 meses (${fecha6Meses}) debe aparecer en el filtro dias=180`
+  );
+
+  // 4. Agregar IVA (16%) directamente desde Pagos y Anticipos (PUT /api/servicios/:id/fiscal)
+  // Subtotal: 200 + 1000 = 1200; Desc: 100 -> Neto: 1100; IVA 16% = 176 -> Total: 1276
+  const addIva = await reqJson(`/api/servicios/${srv.data.id}/fiscal`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { aplicar_iva: true, tasa_iva: 16, descuento: 100 }
+  });
+  assert.equal(addIva.status, 200);
+  assert.equal(addIva.data.subtotal_bruto, 1200);
+  assert.equal(addIva.data.descuento, 100);
+  assert.equal(addIva.data.monto_iva, 176);
+  assert.equal(addIva.data.total_orden, 1276);
+  assert.equal(addIva.data.saldo_pendiente, 1276);
+
+  // Abonar $1,200 y verificar que NO permite quitar IVA si eso bajaría el total ($1,100) por debajo de lo ya pagado ($1,200)
+  const pago1 = await reqJson(`/api/servicios/${srv.data.id}/pagos`, {
+    method: 'POST',
+    token: adminToken,
+    body: { monto: 1200, metodo_pago: 'Transferencia' }
+  });
+  assert.equal(pago1.status, 200);
+  assert.equal(pago1.data.saldo_pendiente, 76);
+
+  const quitarIvaBloq = await reqJson(`/api/servicios/${srv.data.id}/fiscal`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { aplicar_iva: false, descuento: 100 }
+  });
+  assert.equal(quitarIvaBloq.status, 400);
+
+  // 5. Gasto ligado a la orden + verificación de dependencias + borrado conjunto con eliminar_gastos=1
+  const gastoLigado = await reqJson('/api/gastos', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      categoria: 'Refacciones Externas',
+      concepto: 'Tornillería especial QA v3',
+      motivo: 'Compra específica para la orden QA v3',
+      monto: 250,
+      servicio_id: srv.data.id
+    }
+  });
+  assert.equal(gastoLigado.status, 200);
+
+  const deps = await reqJson(`/api/servicios/${srv.data.id}/dependencias`, { token: adminToken });
+  assert.equal(deps.status, 200);
+  assert.equal(deps.data.pagos_count, 1);
+  assert.equal(deps.data.gastos_count, 1);
+  assert.equal(deps.data.gastos_total, 250);
+
+  const delConGasto = await reqJson(`/api/servicios/${srv.data.id}?eliminar_gastos=1`, {
+    method: 'DELETE',
+    token: adminToken
+  });
+  assert.equal(delConGasto.status, 200);
+  assert.equal(delConGasto.data.gastos_eliminados, 1);
+
+  // Verificar que el gasto ligado fue borrado (NO quedó huérfano como Gasto General)
+  const gastosDespues = await reqJson('/api/gastos?q=Torniller', { token: adminToken });
+  assert.equal(gastosDespues.status, 200);
+  assert.equal(gastosDespues.data.items.some((g) => g.id === gastoLigado.data.id), false);
+});

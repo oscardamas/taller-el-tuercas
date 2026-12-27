@@ -4,6 +4,7 @@ const { verificarToken, verificarTaller, verificarAdmin } = require('../middlewa
 const { ESTADOS_CITA_VALIDOS } = require('../config/env');
 const {
   esFechaISOSimple,
+  esTelefonoValido,
   escaparLike,
   normalizarDigitosTelefono,
   SQL_TELEFONO_NORMALIZADO
@@ -204,8 +205,10 @@ router.post('/api/citas', verificarToken, verificarTaller, async (req, res) => {
       if (!nombre || nombre.length < 2) {
         return res.status(400).json({ error: 'Ingresa el nombre del nuevo cliente.' });
       }
-      if (!telefono || telefono.replace(/\D/g, '').length < 7) {
-        return res.status(400).json({ error: 'Ingresa un teléfono válido de al menos 7 dígitos para el nuevo cliente.' });
+      if (!telefono || !esTelefonoValido(telefono)) {
+        return res.status(400).json({
+          error: 'Ingresa un teléfono válido de 10 dígitos (ej. 998 123 4567) para el nuevo cliente.'
+        });
       }
 
       const vehMarca = limpiarTexto(req.body.veh_marca, 60);

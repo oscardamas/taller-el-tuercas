@@ -4,6 +4,7 @@ import {
   obtenerFechaLocalISO,
   sumarMesesFechaISO,
   formatearMoneda,
+  calcularTotalesOrdenFrontend,
   getValorElemento,
   setValorElemento,
   parseRefacciones,
@@ -17,6 +18,7 @@ import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
 import {
   cargarInventario,
   poblarSelectorInventarioOrden,
+  actualizarLimiteCantidadInventario,
   actualizarAvisoStockModal
 } from './inventario.js';
 import { cargarPaquetes, poblarSelectorPaquetesOrden } from './paquetes.js';
@@ -96,12 +98,19 @@ export function renderizarRefaccionesFormulario() {
   setValorElemento('srv-costo-piezas', totalPiezas.toFixed(2));
   calcularTotalesFormulario();
   actualizarAvisoStockModal();
+  actualizarLimiteCantidadInventario();
 }
 
 export function calcularTotalesFormulario() {
-  const piezas = Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0);
-  const obra = Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0);
-  setValorElemento('srv-total-preview', formatearMoneda(piezas + obra));
+  const tot = calcularTotalesOrdenFrontend({
+    costo_piezas: Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0),
+    costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
+    descuento: Math.max(0, parseFloat(getValorElemento('srv-descuento')) || 0),
+    aplicar_iva: Boolean(document.getElementById('srv-aplicar-iva')?.checked),
+    tasa_iva: parseFloat(getValorElemento('srv-tasa-iva', '16')) || 16
+  });
+  setValorElemento('srv-iva-preview', formatearMoneda(tot.monto_iva));
+  setValorElemento('srv-total-preview', formatearMoneda(tot.total_orden));
 }
 
 // --- EVIDENCIA FOTOGRÁFICA (SIN HUÉRFANOS NI BORRADO PREMATURO AL CANCELAR) ---
@@ -253,7 +262,7 @@ export function renderizarEvidenciasFormulario() {
 }
 
 // --- MODAL Y CRUD DE ÓRDENES ---
-export function abrirModalServicio(vehiculoId = null, servicio = null) {
+export function abrirModalServicio(vehiculoId = null, servicio = null, prefill = null) {
   const form = document.getElementById('form-servicio');
   if (form) form.reset();
   state.refaccionesTemporales = [];
@@ -261,6 +270,7 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
   state.evidenciasSubidasEnSesion = [];
   state.evidenciasEliminadasPendientes = [];
   state.servicioEditandoStockOriginal = new Map();
+  state.citaOrigenOrdenId = !servicio && prefill?.citaId ? Number(prefill.citaId) : null;
   paquetesAplicadosEnModal.clear();
 
   const estadoSubidaEl = document.getElementById('evi-estado-subida');
@@ -275,16 +285,14 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
   if (!servicio && vehiculoObj && Array.isArray(vehiculoObj.servicios)) {
     const ordenPorPagar = vehiculoObj.servicios.find(s => {
       if (s.estado === 'Cotización') return false;
-      const totalO = (Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0);
+      const totalO = calcularTotalesOrdenFrontend(s).total_orden;
       const pagadoO = Number(s.total_pagado) || 0;
       return totalO - pagadoO > 0.009;
     });
     if (ordenPorPagar) {
       const saldoO = Math.max(
         0,
-        (Number(ordenPorPagar.costo_piezas) || 0) +
-          (Number(ordenPorPagar.costo_mano_obra) || 0) -
-          (Number(ordenPorPagar.total_pagado) || 0)
+        calcularTotalesOrdenFrontend(ordenPorPagar).total_orden - (Number(ordenPorPagar.total_pagado) || 0)
       );
       mostrarToast(
         `No puedes crear una nueva orden para este vehículo: la orden #${Number(ordenPorPagar.id)} (${ordenPorPagar.estado}) tiene un saldo pendiente de ${formatearMoneda(saldoO)}. Liquídala primero.`,
@@ -294,6 +302,8 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
       return;
     }
   }
+
+  const chkIva = document.getElementById('srv-aplicar-iva');
 
   if (servicio) {
     document.getElementById('modal-srv-titulo').innerText = 'Editar Orden de Servicio / Cotización';
@@ -307,6 +317,9 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
     setValorElemento('srv-diagnostico', servicio.diagnostico || '');
     setValorElemento('srv-trabajo', servicio.trabajo_realizado || '');
     setValorElemento('srv-costo-obra', servicio.costo_mano_obra || 0);
+    setValorElemento('srv-descuento', Number(servicio.descuento) || 0);
+    if (chkIva) chkIva.checked = Number(servicio.aplicar_iva) === 1;
+    setValorElemento('srv-tasa-iva', Number(servicio.tasa_iva) === 8 ? '8' : '16');
     setValorElemento('srv-estado', servicio.estado || 'En Proceso');
     poblarSelectMecanicoFormulario('srv-mecanico', servicio.mecanico_asignado || '', 'srv-mecanico-hint');
     const pctComRaw = Number(servicio.porcentaje_comision);
@@ -339,7 +352,9 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
     }
     state.evidenciasTemporales = parseEvidencias(servicio.evidencias);
   } else {
-    document.getElementById('modal-srv-titulo').innerText = 'Nueva Orden de Servicio / Cotización';
+    document.getElementById('modal-srv-titulo').innerText = prefill?.citaId
+      ? `Nueva Orden desde Cita #${Number(prefill.citaId)}`
+      : 'Nueva Orden de Servicio / Cotización';
     setValorElemento('srv-id', '');
     setValorElemento('srv-vehiculo-id', vehiculoId);
     setValorElemento('srv-fecha', obtenerFechaLocalISO());
@@ -347,9 +362,14 @@ export function abrirModalServicio(vehiculoId = null, servicio = null) {
       'srv-km-ingreso',
       vehiculoObj && Number(vehiculoObj.kilometraje) > 0 ? Number(vehiculoObj.kilometraje) : ''
     );
+    setValorElemento('srv-diagnostico', prefill?.diagnostico || '');
+    setValorElemento('srv-trabajo', prefill?.trabajo_realizado || '');
     setValorElemento('srv-costo-obra', 0);
+    setValorElemento('srv-descuento', 0);
+    if (chkIva) chkIva.checked = false;
+    setValorElemento('srv-tasa-iva', '16');
     setValorElemento('srv-estado', 'Cotización');
-    poblarSelectMecanicoFormulario('srv-mecanico', '', 'srv-mecanico-hint');
+    poblarSelectMecanicoFormulario('srv-mecanico', prefill?.mecanico_asignado || '', 'srv-mecanico-hint');
     setValorElemento('srv-comision-pct', '');
     setValorElemento('srv-proximo-fecha', '');
     setValorElemento('srv-proximo-km', '');
@@ -509,6 +529,9 @@ export async function guardarServicio(e) {
     evidencias: JSON.stringify(Array.isArray(state.evidenciasTemporales) ? state.evidenciasTemporales : []),
     costo_piezas: Math.max(0, parseFloat(getValorElemento('srv-costo-piezas')) || 0),
     costo_mano_obra: Math.max(0, parseFloat(getValorElemento('srv-costo-obra')) || 0),
+    descuento: Math.max(0, parseFloat(getValorElemento('srv-descuento')) || 0),
+    aplicar_iva: Boolean(document.getElementById('srv-aplicar-iva')?.checked),
+    tasa_iva: parseFloat(getValorElemento('srv-tasa-iva', '16')) || 16,
     estado: getValorElemento('srv-estado', 'Cotización'),
     mecanico_asignado: getValorElemento('srv-mecanico').trim(),
     porcentaje_comision: getValorElemento('srv-comision-pct').trim(),
@@ -543,13 +566,32 @@ export async function guardarServicio(e) {
       });
 
       cerrarModales();
-      mostrarToast(result.message || 'Orden guardada correctamente.', 'success');
+
+      // Si esta orden nació desde el botón "Crear Orden" de una Cita, marcar la cita como Cumplida automáticamente
+      const citaOrigenId = !srvId ? state.citaOrigenOrdenId : null;
+      state.citaOrigenOrdenId = null;
+      let msgFinal = result.message || 'Orden guardada correctamente.';
+      if (citaOrigenId) {
+        try {
+          const citaRes = await fetchSeguro(`/api/citas/${Number(citaOrigenId)}/estado`, {
+            method: 'PUT',
+            body: JSON.stringify({ estado: 'Cumplida' })
+          });
+          if (citaRes.ok) {
+            msgFinal = `Orden #${result.id || ''} registrada y Cita #${citaOrigenId} marcada como Cumplida.`;
+          }
+        } catch (e) {}
+      }
+      mostrarToast(msgFinal, 'success', 4000);
 
       if (callbacksServicio.recargarClienteActual) {
         await callbacksServicio.recargarClienteActual();
       }
       if (callbacksServicio.recargarPatio) {
         callbacksServicio.recargarPatio();
+      }
+      if (callbacksServicio.recargarCitas) {
+        callbacksServicio.recargarCitas();
       }
       cargarAlertasMantenimiento();
       cargarPostServicio();
@@ -612,24 +654,52 @@ export async function eliminarServicioPorId(servicioId) {
     mostrarToast('Solo un administrador puede eliminar órdenes de servicio.', 'warning');
     return;
   }
-  const confirmado = await confirmarAccion({
+
+  let deps = { pagos_count: 0, pagos_total: 0, gastos_count: 0, gastos_total: 0 };
+  try {
+    const depRes = await fetchSeguro(`/api/servicios/${Number(servicioId)}/dependencias`);
+    if (depRes.ok) {
+      deps = await leerJsonSeguro(depRes);
+    }
+  } catch (e) {}
+
+  let mensaje =
+    '¿Seguro que deseas eliminar esta orden de servicio? Si tenía refacciones descontadas del inventario, las unidades se devolverán automáticamente al stock.';
+  if (deps.pagos_count > 0) {
+    mensaje += ` Se eliminarán ${deps.pagos_count} pago(s) registrado(s) por ${formatearMoneda(deps.pagos_total)}.`;
+  }
+  if (deps.gastos_count > 0) {
+    mensaje += ` Esta orden tiene ${deps.gastos_count} gasto(s) ligado(s) por ${formatearMoneda(deps.gastos_total)}. Elige abajo si deseas eliminarlos junto con la orden o conservarlos como Gasto General.`;
+  }
+
+  const resConfirm = await confirmarAccion({
     titulo: `Eliminar orden #${Number(servicioId)}`,
-    mensaje:
-      '¿Seguro que deseas eliminar esta orden de servicio? Si tenía refacciones descontadas del inventario, las unidades se devolverán automáticamente al stock.',
+    mensaje,
     textoConfirmar: 'Sí, eliminar orden',
-    peligroso: true
+    peligroso: true,
+    checkboxTexto:
+      deps.gastos_count > 0
+        ? `También eliminar los ${deps.gastos_count} gasto(s) ligado(s) a esta orden (${formatearMoneda(deps.gastos_total)}). Si lo desmarcas, pasarán a "Gasto General".`
+        : '',
+    checkboxDefault: true,
+    retornarDetalle: true
   });
-  if (!confirmado) return;
+  if (!resConfirm?.confirmado) return;
+
+  const eliminarGastos = deps.gastos_count > 0 && Boolean(resConfirm.checkboxMarcado);
 
   try {
-    const res = await fetchSeguro(`/api/servicios/${Number(servicioId)}`, { method: 'DELETE' });
+    const res = await fetchSeguro(
+      `/api/servicios/${Number(servicioId)}?eliminar_gastos=${eliminarGastos ? '1' : '0'}`,
+      { method: 'DELETE' }
+    );
     const data = await leerJsonSeguro(res);
     if (!res.ok) {
       mostrarToast(data.error || 'No se pudo eliminar la orden.', 'error');
       return;
     }
 
-    mostrarToast(data.message || 'Orden eliminada.', 'success');
+    mostrarToast(data.message || 'Orden eliminada.', 'success', 4800);
     if (callbacksServicio.recargarClienteActual) {
       await callbacksServicio.recargarClienteActual();
     }

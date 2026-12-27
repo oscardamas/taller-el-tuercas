@@ -15,10 +15,12 @@ const { uploadMiddleware, validarImagenReal } = require('../middleware/upload');
 const {
   obtenerFechaLocalISO,
   sumarDiasAFechaLocalISO,
+  sumarMesesAFechaLocalISO,
   esFechaISOSimple,
   esPublicIdEvidenciaValido,
   sanitizarRefaccionesLista,
   calcularCostoPiezasDesdeRefacciones,
+  calcularTotalesOrden,
   extraerMapaCantidadesInventario,
   sanitizarEvidencias,
   extraerPublicIdsEvidencias,
@@ -28,7 +30,10 @@ const {
   parseEnteroNoNegativo,
   parseNumeroNoNegativo
 } = require('../utils/validators');
-const { ajustarStockInventarioTx } = require('../services/inventory.service');
+const {
+  ajustarStockInventarioTx,
+  validarStockDisponibleSinDescontarTx
+} = require('../services/inventory.service');
 const {
   cloudinaryConfigurado,
   subirBufferACloudinary,
@@ -44,6 +49,7 @@ const router = express.Router();
 const SQL_EVIDENCIAS_COUNT = `(LENGTH(COALESCE(s.evidencias, '')) - LENGTH(REPLACE(COALESCE(s.evidencias, ''), '"url":"', ''))) / 7`;
 const SQL_TOTAL_PAGADO = `COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0)`;
 const SQL_TIENE_DVI = `CASE WHEN s.inspeccion_dvi IS NOT NULL AND TRIM(s.inspeccion_dvi) != '' THEN 1 ELSE 0 END`;
+const SQL_TOTAL_ORDEN_EXPR = `(CASE WHEN (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - COALESCE(s.descuento, 0)) > 0 THEN (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - COALESCE(s.descuento, 0)) ELSE 0 END + COALESCE(s.monto_iva, 0))`;
 
 // Catálogo oficial de mecánicos activos del taller actual (única fuente para menús desplegables y filtros)
 router.get('/api/mecanicos/lista', verificarToken, verificarTaller, async (req, res) => {
@@ -280,7 +286,7 @@ router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) 
       // Bloquear nueva orden si el mismo vehículo ya tiene otra orden por pagar (saldo pendiente > $0.00)
       const ordenesPrevias = await tx.query(
         `SELECT s.id, s.estado,
-                (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) AS total_orden,
+                ${SQL_TOTAL_ORDEN_EXPR} AS total_orden,
                 COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0) AS total_pagado
          FROM servicios s
          WHERE s.taller_id = $1 AND s.vehiculo_id = $2 AND s.estado != 'Cotización'
@@ -311,16 +317,28 @@ router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) 
       const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin, req.tallerId);
       const refacciones = JSON.stringify(refaccionesLista);
       const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
-      const mapaNuevo = debeDescontar ? extraerMapaCantidadesInventario(refaccionesLista) : new Map();
+      const totales = calcularTotalesOrden({
+        costo_piezas,
+        costo_mano_obra,
+        descuento: parseNumeroNoNegativo(req.body.descuento, 0),
+        aplicar_iva: req.body.aplicar_iva,
+        tasa_iva: req.body.tasa_iva
+      });
+      const mapaSolicitado = extraerMapaCantidadesInventario(refaccionesLista);
 
-      if (mapaNuevo.size > 0) {
-        await ajustarStockInventarioTx(tx, new Map(), mapaNuevo, req.tallerId);
+      if (debeDescontar) {
+        if (mapaSolicitado.size > 0) {
+          await ajustarStockInventarioTx(tx, new Map(), mapaSolicitado, req.tallerId);
+        }
+      } else if (mapaSolicitado.size > 0) {
+        // Incluso en Cotización validamos que no se capturen cantidades imposibles mayores al stock actual
+        await validarStockDisponibleSinDescontarTx(tx, new Map(), mapaSolicitado, req.tallerId);
       }
 
       const stock_descontado = debeDescontar ? 1 : 0;
       const rows = await tx.query(
-        `INSERT INTO servicios (taller_id, vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias, mecanico_asignado, stock_descontado, inspeccion_dvi, porcentaje_comision, fecha_entrega, seguimiento_enviado)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, $14, $15, $16, $17, $18, $19, $20, 0)`,
+        `INSERT INTO servicios (taller_id, vehiculo_id, fecha, diagnostico, trabajo_realizado, costo_piezas, costo_mano_obra, descuento, aplicar_iva, tasa_iva, monto_iva, estado, refacciones, creado_por, proximo_servicio_fecha, proximo_servicio_km, proximo_motivo, aviso_enviado, kilometraje_ingreso, evidencias, mecanico_asignado, stock_descontado, inspeccion_dvi, porcentaje_comision, fecha_entrega, seguimiento_enviado)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 0, $18, $19, $20, $21, $22, $23, $24, 0)`,
         [
           req.tallerId,
           vehiculo_id,
@@ -329,6 +347,10 @@ router.post('/api/servicios', verificarToken, verificarTaller, async (req, res) 
           trabajo_realizado,
           costo_piezas,
           costo_mano_obra,
+          totales.descuento,
+          totales.aplicar_iva,
+          totales.tasa_iva,
+          totales.monto_iva,
           estado,
           refacciones,
           creado_por,
@@ -424,8 +446,8 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
   try {
     const publicIdsRemovidos = await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega, mecanico_asignado FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
-        : 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega, mecanico_asignado FROM servicios WHERE id = $1 AND taller_id = $2';
+        ? 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega, mecanico_asignado, descuento, aplicar_iva, tasa_iva, monto_iva FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+        : 'SELECT id, vehiculo_id, estado, refacciones, evidencias, stock_descontado, tiempo_inicio, tiempo_segundos, porcentaje_comision, fecha_entrega, mecanico_asignado, descuento, aplicar_iva, tasa_iva, monto_iva FROM servicios WHERE id = $1 AND taller_id = $2';
 
       const existentes = await tx.query(selectSql, [srvId, req.tallerId]);
       if (existentes.length === 0) {
@@ -469,6 +491,18 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
       const refaccionesLista = await aplicarPreciosAutoritativosInventarioTx(tx, refaccionesEntrada, esAdmin, req.tallerId);
       const refacciones = JSON.stringify(refaccionesLista);
       const costo_piezas = calcularCostoPiezasDesdeRefacciones(refaccionesLista, req.body.costo_piezas);
+      const totales = calcularTotalesOrden({
+        costo_piezas,
+        costo_mano_obra,
+        descuento:
+          req.body.descuento !== undefined
+            ? parseNumeroNoNegativo(req.body.descuento, 0)
+            : Number(ordenActual.descuento) || 0,
+        aplicar_iva:
+          req.body.aplicar_iva !== undefined ? req.body.aplicar_iva : ordenActual.aplicar_iva,
+        tasa_iva:
+          req.body.tasa_iva !== undefined ? req.body.tasa_iva : ordenActual.tasa_iva
+      });
 
       // Verificar pagos ya registrados para impedir bajar el total por debajo de lo cobrado o volver a Cotización
       const pagosSumRows = await tx.query(
@@ -476,7 +510,7 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
         [srvId, req.tallerId]
       );
       const totalPagado = Number((Number(pagosSumRows[0]?.total_pagado) || 0).toFixed(2));
-      const nuevoTotal = Number((costo_piezas + costo_mano_obra).toFixed(2));
+      const nuevoTotal = totales.total_orden;
 
       if (totalPagado > 0 && estado === 'Cotización') {
         const err = new Error(
@@ -512,10 +546,12 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
       const mapaAnterior = anteriorDescontado
         ? extraerMapaCantidadesInventario(ordenActual.refacciones)
         : new Map();
-      const mapaNuevo = nuevoDescontado
-        ? extraerMapaCantidadesInventario(refaccionesLista)
-        : new Map();
+      const mapaSolicitado = extraerMapaCantidadesInventario(refaccionesLista);
+      const mapaNuevo = nuevoDescontado ? mapaSolicitado : new Map();
 
+      if (!nuevoDescontado && mapaSolicitado.size > 0) {
+        await validarStockDisponibleSinDescontarTx(tx, mapaAnterior, mapaSolicitado, req.tallerId);
+      }
       await ajustarStockInventarioTx(tx, mapaAnterior, mapaNuevo, req.tallerId);
 
       let tiempoInicioNuevo = String(ordenActual.tiempo_inicio || '').trim();
@@ -541,17 +577,22 @@ router.put('/api/servicios/:id', verificarToken, verificarTaller, async (req, re
       await tx.exec(
         `UPDATE servicios
          SET fecha = $1, diagnostico = $2, trabajo_realizado = $3, costo_piezas = $4, costo_mano_obra = $5,
-             estado = $6, refacciones = $7, editado_por = $8, proximo_servicio_fecha = $9,
-             proximo_servicio_km = $10, proximo_motivo = $11, kilometraje_ingreso = $12,
-             evidencias = $13, mecanico_asignado = $14, stock_descontado = $15,
-             porcentaje_comision = $16, tiempo_inicio = $17, tiempo_segundos = $18, fecha_entrega = $19
-         WHERE id = $20 AND taller_id = $21`,
+             descuento = $6, aplicar_iva = $7, tasa_iva = $8, monto_iva = $9,
+             estado = $10, refacciones = $11, editado_por = $12, proximo_servicio_fecha = $13,
+             proximo_servicio_km = $14, proximo_motivo = $15, kilometraje_ingreso = $16,
+             evidencias = $17, mecanico_asignado = $18, stock_descontado = $19,
+             porcentaje_comision = $20, tiempo_inicio = $21, tiempo_segundos = $22, fecha_entrega = $23
+         WHERE id = $24 AND taller_id = $25`,
         [
           fecha,
           diagnostico,
           trabajo_realizado,
           costo_piezas,
           costo_mano_obra,
+          totales.descuento,
+          totales.aplicar_iva,
+          totales.tasa_iva,
+          totales.monto_iva,
           estado,
           refacciones,
           editado_por,
@@ -626,8 +667,8 @@ router.put('/api/servicios/:id/estado', verificarToken, verificarTaller, async (
 
     await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
-        ? 'SELECT id, vehiculo_id, estado, costo_piezas, costo_mano_obra, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
-        : 'SELECT id, vehiculo_id, estado, costo_piezas, costo_mano_obra, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2';
+        ? 'SELECT id, vehiculo_id, estado, costo_piezas, costo_mano_obra, descuento, aplicar_iva, tasa_iva, monto_iva, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
+        : 'SELECT id, vehiculo_id, estado, costo_piezas, costo_mano_obra, descuento, aplicar_iva, tasa_iva, monto_iva, refacciones, stock_descontado, tiempo_inicio, tiempo_segundos, fecha_entrega FROM servicios WHERE id = $1 AND taller_id = $2';
 
       const existentes = await tx.query(selectSql, [srvId, req.tallerId]);
       if (existentes.length === 0) {
@@ -658,7 +699,7 @@ router.put('/api/servicios/:id/estado', verificarToken, verificarTaller, async (
         }
       }
 
-      const costoTotalOrden = Number(((Number(ordenActual.costo_piezas) || 0) + (Number(ordenActual.costo_mano_obra) || 0)).toFixed(2));
+      const costoTotalOrden = calcularTotalesOrden(ordenActual).total_orden;
       await validarLiquidacionParaEntregaTx(tx, {
         srvId,
         vehiculoId: ordenActual.vehiculo_id,
@@ -774,15 +815,50 @@ router.put('/api/servicios/:id/tiempo', verificarToken, (req, res) => {
   });
 });
 
-// Eliminar orden de servicio (solo admin; devuelve stock si fue descontado y limpia fotos en Cloudinary)
+// Consultar pagos y gastos vinculados a una orden antes de eliminarla (solo admin)
+router.get('/api/servicios/:id/dependencias', verificarToken, verificarAdmin, async (req, res) => {
+  const srvId = parseInt(req.params.id, 10);
+  if (Number.isNaN(srvId)) {
+    return res.status(400).json({ error: 'ID de orden inválido.' });
+  }
+  try {
+    const [pagosRes, gastosRes] = await Promise.all([
+      queryDB(
+        'SELECT COUNT(*) AS cnt, COALESCE(SUM(monto), 0) AS total FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2',
+        [srvId, req.tallerId]
+      ),
+      queryDB(
+        'SELECT COUNT(*) AS cnt, COALESCE(SUM(monto), 0) AS total FROM gastos_taller WHERE servicio_id = $1 AND taller_id = $2',
+        [srvId, req.tallerId]
+      )
+    ]);
+    res.json({
+      servicio_id: srvId,
+      pagos_count: Number(pagosRes[0]?.cnt || 0),
+      pagos_total: Number((Number(pagosRes[0]?.total || 0)).toFixed(2)),
+      gastos_count: Number(gastosRes[0]?.cnt || 0),
+      gastos_total: Number((Number(gastosRes[0]?.total || 0)).toFixed(2))
+    });
+  } catch (err) {
+    console.error('Error consultando dependencias de orden:', err.message);
+    res.status(500).json({ error: 'No se pudieron consultar los registros vinculados a la orden.' });
+  }
+});
+
+// Eliminar orden de servicio (solo admin; devuelve stock, limpia fotos y permite elegir si eliminar gastos ligados)
 router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, res) => {
   const srvId = parseInt(req.params.id, 10);
   if (Number.isNaN(srvId)) {
     return res.status(400).json({ error: 'ID de orden inválido.' });
   }
+  const eliminarGastos =
+    req.query.eliminar_gastos === '1' ||
+    req.query.eliminar_gastos === 'true' ||
+    req.body?.eliminar_gastos === true ||
+    req.body?.eliminar_gastos === 1;
 
   try {
-    const publicIdsLimpiar = await withTransaction(async (tx) => {
+    const { publicIdsLimpiar, gastosCount, gastosTotal } = await withTransaction(async (tx) => {
       const selectSql = tx.usePostgres
         ? 'SELECT id, refacciones, evidencias, stock_descontado FROM servicios WHERE id = $1 AND taller_id = $2 FOR UPDATE'
         : 'SELECT id, refacciones, evidencias, stock_descontado FROM servicios WHERE id = $1 AND taller_id = $2';
@@ -802,25 +878,54 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
         }
       }
 
-      // Limpieza explícita de pagos y desvinculación de gastos antes de eliminar la orden (sin depender solo de FK CASCADE)
+      const gastosPrev = await tx.query(
+        'SELECT COUNT(*) AS cnt, COALESCE(SUM(monto), 0) AS total FROM gastos_taller WHERE servicio_id = $1 AND taller_id = $2',
+        [srvId, req.tallerId]
+      );
+      const gCount = Number(gastosPrev[0]?.cnt || 0);
+      const gTotal = Number((Number(gastosPrev[0]?.total || 0)).toFixed(2));
+
+      // Limpieza explícita de pagos y manejo elegido de gastos ligados
       await tx.exec('DELETE FROM pagos_servicio WHERE servicio_id = $1 AND taller_id = $2', [srvId, req.tallerId]);
-      await tx.exec('UPDATE gastos_taller SET servicio_id = NULL WHERE servicio_id = $1 AND taller_id = $2', [
-        srvId,
-        req.tallerId
-      ]);
+      if (gCount > 0) {
+        if (eliminarGastos) {
+          await tx.exec('DELETE FROM gastos_taller WHERE servicio_id = $1 AND taller_id = $2', [srvId, req.tallerId]);
+        } else {
+          await tx.exec('UPDATE gastos_taller SET servicio_id = NULL WHERE servicio_id = $1 AND taller_id = $2', [
+            srvId,
+            req.tallerId
+          ]);
+        }
+      }
       await tx.exec('DELETE FROM servicios WHERE id = $1 AND taller_id = $2', [srvId, req.tallerId]);
-      return extraerPublicIdsEvidencias(orden.evidencias, req.tallerId);
+      return {
+        publicIdsLimpiar: extraerPublicIdsEvidencias(orden.evidencias, req.tallerId),
+        gastosCount: gCount,
+        gastosTotal: gTotal
+      };
     });
 
     destruirEvidenciasEnLote(publicIdsLimpiar, req.tallerId).catch(() => {});
+
+    let detalleGastos = '';
+    if (gastosCount > 0) {
+      detalleGastos = eliminarGastos
+        ? ` También se eliminaron ${gastosCount} gasto(s) ligado(s) ($${gastosTotal.toFixed(2)}).`
+        : ` Aviso: ${gastosCount} gasto(s) ligado(s) ($${gastosTotal.toFixed(2)}) se conservaron como Gasto General.`;
+    }
+
     await registrarAuditoria({
       req,
       accion: 'ORDEN_ELIMINADA',
       entidad: 'servicios',
       entidad_id: srvId,
-      detalle: `Orden #${srvId} eliminada permanentemente.`
+      detalle: `Orden #${srvId} eliminada permanentemente.${detalleGastos}`
     });
-    res.json({ message: 'Orden eliminada correctamente.' });
+    res.json({
+      message: `Orden eliminada correctamente.${detalleGastos}`,
+      gastos_afectados: gastosCount,
+      gastos_eliminados: eliminarGastos ? gastosCount : 0
+    });
   } catch (err) {
     if (err.statusCode) {
       return res.status(err.statusCode).json({ error: err.message });
@@ -830,7 +935,7 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
   }
 });
 
-// Alertas de mantenimiento preventivo del taller actual
+// Alertas de mantenimiento preventivo del taller actual (cubre meses calendario exactos para +1, +3, +6 y +12 meses)
 router.get('/api/alertas/mantenimiento', verificarToken, verificarTaller, async (req, res) => {
   const DIAS_ANTICIPACION_DEFAULT = 45;
   const rawDias = String(req.query.dias || '').trim().toLowerCase();
@@ -844,7 +949,13 @@ router.get('/api/alertas/mantenimiento', verificarToken, verificarTaller, async 
       !Number.isNaN(parsed) && parsed >= 0 && parsed <= 3650
         ? parsed
         : DIAS_ANTICIPACION_DEFAULT;
-    const fechaLimite = sumarDiasAFechaLocalISO(dias);
+    let fechaLimite = sumarDiasAFechaLocalISO(dias);
+    // Garantiza que los botones +1/+3/+6/+12 meses calendario queden siempre incluidos dentro del rango equivalente
+    const mapaMesesCalendario = { 30: 1, 90: 3, 180: 6, 365: 12 };
+    if (mapaMesesCalendario[dias]) {
+      const fechaMes = sumarMesesAFechaLocalISO(mapaMesesCalendario[dias]);
+      if (fechaMes > fechaLimite) fechaLimite = fechaMes;
+    }
     params.push(fechaLimite);
     filtroFechaSQL = 'AND s.proximo_servicio_fecha <= $2';
   }
@@ -976,7 +1087,7 @@ router.get('/api/servicios/patio/tablero', verificarToken, verificarTaller, asyn
       queryDB(
         `SELECT s.estado,
                 COUNT(*) AS cantidad,
-                COALESCE(SUM(COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)), 0) AS total
+                COALESCE(SUM(${SQL_TOTAL_ORDEN_EXPR}), 0) AS total
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
          JOIN clientes c ON v.cliente_id = c.id
@@ -986,6 +1097,7 @@ router.get('/api/servicios/patio/tablero', verificarToken, verificarTaller, asyn
       ),
       queryDB(
         `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
+                s.descuento, s.aplicar_iva, s.tasa_iva, s.monto_iva,
                 s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
                 s.tiempo_inicio, s.tiempo_segundos, s.porcentaje_comision,
                 ${SQL_EVIDENCIAS_COUNT} AS evidencias_count,
@@ -1055,11 +1167,11 @@ router.get('/api/servicios/estado/:estado', verificarToken, verificarTaller, asy
 
   if (filtroPago === 'por_pagar' || filtroPago === 'pendiente') {
     condiciones.push(
-      `((COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) > 0 AND (${SQL_TOTAL_PAGADO}) < (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - 0.009))`
+      `((${SQL_TOTAL_ORDEN_EXPR}) > 0 AND (${SQL_TOTAL_PAGADO}) < (${SQL_TOTAL_ORDEN_EXPR} - 0.009))`
     );
   } else if (filtroPago === 'pagado' || filtroPago === 'pagados') {
     condiciones.push(
-      `((COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) <= 0 OR (${SQL_TOTAL_PAGADO}) >= (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - 0.009))`
+      `((${SQL_TOTAL_ORDEN_EXPR}) <= 0 OR (${SQL_TOTAL_PAGADO}) >= (${SQL_TOTAL_ORDEN_EXPR} - 0.009))`
     );
   }
 
@@ -1092,12 +1204,13 @@ router.get('/api/servicios/estado/:estado', verificarToken, verificarTaller, asy
   if (orden === 'antiguos') {
     orderBySql = 'ORDER BY s.fecha ASC, s.id ASC';
   } else if (orden === 'monto') {
-    orderBySql = 'ORDER BY (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0)) DESC, s.id DESC';
+    orderBySql = `ORDER BY (${SQL_TOTAL_ORDEN_EXPR}) DESC, s.id DESC`;
   }
 
   const whereSQL = `WHERE ${condiciones.join(' AND ')}`;
   const baseSelect = `
     SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
+           s.descuento, s.aplicar_iva, s.tasa_iva, s.monto_iva,
            s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
            s.tiempo_inicio, s.tiempo_segundos, s.porcentaje_comision,
            ${SQL_EVIDENCIAS_COUNT} AS evidencias_count,

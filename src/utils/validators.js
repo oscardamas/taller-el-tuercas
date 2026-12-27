@@ -30,6 +30,62 @@ function sumarDiasAFechaLocalISO(dias) {
   return obtenerFechaLocalISO(fecha);
 }
 
+function sumarMesesAFechaLocalISO(meses) {
+  const fecha = new Date();
+  const diaOriginal = fecha.getDate();
+  fecha.setMonth(fecha.getMonth() + Number(meses || 0));
+  if (fecha.getDate() !== diaOriginal) {
+    fecha.setDate(0);
+  }
+  return obtenerFechaLocalISO(fecha);
+}
+
+function esTelefonoValido(telefono) {
+  const digitos = String(telefono || '').replace(/\D/g, '');
+  if (digitos.length < 10 || digitos.length > 15) return false;
+  if (/^(\d)\1+$/.test(digitos)) return false;
+  return true;
+}
+
+const TASAS_IVA_VALIDAS = [16, 8];
+
+function normalizarTasaIva(valor) {
+  const num = Number(valor);
+  if (TASAS_IVA_VALIDAS.includes(num)) return num;
+  return 16;
+}
+
+function calcularTotalesOrden({
+  costo_piezas = 0,
+  costo_mano_obra = 0,
+  descuento = 0,
+  aplicar_iva = 0,
+  tasa_iva = 16
+} = {}) {
+  const piezas = Math.max(0, Number(costo_piezas) || 0);
+  const obra = Math.max(0, Number(costo_mano_obra) || 0);
+  const subtotalBruto = Number((piezas + obra).toFixed(2));
+  const descRaw = Math.max(0, Number(descuento) || 0);
+  const descAplicado = Number(Math.min(subtotalBruto, descRaw).toFixed(2));
+  const subtotalNeto = Number(Math.max(0, subtotalBruto - descAplicado).toFixed(2));
+  const conIva = aplicar_iva === true || Number(aplicar_iva) === 1 || String(aplicar_iva) === '1' ? 1 : 0;
+  const tasa = normalizarTasaIva(tasa_iva);
+  const montoIva = conIva ? Number(((subtotalNeto * tasa) / 100).toFixed(2)) : 0;
+  const totalOrden = Number((subtotalNeto + montoIva).toFixed(2));
+
+  return {
+    costo_piezas: Number(piezas.toFixed(2)),
+    costo_mano_obra: Number(obra.toFixed(2)),
+    subtotal_bruto: subtotalBruto,
+    descuento: descAplicado,
+    subtotal_neto: subtotalNeto,
+    aplicar_iva: conIva,
+    tasa_iva: tasa,
+    monto_iva: montoIva,
+    total_orden: totalOrden
+  };
+}
+
 function esFechaISOSimple(valor) {
   const txt = String(valor || '').trim();
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(txt);
@@ -365,7 +421,12 @@ function escaparLike(texto) {
 module.exports = {
   obtenerFechaLocalISO,
   sumarDiasAFechaLocalISO,
+  sumarMesesAFechaLocalISO,
   esFechaISOSimple,
+  esTelefonoValido,
+  TASAS_IVA_VALIDAS,
+  normalizarTasaIva,
+  calcularTotalesOrden,
   esUrlImagenSegura,
   esUrlHttpSegura,
   esPublicIdEvidenciaValido,

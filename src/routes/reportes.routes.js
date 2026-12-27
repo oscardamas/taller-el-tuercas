@@ -4,7 +4,8 @@ const { queryDB } = require('../db');
 const { verificarToken, verificarAdmin } = require('../middleware/auth');
 const {
   esFechaISOSimple,
-  calcularSegundosTotalesServicio
+  calcularSegundosTotalesServicio,
+  calcularTotalesOrden
 } = require('../utils/validators');
 
 const router = express.Router();
@@ -118,6 +119,7 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
       queryDB('SELECT nombre, porcentaje_comision FROM mecanicos WHERE taller_id = $1', [req.tallerId]),
       queryDB(
         `SELECT s.id AS servicio_id, s.fecha, s.diagnostico, s.trabajo_realizado, s.costo_piezas, s.costo_mano_obra,
+                s.descuento, s.aplicar_iva, s.tasa_iva, s.monto_iva,
                 s.estado, s.refacciones, s.creado_por, s.editado_por, s.kilometraje_ingreso, s.mecanico_asignado,
                 s.tiempo_inicio, s.tiempo_segundos, s.porcentaje_comision,
                 COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0) AS total_pagado,
@@ -166,6 +168,8 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
     let totalIngresos = 0;
     let totalPiezas = 0;
     let totalManoObra = 0;
+    let totalDescuentos = 0;
+    let totalIva = 0;
     let totalOrdenesReales = 0;
     let cotizacionesCantidad = 0;
     let cotizacionesMonto = 0;
@@ -201,9 +205,10 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
     const ahoraMs = Date.now();
 
     ordenes.forEach(o => {
-      const piezas = Number(o.costo_piezas) || 0;
-      const obra = Number(o.costo_mano_obra) || 0;
-      const total = piezas + obra;
+      const tot = calcularTotalesOrden(o);
+      const piezas = tot.costo_piezas;
+      const obra = tot.costo_mano_obra;
+      const total = tot.total_orden;
       const pagado = Number(o.total_pagado) || 0;
       const saldo = Math.max(0, total - pagado);
       const est = o.estado || 'En Proceso';
@@ -226,6 +231,8 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         totalOrdenesReales += 1;
         totalPiezas += piezas;
         totalManoObra += obra;
+        totalDescuentos += tot.descuento;
+        totalIva += tot.monto_iva;
         totalIngresos += total;
         totalSaldoPendiente += saldo;
 
@@ -367,6 +374,8 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
         total_ingresos: Number(totalIngresos.toFixed(2)),
         total_piezas: Number(totalPiezas.toFixed(2)),
         total_mano_obra: Number(totalManoObra.toFixed(2)),
+        total_descuentos: Number(totalDescuentos.toFixed(2)),
+        total_iva: Number(totalIva.toFixed(2)),
         total_ordenes: totalOrdenesReales,
         ticket_promedio: Number(ticketPromedio.toFixed(2)),
         cotizaciones_cantidad: cotizacionesCantidad,
@@ -431,7 +440,8 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
           total: Number(rf.total.toFixed(2))
         })),
       ordenes: ordenesDetalle.map(o => {
-        const total = Number(((Number(o.costo_piezas) || 0) + (Number(o.costo_mano_obra) || 0)).toFixed(2));
+        const tot = calcularTotalesOrden(o);
+        const total = tot.total_orden;
         const pagado = Number((Number(o.total_pagado) || 0).toFixed(2));
         return {
           servicio_id: o.servicio_id,
@@ -446,8 +456,12 @@ router.get('/api/reportes/financiero', verificarToken, verificarAdmin, async (re
           placas: o.placas,
           diagnostico: o.diagnostico,
           mecanico_asignado: o.mecanico_asignado || 'Sin asignar',
-          costo_piezas: Number(o.costo_piezas) || 0,
-          costo_mano_obra: Number(o.costo_mano_obra) || 0,
+          costo_piezas: tot.costo_piezas,
+          costo_mano_obra: tot.costo_mano_obra,
+          descuento: tot.descuento,
+          aplicar_iva: tot.aplicar_iva,
+          tasa_iva: tot.tasa_iva,
+          monto_iva: tot.monto_iva,
           total,
           total_pagado: pagado,
           saldo_pendiente: Number(Math.max(0, total - pagado).toFixed(2)),

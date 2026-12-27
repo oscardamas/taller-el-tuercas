@@ -6,6 +6,7 @@ import {
   abrirLightbox,
   cerrarLightbox,
   cerrarModales,
+  abrirModalAyuda,
   registrarHookCierreModales,
   inicializarInteraccionesModales
 } from './ui.js';
@@ -34,6 +35,7 @@ import {
   entrarAlTallerOperativo,
   cambiarModoLogin,
   limpiarAvisoBloqueoLogin,
+  desbloquearCampoLogin,
   iniciarSesion,
   cerrarSesion,
   abrirModalUsuarios,
@@ -48,13 +50,16 @@ import {
   cambiarTabRadar,
   cargarAlertasMantenimiento,
   renderizarAlertasMantenimiento,
+  cambiarPaginaRadarMant,
   marcarAvisoEnviado,
   cargarPostServicio,
   renderizarPostServicio,
+  cambiarPaginaRadarPost,
   marcarSeguimientoEnviado
 } from './alertas.js';
 import {
   cargarFlotillas,
+  cambiarPaginaFlotillas,
   iniciarAltaFlotilla
 } from './flotillas.js';
 import {
@@ -72,6 +77,7 @@ import {
   marcarRangoGastosPersonalizado,
   cargarGastos,
   cargarGastosDebounced,
+  cambiarPaginaGastos,
   abrirModalGasto,
   editarGastoPorId,
   guardarGasto,
@@ -93,6 +99,8 @@ import {
   limpiarClienteSeleccionadoCita,
   guardarCita,
   cambiarEstadoCita,
+  convertirCitaAOrden,
+  cambiarPaginaCitas,
   editarCitaPorId,
   abrirModalReagendarCita,
   confirmarReagendarCita,
@@ -101,6 +109,7 @@ import {
 import {
   abrirModalPagos,
   liquidarSaldoPago,
+  aplicarFiscalDesdePagos,
   registrarNuevoPago,
   eliminarPagoPorId,
   registrarOnPagosActualizados
@@ -117,12 +126,14 @@ import {
 import {
   cargarInventario,
   renderizarTablaInventario,
+  cambiarPaginaInventario,
   abrirModalProductoInventario,
   editarProductoInventarioPorId,
   guardarProductoInventario,
   ajustarCantidadRapidaInventario,
   eliminarProductoInventario,
   agregarRefaccionDesdeInventario,
+  actualizarLimiteCantidadInventario,
   actualizarAvisoStockModal,
   registrarOnRefaccionesActualizadas
 } from './inventario.js';
@@ -190,6 +201,7 @@ import { descargarReporteFinancieroPDF } from './pdf.js';
 import {
   cargarAuditoria,
   cargarAuditoriaDebounced,
+  cambiarPaginaAuditoria,
   descargarRespaldoJSON
 } from './admin.js';
 import {
@@ -234,7 +246,8 @@ registrarOnOnboardingCompletado(entrarAlTallerOperativo);
 registrarOnRefaccionesActualizadas(renderizarRefaccionesFormulario);
 registrarCallbacksServicio({
   recargarClienteActual: recargarClienteYVistaActual,
-  recargarPatio: cargarPatioCompleto
+  recargarPatio: cargarPatioCompleto,
+  recargarCitas: () => cargarCitas(false)
 });
 registrarOnPagosActualizados(async () => {
   if (state.vistaActual === 'vista-estados') {
@@ -332,6 +345,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('login-pass')?.addEventListener('input', limpiarAvisoBloqueoLogin);
 
   // --- FORMULARIOS ---
+  // Desbloquear campo password de login solo al interactuar (bloquea autocompletado silencioso en PCs compartidas)
+  const loginPassEl = document.getElementById('login-pass');
+  loginPassEl?.addEventListener('focus', () => desbloquearCampoLogin(loginPassEl));
+  loginPassEl?.addEventListener('pointerdown', () => desbloquearCampoLogin(loginPassEl));
+
   document.getElementById('form-login')?.addEventListener('submit', iniciarSesion);
   document.getElementById('form-config-taller')?.addEventListener('submit', guardarConfigTaller);
   document.getElementById('form-acceso-directo')?.addEventListener('submit', guardarAccesoDirecto);
@@ -471,6 +489,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // --- PAGOS Y DVI ---
   document.getElementById('btn-pago-liquidar')?.addEventListener('click', liquidarSaldoPago);
+  document.getElementById('btn-aplicar-fiscal-pago')?.addEventListener('click', aplicarFiscalDesdePagos);
   document.getElementById('btn-dvi-pdf')?.addEventListener('click', descargarDviActualPDF);
   document.getElementById('dvi-checklist-contenedor')?.addEventListener('input', (e) => {
     const inp = e.target.closest('.js-dvi-note');
@@ -479,9 +498,10 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('form-dvi')?.addEventListener('change', refrescarEnlaceDVI);
   document.getElementById('dvi-observaciones')?.addEventListener('input', refrescarEnlaceDVI);
 
-  // --- MODAL SERVICIO: REFACCIONES, COSTOS Y EVIDENCIAS ---
+  // --- MODAL SERVICIO: REFACCIONES, COSTOS, IVA Y EVIDENCIAS ---
   document.getElementById('btn-agregar-refaccion')?.addEventListener('click', agregarRefaccionDinamica);
   document.getElementById('btn-agregar-ref-inventario')?.addEventListener('click', agregarRefaccionDesdeInventario);
+  document.getElementById('ref-inv-producto')?.addEventListener('change', actualizarLimiteCantidadInventario);
   document.getElementById('ref-inv-cantidad')?.addEventListener('keyup', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -495,6 +515,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   document.getElementById('srv-costo-obra')?.addEventListener('input', calcularTotalesFormulario);
+  document.getElementById('srv-descuento')?.addEventListener('input', calcularTotalesFormulario);
+  document.getElementById('srv-aplicar-iva')?.addEventListener('change', calcularTotalesFormulario);
+  document.getElementById('srv-tasa-iva')?.addEventListener('change', calcularTotalesFormulario);
   document.getElementById('srv-estado')?.addEventListener('change', actualizarAvisoStockModal);
   document.getElementById('btn-subir-evidencia')?.addEventListener('click', subirEvidenciasSeleccionadas);
 
@@ -518,8 +541,14 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- INVENTARIO ---
   document.getElementById('btn-nuevo-producto-inv')?.addEventListener('click', () => abrirModalProductoInventario());
   document.getElementById('btn-actualizar-inv')?.addEventListener('click', () => cargarInventario(true));
-  document.getElementById('inv-buscar')?.addEventListener('input', renderizarTablaInventario);
-  document.getElementById('inv-filtro-stock')?.addEventListener('change', renderizarTablaInventario);
+  document.getElementById('inv-buscar')?.addEventListener('input', () => {
+    state.invPagina = 1;
+    renderizarTablaInventario();
+  });
+  document.getElementById('inv-filtro-stock')?.addEventListener('change', () => {
+    state.invPagina = 1;
+    renderizarTablaInventario();
+  });
   document.getElementById('inv-tabla-contenedor')?.addEventListener('click', (e) => {
     const btnEdit = e.target.closest('.js-inv-edit');
     if (btnEdit) {
@@ -611,6 +640,9 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'abrir-modal-config':
         abrirModalConfigTaller();
+        break;
+      case 'abrir-modal-ayuda':
+        abrirModalAyuda();
         break;
       case 'cerrar-modales':
         cerrarModales({ cancelado: true });
@@ -717,6 +749,30 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'cita-cambiar-estado':
         cambiarEstadoCita(Number(actionEl.dataset.citaId), actionEl.dataset.nuevoEstado);
+        break;
+      case 'cita-convertir-orden':
+        convertirCitaAOrden(Number(actionEl.dataset.citaId));
+        break;
+      case 'citas-pagina':
+        cambiarPaginaCitas(Number(actionEl.dataset.pagina));
+        break;
+      case 'inv-pagina':
+        cambiarPaginaInventario(Number(actionEl.dataset.pagina));
+        break;
+      case 'gastos-pagina':
+        cambiarPaginaGastos(Number(actionEl.dataset.pagina));
+        break;
+      case 'flotillas-pagina':
+        cambiarPaginaFlotillas(Number(actionEl.dataset.pagina));
+        break;
+      case 'radar-mant-pagina':
+        cambiarPaginaRadarMant(Number(actionEl.dataset.pagina));
+        break;
+      case 'radar-post-pagina':
+        cambiarPaginaRadarPost(Number(actionEl.dataset.pagina));
+        break;
+      case 'auditoria-pagina':
+        cambiarPaginaAuditoria(Number(actionEl.dataset.pagina));
         break;
       case 'cita-reagendar':
         abrirModalReagendarCita(Number(actionEl.dataset.citaId));

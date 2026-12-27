@@ -4,14 +4,19 @@ import {
   obtenerFechaLocalISO,
   obtenerNombreTaller,
   formatearTelefonoWhatsApp,
+  esTelefonoValidoFrontend,
   getValorElemento,
   setValorElemento,
   leerJsonSeguro,
   escapeHtml,
   debounce
 } from './utils.js';
-import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
+import { cerrarModales, confirmarAccion, mostrarToast, renderizarBarraPaginacion } from './ui.js';
 import { poblarSelectMecanicoFormulario } from './mecanicos.js';
+import { cargarExpedienteCompleto, abrirHistorialVehiculo, abrirModalVehiculo } from './clientes.js';
+import { abrirModalServicio } from './servicios.js';
+
+const CITAS_POR_PAGINA = 12;
 
 let citasListSeq = 0;
 let citasSearchSeq = 0;
@@ -184,6 +189,7 @@ export async function cargarCitas(mostrarLoading = true) {
     if (seq !== citasListSeq) return;
     state.citasGlobal = Array.isArray(data.items) ? data.items : [];
     state.citasConteosGlobal = data.conteos || {};
+    state.citasPagina = 1;
     actualizarBadgesCitas(state.citasConteosGlobal);
     actualizarTabsEstadoCitas(state.citasEstadoTab || 'todas');
     renderizarListadoCitas();
@@ -204,6 +210,7 @@ function renderizarListadoCitas() {
 
   const lista = state.citasGlobal || [];
   if (lista.length === 0) {
+    renderizarBarraPaginacion('citas-paginacion', { totalItems: 0 });
     const etiquetaEstado =
       state.citasEstadoTab === 'Cumplida'
         ? 'citas cumplidas'
@@ -221,10 +228,16 @@ function renderizarListadoCitas() {
     return;
   }
 
+  const totalPaginas = Math.max(1, Math.ceil(lista.length / CITAS_POR_PAGINA));
+  const pag = Math.max(1, Math.min(state.citasPagina || 1, totalPaginas));
+  state.citasPagina = pag;
+  const inicioIdx = (pag - 1) * CITAS_POR_PAGINA;
+  const paginaItems = lista.slice(inicioIdx, inicioIdx + CITAS_POR_PAGINA);
+
   const esAdmin = state.rolUsuario === 'admin';
   const hoy = obtenerFechaLocalISO();
 
-  cont.innerHTML = `<div class="citas-grid">${lista
+  cont.innerHTML = `<div class="citas-grid">${paginaItems
     .map((c) => {
       const id = Number(c.id);
       const clsEstado = claseEstadoCita(c.estado);
@@ -243,6 +256,10 @@ function renderizarListadoCitas() {
           ? '<span class="stay-pill stay-urgent">Fecha pasada</span>'
           : '';
 
+      const btnCrearOrden =
+        c.cliente_id && (c.estado === 'Programada' || c.estado === 'Cumplida')
+          ? `<button type="button" class="btn btn-sm" data-action="cita-convertir-orden" data-cita-id="${id}" title="Abrir Nueva Orden prellenada con los datos de esta cita">🔧 Crear Orden</button>`
+          : '';
       const btnCumplida =
         c.estado === 'Programada'
           ? `<button type="button" class="btn btn-sm btn-approve" data-action="cita-cambiar-estado" data-cita-id="${id}" data-nuevo-estado="Cumplida">✅ Cumplida</button>`
@@ -289,6 +306,7 @@ function renderizarListadoCitas() {
           </div>
 
           <div class="cita-card-actions">
+            ${btnCrearOrden}
             ${btnCumplida}
             ${btnNoCumplida}
             ${btnReagendar}
@@ -301,6 +319,79 @@ function renderizarListadoCitas() {
       `;
     })
     .join('')}</div>`;
+
+  renderizarBarraPaginacion('citas-paginacion', {
+    paginaActual: pag,
+    totalPaginas,
+    totalItems: lista.length,
+    inicio: inicioIdx + 1,
+    fin: Math.min(lista.length, inicioIdx + paginaItems.length),
+    dataAction: 'citas-pagina',
+    etiqueta: 'citas'
+  });
+}
+
+export function cambiarPaginaCitas(nuevaPagina) {
+  state.citasPagina = Math.max(1, parseInt(nuevaPagina, 10) || 1);
+  renderizarListadoCitas();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// Conversión directa en 1 clic: Cita -> Nueva Orden prellenada
+export async function convertirCitaAOrden(citaId) {
+  const cita = (state.citasGlobal || []).find((c) => Number(c.id) === Number(citaId));
+  if (!cita) {
+    mostrarToast('Cita no encontrada.', 'warning');
+    return;
+  }
+  if (!cita.cliente_id) {
+    mostrarToast('Esta cita no tiene un cliente vinculado.', 'warning');
+    return;
+  }
+
+  await cargarExpedienteCompleto(cita.cliente_id, false);
+  const vehiculos = Array.isArray(state.clienteDataGlobal?.vehiculos) ? state.clienteDataGlobal.vehiculos : [];
+
+  let vehObjetivo = null;
+  if (cita.vehiculo_id) {
+    vehObjetivo = vehiculos.find((v) => Number(v.id) === Number(cita.vehiculo_id)) || null;
+  }
+  if (!vehObjetivo && cita.placas) {
+    const plLower = String(cita.placas).trim().toLowerCase();
+    vehObjetivo = vehiculos.find((v) => String(v.placas || '').trim().toLowerCase() === plLower) || null;
+  }
+  if (!vehObjetivo && vehiculos.length === 1) {
+    vehObjetivo = vehiculos[0];
+  }
+
+  if (vehObjetivo) {
+    abrirHistorialVehiculo(vehObjetivo.id);
+    abrirModalServicio(vehObjetivo.id, null, {
+      citaId: Number(cita.id),
+      diagnostico: cita.motivo || '',
+      trabajo_realizado: cita.notas ? `Notas de cita #${cita.id}: ${cita.notas}` : '',
+      mecanico_asignado: cita.mecanico_asignado || ''
+    });
+    return;
+  }
+
+  // Si el cliente no tiene vehículo registrado o tiene varios sin especificar, lo llevamos al expediente con guía clara
+  await cargarExpedienteCompleto(cita.cliente_id, true);
+  if (vehiculos.length === 0) {
+    mostrarToast(
+      `El cliente "${cita.cliente_nombre}" aún no tiene vehículo registrado. Regístralo primero para generar la orden.`,
+      'info',
+      5000
+    );
+    abrirModalVehiculo();
+    if (cita.placas) setValorElemento('veh-placas', cita.placas);
+  } else {
+    mostrarToast(
+      'Selecciona el vehículo del cliente en su expediente para crear la orden desde esta cita.',
+      'info',
+      4500
+    );
+  }
 }
 
 // --- MODAL AGENDAR / EDITAR CITA ---
@@ -573,6 +664,11 @@ export async function guardarCita(e) {
     } else {
       payload.cliente_nombre = getValorElemento('cita-nuevo-nombre').trim();
       payload.cliente_telefono = getValorElemento('cita-nuevo-telefono').trim();
+      if (!esTelefonoValidoFrontend(payload.cliente_telefono)) {
+        mostrarToast('Ingresa un teléfono válido de 10 dígitos (ej. 998 123 4567) para el nuevo cliente.', 'warning', 4500);
+        document.getElementById('cita-nuevo-telefono')?.focus();
+        return;
+      }
       payload.cliente_email = getValorElemento('cita-nuevo-email').trim();
       payload.veh_marca = getValorElemento('cita-nuevo-veh-marca').trim();
       payload.veh_modelo = getValorElemento('cita-nuevo-veh-modelo').trim();

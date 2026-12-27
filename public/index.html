@@ -112,13 +112,14 @@
               taller</p>
           </div>
           <div id="login-bloqueo-aviso" class="login-bloqueo-aviso hidden" role="alert"></div>
-          <form id="form-login">
+          <form id="form-login" autocomplete="off">
             <label for="login-user">Usuario</label>
-            <input type="text" id="login-user" name="username" required maxlength="50"
-              placeholder="Usuario de tu taller" autocomplete="username">
+            <input type="text" id="login-user" name="taller_login_user" required maxlength="50"
+              placeholder="Usuario de tu taller" autocomplete="off" autocapitalize="none" spellcheck="false"
+              data-lpignore="true" data-1p-ignore="true">
             <label for="login-pass">Contraseña</label>
-            <input type="password" id="login-pass" name="password" required maxlength="100" placeholder="••••••••"
-              autocomplete="current-password">
+            <input type="password" id="login-pass" name="taller_login_pass" required maxlength="100"
+              placeholder="••••••••" autocomplete="new-password" readonly data-lpignore="true" data-1p-ignore="true">
             <button type="submit" id="btn-login-submit" class="btn btn-lg"
               style="width: 100%; margin-top: 20px;">Acceder a Mi Taller</button>
           </form>
@@ -527,8 +528,8 @@
 
           <div class="nav-section">
             <div class="nav-section-label">Ayuda</div>
-            <a id="link-manual-operativo" href="docs/Manual_Operativo_Sistema_Taller.pdf?v=26" target="_blank"
-              rel="noopener noreferrer" class="nav-item" title="Abrir o descargar Manual Operativo v2.6 en PDF">
+            <a id="link-manual-operativo" href="docs/Manual_Operativo_Sistema_Taller.pdf?v=30" target="_blank"
+              rel="noopener noreferrer" class="nav-item" title="Abrir o descargar Manual Operativo v3.0 en PDF">
               <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
                 stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -606,6 +607,8 @@
               <option value="dark">Oscuro</option>
               <option value="slate">Gris Oscuro</option>
             </select>
+            <button type="button" id="btn-ayuda-topbar" class="btn btn-secondary btn-sm" data-action="abrir-modal-ayuda"
+              title="Manual Operativo PDF, Checklist DVI y Solución de Problemas">📖 Ayuda</button>
             <button type="button" id="btn-home-top" class="btn btn-secondary btn-sm hidden" data-action="navegar"
               data-vista="vista-menu">Inicio</button>
             <button type="button" class="btn btn-sm" data-action="navegar" data-vista="vista-registrar">+ Nuevo
@@ -859,6 +862,23 @@
                 <div class="tile-desc">Nombre, logo, tema predeterminado, % de comisión por defecto y reseñas en Google
                   Maps.</div>
               </button>
+
+              <button type="button" id="tile-ayuda-manuales" class="mosaic-tile tile-slate"
+                data-action="abrir-modal-ayuda">
+                <div class="tile-head">
+                  <div class="tile-icon">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                      stroke-width="1.9">
+                      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                    </svg>
+                  </div>
+                  <span class="tile-badge" style="background: #2563eb;">PDF</span>
+                </div>
+                <div class="tile-title">Ayuda, Manuales y Checklist</div>
+                <div class="tile-desc">Descarga el Manual Operativo actualizado, el Checklist DVI imprimible y consulta
+                  solución de problemas.</div>
+              </button>
             </div>
           </section>
 
@@ -1009,6 +1029,7 @@
 
               <div id="flotillas-kpis" class="kpi-grid kpi-grid-4"></div>
               <div id="flotillas-lista-contenedor" class="results-grid-2"></div>
+              <div id="flotillas-paginacion" class="pagination-bar"></div>
             </div>
           </section>
 
@@ -1054,6 +1075,7 @@
                   </div>
                 </div>
                 <div id="contenedor-alertas" class="results-grid-2" style="margin-top: 16px;"></div>
+                <div id="radar-mant-paginacion" class="pagination-bar"></div>
               </div>
 
               <!-- SUB-PESTAÑA 2: SEGUIMIENTO POST-SERVICIO + GOOGLE MAPS -->
@@ -1080,6 +1102,7 @@
                   WhatsApp.
                 </p>
                 <div id="contenedor-postservicio" class="results-grid-2" style="margin-top: 16px;"></div>
+                <div id="radar-post-paginacion" class="pagination-bar"></div>
               </div>
             </div>
           </section>
@@ -1246,6 +1269,7 @@
               </div>
 
               <div id="inv-tabla-contenedor" class="table-responsive"></div>
+              <div id="inv-paginacion" class="pagination-bar"></div>
             </div>
           </section>
 
@@ -1363,6 +1387,7 @@
 
               <div id="gastos-por-categoria" class="hidden" style="margin-bottom: 14px;"></div>
               <div id="gastos-tabla-contenedor" class="table-responsive"></div>
+              <div id="gastos-paginacion" class="pagination-bar"></div>
             </div>
           </section>
 
@@ -1459,6 +1484,7 @@
               </div>
 
               <div id="citas-lista-contenedor"></div>
+              <div id="citas-paginacion" class="pagination-bar"></div>
             </div>
           </section>
 
@@ -1656,6 +1682,7 @@
               </div>
 
               <div id="auditoria-tabla-contenedor" class="table-responsive"></div>
+              <div id="auditoria-paginacion" class="pagination-bar"></div>
             </div>
           </section>
 
@@ -2137,7 +2164,7 @@
 
         <div class="inv-picker-box">
           <div style="font-size: 0.8rem; font-weight: 700; color: var(--evidence-title); margin-bottom: 6px;">📦
-            Seleccionar producto del Inventario (descuenta stock al pasar a En Proceso)</div>
+            Seleccionar producto del Inventario (valida existencias reales; descuenta stock al pasar a En Proceso)</div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
             <select id="ref-inv-producto" aria-label="Producto del inventario" style="flex: 2.5; min-width: 210px;">
               <option value="">-- Selecciona un producto del inventario --</option>
@@ -2147,6 +2174,7 @@
             <button type="button" id="btn-agregar-ref-inventario" class="btn btn-sm"
               style="background-color: #14b8a6; color: #042f2e;">📦 Agregar</button>
           </div>
+          <small id="ref-inv-disponible-info" style="display: block; font-size: 0.75rem; margin-top: 5px;"></small>
         </div>
 
         <div style="font-size: 0.78rem; color: var(--text-muted); margin: 8px 0 4px 0;">O agrega una refacción externa /
@@ -2174,7 +2202,26 @@
             <input type="number" step="0.01" min="0" id="srv-costo-obra" value="0">
           </div>
           <div>
-            <label for="srv-total-preview">Total Estimado ($)</label>
+            <label for="srv-descuento">Descuento ($)</label>
+            <input type="number" step="0.01" min="0" id="srv-descuento" value="0" placeholder="0.00">
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1.35fr 0.85fr 1fr; gap: 10px; align-items: end; margin-top: 4px;">
+          <div style="display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle);">
+            <input type="checkbox" id="srv-aplicar-iva" style="width: auto; margin: 0;">
+            <label for="srv-aplicar-iva" style="margin: 0; font-size: 0.84rem; cursor: pointer;">🧾 Agregar IVA</label>
+            <select id="srv-tasa-iva" aria-label="Tasa de IVA" style="width: auto; padding: 4px 8px; font-size: 0.8rem; margin: 0 0 0 auto;">
+              <option value="16" selected>16% (General)</option>
+              <option value="8">8% (Frontera)</option>
+            </select>
+          </div>
+          <div>
+            <label for="srv-iva-preview">Monto IVA ($)</label>
+            <input type="text" id="srv-iva-preview" value="$0.00" readonly class="input-readonly-accent">
+          </div>
+          <div>
+            <label for="srv-total-preview">Total Orden ($)</label>
             <input type="text" id="srv-total-preview" value="$0.00" readonly class="input-readonly-success">
           </div>
         </div>
@@ -2399,7 +2446,30 @@
   <div id="modal-pagos" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-pagos-titulo">
     <div class="modal-content" style="max-width: 620px; max-height: 92vh; overflow-y: auto;">
       <h3 id="modal-pagos-titulo">💳 Pagos y Anticipos de la Orden</h3>
-      <div id="pagos-resumen-kpi" class="kpi-grid" style="margin-top: 8px; margin-bottom: 14px;"></div>
+      <div id="pagos-resumen-kpi" class="kpi-grid" style="margin-top: 8px; margin-bottom: 10px;"></div>
+
+      <div id="pagos-fiscal-box" class="report-filters-panel" style="margin-bottom: 12px; padding: 10px 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+          <strong style="font-size: 0.86rem; color: var(--text-strong);">🧾 IVA y Descuento de esta Orden</strong>
+          <span id="pagos-desglose-subtotal" style="font-size: 0.78rem; color: var(--text-muted);"></span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <label class="checkbox-inline" style="margin: 0; font-size: 0.84rem;">
+            <input type="checkbox" id="pago-aplicar-iva" style="width: auto; margin: 0;">
+            <span>Agregar IVA</span>
+          </label>
+          <select id="pago-tasa-iva" aria-label="Tasa de IVA en pagos" style="width: auto; padding: 5px 8px; font-size: 0.82rem; margin: 0;">
+            <option value="16" selected>16% (General)</option>
+            <option value="8">8% (Frontera)</option>
+          </select>
+          <div style="display: flex; align-items: center; gap: 5px;">
+            <label for="pago-descuento" style="margin: 0; font-size: 0.82rem; white-space: nowrap;">Desc. ($):</label>
+            <input type="number" id="pago-descuento" step="0.01" min="0" value="0" placeholder="0.00"
+              style="width: 96px; padding: 5px 8px; font-size: 0.84rem; margin: 0;">
+          </div>
+          <button type="button" id="btn-aplicar-fiscal-pago" class="btn btn-sm" style="margin-left: auto;">Aplicar IVA / Desc.</button>
+        </div>
+      </div>
 
       <form id="form-nuevo-pago" class="report-filters-panel" style="margin-bottom: 14px;">
         <input type="hidden" id="pago-servicio-id">
@@ -2934,6 +3004,12 @@
       <h3 id="confirm-titulo">Confirmar acción</h3>
       <p id="confirm-mensaje" style="font-size: 0.92rem; color: var(--text-main); line-height: 1.5; margin-top: 6px;">
       </p>
+      <div id="confirm-checkbox-wrap" class="hidden" style="margin-top: 12px; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-subtle);">
+        <label class="checkbox-inline" style="margin: 0; font-size: 0.85rem; cursor: pointer; align-items: flex-start;">
+          <input type="checkbox" id="confirm-checkbox" style="width: auto; margin: 3px 8px 0 0;">
+          <span id="confirm-checkbox-label"></span>
+        </label>
+      </div>
       <div id="confirm-input-wrap" class="hidden" style="margin-top: 12px;">
         <label id="confirm-input-label" for="confirm-input" style="margin-top: 0; font-size: 0.82rem; color: var(--kpi-red);">Confirma escribiendo el texto requerido:</label>
         <input type="text" id="confirm-input" autocomplete="off" style="margin-top: 4px;">
@@ -2941,6 +3017,54 @@
       <div class="modal-actions">
         <button type="button" id="btn-confirm-aceptar" class="btn btn-approve">Confirmar</button>
         <button type="button" id="btn-confirm-cancelar" class="btn btn-secondary">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Centro de Ayuda, Manuales y Checklist Imprimible (Visible para Admin y Asistente) -->
+  <div id="modal-ayuda" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-ayuda">
+    <div class="modal-content" style="max-width: 640px; max-height: 92vh; overflow-y: auto;">
+      <h3 id="titulo-modal-ayuda">📖 Centro de Ayuda y Manuales del Taller</h3>
+      <p style="font-size: 0.88rem; color: var(--text-muted); margin-top: 4px;">
+        Documentos operativos listos para consultar, descargar o imprimir para tu equipo de recepción y patio.
+      </p>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 14px 0;">
+        <div class="inv-picker-box" style="margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
+          <div>
+            <strong style="font-size: 0.95rem; color: var(--text-strong);">📘 Manual Operativo v3.0 (PDF)</strong>
+            <p style="font-size: 0.82rem; color: var(--text-muted); margin: 6px 0 0 0; line-height: 1.45;">
+              Guía breve y fácil de entender de cada módulo, flujo diario del taller, solución de problemas frecuentes y tecnologías de seguridad del sistema.
+            </p>
+          </div>
+          <a href="docs/Manual_Operativo_Sistema_Taller.pdf?v=30" target="_blank" rel="noopener noreferrer"
+            class="btn btn-sm" style="text-align: center;">⬇ Abrir / Descargar Manual PDF</a>
+        </div>
+
+        <div class="inv-picker-box" style="margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
+          <div>
+            <strong style="font-size: 0.95rem; color: var(--text-strong);">📋 Checklist DVI de Patio (1 Hoja)</strong>
+            <p style="font-size: 0.82rem; color: var(--text-muted); margin: 6px 0 0 0; line-height: 1.45;">
+              Formato imprimible de una sola hoja con todos los puntos de inspección semáforo para que el mecánico llene en patio y recepción lo capture.
+            </p>
+          </div>
+          <a href="docs/Checklist_Inspeccion_DVI_Patio.pdf?v=25" target="_blank" rel="noopener noreferrer"
+            class="btn btn-secondary btn-sm" style="text-align: center;">🖨️ Descargar Checklist 1 Hoja</a>
+        </div>
+      </div>
+
+      <div class="report-filters-panel" style="margin-top: 10px;">
+        <strong style="font-size: 0.86rem; color: var(--text-strong);">⚡ Respuestas rápidas de uso diario</strong>
+        <ul style="margin: 8px 0 0 18px; padding: 0; font-size: 0.82rem; color: var(--text-muted); line-height: 1.55;">
+          <li><strong>Mecánicos:</strong> Se dan de alta únicamente en <em>⚙️ Configuración Taller → Catálogo de Mecánicos</em> y aparecen automáticamente en todos los menús.</li>
+          <li><strong>IVA y Descuento:</strong> Puedes agregarlos al crear/editar la orden o directamente dentro de <em>💳 Pagos y Anticipos</em> antes de cobrar.</li>
+          <li><strong>Citas a Orden:</strong> Usa el botón <em>🔧 Crear Orden</em> en cualquier cita programada para abrir la orden prellenada en 1 clic.</li>
+          <li><strong>Entrega de vehículos:</strong> Los clientes particulares requieren liquidar su saldo para pasar a <em>Entregado</em>; las cuentas de <em>Flotilla</em> permiten crédito.</li>
+        </ul>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cerrar</button>
       </div>
     </div>
   </div>
@@ -2955,7 +3079,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=36"></script>
+  <script type="module" src="js/main.js?v=37"></script>
 </body>
 
 </html>

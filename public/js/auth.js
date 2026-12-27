@@ -153,6 +153,38 @@ export async function entrarAlTallerOperativo() {
   cargarCitas(false);
 }
 
+function limpiarFormularioLogin() {
+  const form = document.getElementById('form-login');
+  const userEl = document.getElementById('login-user');
+  const passEl = document.getElementById('login-pass');
+  if (form) form.reset();
+  if (userEl) {
+    userEl.value = '';
+    userEl.setAttribute('autocomplete', 'off');
+  }
+  if (passEl) {
+    passEl.value = '';
+    passEl.setAttribute('autocomplete', 'new-password');
+    passEl.readOnly = true;
+  }
+  // Barrido diferido para anular cualquier autocompletado tardío del gestor del navegador en PCs compartidas
+  setTimeout(() => {
+    const overlayVisible = !document.getElementById('login-overlay')?.classList.contains('hidden');
+    if (!overlayVisible) return;
+    if (userEl && document.activeElement !== userEl) userEl.value = '';
+    if (passEl && document.activeElement !== passEl) {
+      passEl.value = '';
+      passEl.readOnly = true;
+    }
+  }, 150);
+}
+
+export function desbloquearCampoLogin(inputEl) {
+  if (inputEl && inputEl.readOnly) {
+    inputEl.readOnly = false;
+  }
+}
+
 export async function verificarSesionActiva() {
   const loginOverlay = document.getElementById('login-overlay');
   const mainContainer = document.getElementById('main-container');
@@ -164,6 +196,7 @@ export async function verificarSesionActiva() {
     saContainer?.classList.add('hidden');
     onbOverlay?.classList.add('hidden');
     if (mainContainer) mainContainer.style.display = 'none';
+    limpiarFormularioLogin();
     finalizarArranqueVisual();
     return;
   }
@@ -356,7 +389,9 @@ export function cerrarSesion(opciones = {}) {
   document.getElementById('login-overlay')?.classList.remove('hidden');
   const mainContainer = document.getElementById('main-container');
   if (mainContainer) mainContainer.style.display = 'none';
+  limpiarFormularioLogin();
   cambiarModoLogin('taller');
+  limpiarFormularioLogin();
   aplicarTema(localStorage.getItem('taller_tema') || 'slate', false);
   finalizarArranqueVisual();
   cargarConfiguracionPublica();

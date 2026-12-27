@@ -4,6 +4,7 @@ import {
   ordenarPorFechaReciente,
   normalizarClaseEstado,
   formatearMoneda,
+  calcularTotalesOrdenFrontend,
   parseEvidencias,
   parseInspeccionDVI,
   contarResumenDVI,
@@ -290,7 +291,8 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
 
   return listaOrdenada
     .map(s => {
-      const totalNum = (Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0);
+      const tot = calcularTotalesOrdenFrontend(s);
+      const totalNum = tot.total_orden;
       const total = totalNum.toFixed(2);
       const pagadoNum = Number(s.total_pagado) || 0;
       const saldoNum = Math.max(0, totalNum - pagadoNum);
@@ -378,7 +380,7 @@ export function renderizarServicios(servicios, vehiculoObj = null) {
           <p><strong>Observaciones:</strong> ${escapeHtml(s.trabajo_realizado || 'Sin comentarios registrados')}</p>
           ${infoProximo}
           ${bloqueEvidencias}
-          <p><strong>Desglose:</strong> Piezas: $${Number(s.costo_piezas).toFixed(2)} | Mano de Obra: $${Number(s.costo_mano_obra).toFixed(2)} ➔ <strong>Total: $${total}</strong>${pagadoNum > 0 ? ` · <span style="color: var(--kpi-green);">Abonado: ${formatearMoneda(pagadoNum)}</span>` : ''}</p>
+          <p><strong>Desglose:</strong> Piezas: $${Number(s.costo_piezas).toFixed(2)} | Mano de Obra: $${Number(s.costo_mano_obra).toFixed(2)}${tot.descuento > 0 ? ` | Desc: -$${tot.descuento.toFixed(2)}` : ''}${tot.aplicar_iva ? ` | IVA (${tot.tasa_iva}%): +$${tot.monto_iva.toFixed(2)}` : ''} ➔ <strong>Total: $${total}</strong>${pagadoNum > 0 ? ` · <span style="color: var(--kpi-green);">Abonado: ${formatearMoneda(pagadoNum)}</span>` : ''}</p>
           <p style="font-size: 0.78rem; color: var(--text-muted); border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 8px; margin-bottom: 0;">
             📝 <strong>Registrado por:</strong> ${textoCreador}${textoEditor}
           </p>
@@ -393,9 +395,17 @@ export async function crearCliente(e) {
   e.preventDefault();
   const btn = document.querySelector('#form-cliente button[type="submit"]');
   if (btn) btn.disabled = true;
+  const telefono = getValorElemento('cli-telefono').trim();
+  const digitosTel = telefono.replace(/\D/g, '');
+  if (digitosTel.length < 10 || digitosTel.length > 15 || /^(\d)\1+$/.test(digitosTel)) {
+    mostrarToast('Ingresa un teléfono válido de 10 dígitos (ej. 998 123 4567) para WhatsApp y seguimientos.', 'warning', 4500);
+    document.getElementById('cli-telefono')?.focus();
+    if (btn) btn.disabled = false;
+    return;
+  }
   const data = {
     nombre: getValorElemento('cli-nombre').trim(),
-    telefono: getValorElemento('cli-telefono').trim(),
+    telefono,
     email: getValorElemento('cli-email').trim(),
     notas: getValorElemento('cli-notas').trim(),
     es_flotilla: Boolean(document.getElementById('cli-es-flotilla')?.checked),
@@ -462,9 +472,17 @@ export async function guardarEdicionCliente(e) {
   const btn = document.querySelector('#form-edit-cliente button[type="submit"]');
   if (btn) btn.disabled = true;
   const id = getValorElemento('edit-cli-id');
+  const telefono = getValorElemento('edit-cli-telefono').trim();
+  const digitosTel = telefono.replace(/\D/g, '');
+  if (digitosTel.length < 10 || digitosTel.length > 15 || /^(\d)\1+$/.test(digitosTel)) {
+    mostrarToast('Ingresa un teléfono válido de 10 dígitos (ej. 998 123 4567) para WhatsApp y seguimientos.', 'warning', 4500);
+    document.getElementById('edit-cli-telefono')?.focus();
+    if (btn) btn.disabled = false;
+    return;
+  }
   const data = {
     nombre: getValorElemento('edit-cli-nombre').trim(),
-    telefono: getValorElemento('edit-cli-telefono').trim(),
+    telefono,
     email: getValorElemento('edit-cli-email').trim(),
     notas: getValorElemento('edit-cli-notas').trim(),
     es_flotilla: Boolean(document.getElementById('edit-cli-es-flotilla')?.checked),

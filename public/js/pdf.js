@@ -7,6 +7,7 @@ import {
   obtenerFechaLocalISO,
   ordenarPorFechaReciente,
   formatearMoneda,
+  calcularTotalesOrdenFrontend,
   parseRefacciones,
   parseEvidencias,
   esUrlImagenSegura,
@@ -84,7 +85,8 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
 
   const esCotizacion = servicio.estado === 'Cotización';
   const tituloDoc = esCotizacion ? 'COTIZACION DE SERVICIO' : 'NOTA DE SERVICIO AUTOMOTRIZ';
-  const total = (Number(servicio.costo_piezas) + Number(servicio.costo_mano_obra)).toFixed(2);
+  const totSrv = calcularTotalesOrdenFrontend(servicio);
+  const total = totSrv.total_orden.toFixed(2);
   const atendidoPor = servicio.editado_por || servicio.creado_por || 'Personal Autorizado';
   const mecanicoAsignado = String(servicio.mecanico_asignado || '').trim();
   const kmMostrar = Number(servicio.kilometraje_ingreso) || Number(vehiculo.kilometraje) || 0;
@@ -205,6 +207,12 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
     filas.push(['Refacciones y Consumibles (General)', formatearMoneda(servicio.costo_piezas)]);
   }
   filas.push(['Mano de Obra Especializada', formatearMoneda(servicio.costo_mano_obra)]);
+  if (totSrv.descuento > 0) {
+    filas.push(['Descuento Aplicado', `-${formatearMoneda(totSrv.descuento)}`]);
+  }
+  if (totSrv.aplicar_iva) {
+    filas.push([`IVA (${totSrv.tasa_iva}%)`, formatearMoneda(totSrv.monto_iva)]);
+  }
 
   doc.autoTable({
     startY: cursorY,
@@ -344,7 +352,9 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
 
   const prefijo = esCotizacion ? 'Cotizacion' : 'Nota_Servicio';
   const nombreLimpio = String(state.clienteDataGlobal.nombre || 'Cliente').replace(/[^a-zA-Z0-9_-]+/g, '_');
-  doc.save(`${prefijo}_${Number(servicio.id)}_${nombreLimpio}.pdf`);
+  const archivoNota = `${prefijo}_${Number(servicio.id)}_${nombreLimpio}.pdf`;
+  doc.save(archivoNota);
+  mostrarToast(`PDF "${archivoNota}" descargado correctamente.`, 'success', 3200);
 }
 
 export async function descargarHistorialVehiculoPDF(vehiculo) {
@@ -404,7 +414,7 @@ export async function descargarHistorialVehiculoPDF(vehiculo) {
 
   let totalInvertido = 0;
   const filas = servicios.map(s => {
-    const total = (Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0);
+    const total = calcularTotalesOrdenFrontend(s).total_orden;
     if (s.estado !== 'Cotización') totalInvertido += total;
     return [
       s.fecha || '',
@@ -438,7 +448,9 @@ export async function descargarHistorialVehiculoPDF(vehiculo) {
   doc.setTextColor(255, 69, 0);
   doc.text(`Total Invertido (sin cotizaciones): ${formatearMoneda(totalInvertido)} MXN`, 202, yFin, { align: 'right' });
 
-  doc.save(`Historial_${String(vehiculo.placas || 'Auto').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`);
+  const archivoHist = `Historial_${String(vehiculo.placas || 'Auto').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
+  doc.save(archivoHist);
+  mostrarToast(`PDF "${archivoHist}" descargado correctamente.`, 'success', 3200);
 }
 
 export function imprimirNotaClasica(servicio) {
@@ -448,7 +460,8 @@ export function imprimirNotaClasica(servicio) {
   }
 
   const vehiculo = (state.clienteDataGlobal.vehiculos || []).find(v => Number(v.id) === Number(servicio.vehiculo_id)) || {};
-  const total = (Number(servicio.costo_piezas) + Number(servicio.costo_mano_obra)).toFixed(2);
+  const totSrv = calcularTotalesOrdenFrontend(servicio);
+  const total = totSrv.total_orden.toFixed(2);
   const atendidoPor = escapeHtml(servicio.editado_por || servicio.creado_por || 'Personal Autorizado');
   const mecanicoAsignado = escapeHtml(String(servicio.mecanico_asignado || '').trim());
   const nombreTallerHtml = escapeHtml(obtenerNombreTaller().toUpperCase());
@@ -472,6 +485,12 @@ export function imprimirNotaClasica(servicio) {
     filasTabla += `<tr><td>🔧 Refacciones y Consumibles (General)</td><td style="text-align: right;">$${Number(servicio.costo_piezas).toFixed(2)}</td></tr>`;
   }
   filasTabla += `<tr><td>🛠️ Mano de Obra Especializada</td><td style="text-align: right;">$${Number(servicio.costo_mano_obra).toFixed(2)}</td></tr>`;
+  if (totSrv.descuento > 0) {
+    filasTabla += `<tr><td>🏷️ Descuento Aplicado</td><td style="text-align: right;">-$${totSrv.descuento.toFixed(2)}</td></tr>`;
+  }
+  if (totSrv.aplicar_iva) {
+    filasTabla += `<tr><td>🧾 IVA (${totSrv.tasa_iva}%)</td><td style="text-align: right;">$${totSrv.monto_iva.toFixed(2)}</td></tr>`;
+  }
 
   const bloqueProximoServicio = servicio.proximo_servicio_fecha
     ? `<div style="background: #fffbeb; border: 1px solid #f59e0b; padding: 10px; border-radius: 6px; margin-top: 15px; font-size: 13px;">
@@ -770,7 +789,9 @@ export async function descargarReporteFinancieroPDF() {
     margin: { left: 14, right: 14 }
   });
 
-  doc.save(`Reporte_Taller_${f.desde || 'todo'}_a_${f.hasta || 'hoy'}.pdf`);
+  const archivoRep = `Reporte_Taller_${f.desde || 'todo'}_a_${f.hasta || 'hoy'}.pdf`;
+  doc.save(archivoRep);
+  mostrarToast(`Reporte PDF "${archivoRep}" descargado correctamente.`, 'success', 3200);
 }
 
 // Estado de Cuenta PDF para Clientes Corporativos / Flotillas (o cualquier cliente)
@@ -856,7 +877,7 @@ export async function descargarEstadoCuentaClientePDF(cliente) {
   const filas = [];
   (cliente.vehiculos || []).forEach(v => {
     ordenarPorFechaReciente(v.servicios || []).forEach(s => {
-      const total = (Number(s.costo_piezas) || 0) + (Number(s.costo_mano_obra) || 0);
+      const total = calcularTotalesOrdenFrontend(s).total_orden;
       const pagado = Number(s.total_pagado) || 0;
       const saldo = Math.max(0, total - pagado);
       filas.push([
@@ -884,7 +905,9 @@ export async function descargarEstadoCuentaClientePDF(cliente) {
   });
 
   const nombreLimpio = String(cliente.nombre || 'Cliente').replace(/[^a-zA-Z0-9_-]+/g, '_');
-  doc.save(`Estado_Cuenta_${nombreLimpio}_${obtenerFechaLocalISO()}.pdf`);
+  const archivoEC = `Estado_Cuenta_${nombreLimpio}_${obtenerFechaLocalISO()}.pdf`;
+  doc.save(archivoEC);
+  mostrarToast(`Estado de cuenta PDF "${archivoEC}" descargado correctamente.`, 'success', 3200);
 }
 
 // Reporte PDF de Inspección Digital Multipunto (DVI tipo Semáforo)
@@ -1011,5 +1034,7 @@ export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo
     doc.text(lines, 14, yObs + 5);
   }
 
-  doc.save(`Inspeccion_DVI_Orden_${Number(servicio.id)}_${String(vehiculo?.placas || 'Auto').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`);
+  const archivoDvi = `Inspeccion_DVI_Orden_${Number(servicio.id)}_${String(vehiculo?.placas || 'Auto').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
+  doc.save(archivoDvi);
+  mostrarToast(`Inspección DVI PDF "${archivoDvi}" descargada correctamente.`, 'success', 3200);
 }

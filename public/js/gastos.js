@@ -10,9 +10,10 @@ import {
   escapeCSV,
   debounce
 } from './utils.js';
-import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
+import { cerrarModales, confirmarAccion, mostrarToast, renderizarBarraPaginacion } from './ui.js';
 
 let gastosReqSeq = 0;
+const GASTOS_POR_PAGINA = 20;
 
 function esAdmin() {
   return state.rolUsuario === 'admin';
@@ -147,6 +148,7 @@ export async function cargarGastos() {
 
     state.gastosGlobal = Array.isArray(data.items) ? data.items : [];
     state.gastosResumenGlobal = data.resumen || null;
+    state.gastosPagina = 1;
     renderizarVistaGastos(data.resumen || {}, Array.isArray(data.por_categoria) ? data.por_categoria : []);
   } catch (err) {
     if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
@@ -228,14 +230,28 @@ function renderizarVistaGastos(resumen, porCategoria) {
   }
 
   if (!tablaCont) return;
+  renderizarTablaGastos();
+}
+
+function renderizarTablaGastos() {
+  const tablaCont = document.getElementById('gastos-tabla-contenedor');
+  if (!tablaCont) return;
+  const admin = esAdmin();
 
   if (!state.gastosGlobal || state.gastosGlobal.length === 0) {
+    renderizarBarraPaginacion('gastos-paginacion', { totalItems: 0 });
     tablaCont.innerHTML =
       '<p style="color: var(--text-muted); font-size: 0.9rem; padding: 14px 0;">No hay gastos registrados con los filtros seleccionados. Haz clic en <strong>"+ Registrar Gasto"</strong> para agregar el primero.</p>';
     return;
   }
 
-  const filas = state.gastosGlobal
+  const totalPaginas = Math.max(1, Math.ceil(state.gastosGlobal.length / GASTOS_POR_PAGINA));
+  const pag = Math.max(1, Math.min(state.gastosPagina || 1, totalPaginas));
+  state.gastosPagina = pag;
+  const inicioIdx = (pag - 1) * GASTOS_POR_PAGINA;
+  const paginaItems = state.gastosGlobal.slice(inicioIdx, inicioIdx + GASTOS_POR_PAGINA);
+
+  const filas = paginaItems
     .map(g => {
       const ordenTag = g.servicio_id
         ? `<span class="badge badge-En-Proceso">Orden #${Number(g.servicio_id)}</span>`
@@ -315,6 +331,22 @@ function renderizarVistaGastos(resumen, porCategoria) {
       <tbody>${filas}</tbody>
     </table>
   `;
+
+  renderizarBarraPaginacion('gastos-paginacion', {
+    paginaActual: pag,
+    totalPaginas,
+    totalItems: state.gastosGlobal.length,
+    inicio: inicioIdx + 1,
+    fin: Math.min(state.gastosGlobal.length, inicioIdx + paginaItems.length),
+    dataAction: 'gastos-pagina',
+    etiqueta: 'gastos'
+  });
+}
+
+export function cambiarPaginaGastos(nuevaPagina) {
+  state.gastosPagina = Math.max(1, parseInt(nuevaPagina, 10) || 1);
+  renderizarTablaGastos();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 export async function abrirModalGasto(gasto = null) {

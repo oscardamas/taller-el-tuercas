@@ -2,6 +2,9 @@ import { state } from './state.js';
 import { fetchSeguro } from './api.js';
 import { formatearMoneda, leerJsonSeguro, escapeHtml } from './utils.js';
 import { navegarA } from './navigation.js';
+import { renderizarBarraPaginacion } from './ui.js';
+
+const FLOTILLAS_POR_PAGINA = 12;
 
 export async function cargarFlotillas() {
   const cont = document.getElementById('flotillas-lista-contenedor');
@@ -57,12 +60,19 @@ export function renderizarVistaFlotillas() {
   if (!cont) return;
 
   if (lista.length === 0) {
+    renderizarBarraPaginacion('flotillas-paginacion', { totalItems: 0 });
     cont.innerHTML =
       '<p style="color: var(--text-muted); font-size: 0.9rem; padding: 10px 0;">Aún no hay cuentas de flotilla registradas. Presiona <strong>"➕ Nueva Flotilla"</strong> o activa el modo flotilla al editar un cliente.</p>';
     return;
   }
 
-  cont.innerHTML = lista
+  const totalPaginas = Math.max(1, Math.ceil(lista.length / FLOTILLAS_POR_PAGINA));
+  const pag = Math.max(1, Math.min(state.flotillasPagina || 1, totalPaginas));
+  state.flotillasPagina = pag;
+  const inicioIdx = (pag - 1) * FLOTILLAS_POR_PAGINA;
+  const paginaItems = lista.slice(inicioIdx, inicioIdx + FLOTILLAS_POR_PAGINA);
+
+  cont.innerHTML = paginaItems
     .map(f => {
       const limite = Number(f.limite_credito) || 0;
       const saldo = Number(f.saldo_pendiente) || 0;
@@ -101,6 +111,22 @@ export function renderizarVistaFlotillas() {
       `;
     })
     .join('');
+
+  renderizarBarraPaginacion('flotillas-paginacion', {
+    paginaActual: pag,
+    totalPaginas,
+    totalItems: lista.length,
+    inicio: inicioIdx + 1,
+    fin: Math.min(lista.length, inicioIdx + paginaItems.length),
+    dataAction: 'flotillas-pagina',
+    etiqueta: 'flotillas'
+  });
+}
+
+export function cambiarPaginaFlotillas(nuevaPagina) {
+  state.flotillasPagina = Math.max(1, parseInt(nuevaPagina, 10) || 1);
+  renderizarVistaFlotillas();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 export function iniciarAltaFlotilla() {

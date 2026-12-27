@@ -167,6 +167,40 @@ export function debounce(fn, esperaMs = 250) {
   };
 }
 
+export function esTelefonoValidoFrontend(telefonoRaw) {
+  const digitos = String(telefonoRaw || '').replace(/\D/g, '');
+  return digitos.length >= 10 && digitos.length <= 15 && !/^(\d)\1+$/.test(digitos);
+}
+
+export function calcularTotalesOrdenFrontend(s = {}) {
+  const piezas = Math.max(0, Number(s.costo_piezas) || 0);
+  const obra = Math.max(0, Number(s.costo_mano_obra) || 0);
+  const subtotalBruto = Number((piezas + obra).toFixed(2));
+  const descRaw = Math.max(0, Number(s.descuento) || 0);
+  const descuento = Number(Math.min(subtotalBruto, descRaw).toFixed(2));
+  const subtotalNeto = Number(Math.max(0, subtotalBruto - descuento).toFixed(2));
+  const aplicarIva = s.aplicar_iva === true || Number(s.aplicar_iva) === 1 || String(s.aplicar_iva) === '1' ? 1 : 0;
+  const tasaIva = Number(s.tasa_iva) === 8 ? 8 : 16;
+  const montoIva =
+    aplicarIva
+      ? s.monto_iva !== undefined && s.monto_iva !== null && Number(s.monto_iva) >= 0
+        ? Number(Number(s.monto_iva).toFixed(2))
+        : Number(((subtotalNeto * tasaIva) / 100).toFixed(2))
+      : 0;
+  const totalOrden = Number((subtotalNeto + montoIva).toFixed(2));
+  return {
+    costo_piezas: Number(piezas.toFixed(2)),
+    costo_mano_obra: Number(obra.toFixed(2)),
+    subtotal_bruto: subtotalBruto,
+    descuento,
+    subtotal_neto: subtotalNeto,
+    aplicar_iva: aplicarIva,
+    tasa_iva: tasaIva,
+    monto_iva: montoIva,
+    total_orden: totalOrden
+  };
+}
+
 export function formatearTelefonoWhatsApp(telefonoRaw) {
   const codigoPais = String(state.configTallerGlobal.codigo_pais_whatsapp || '52').replace(/\D/g, '') || '52';
   const soloNumeros = String(telefonoRaw || '').replace(/\D/g, '');
@@ -193,7 +227,8 @@ export function generarEnlaceWhatsApp(alerta) {
 export function generarEnlaceWhatsAppCotizacion(servicio, cliente, vehiculo) {
   const telefonoFinal = formatearTelefonoWhatsApp(cliente.telefono);
   const refs = parseRefacciones(servicio.refacciones);
-  const total = (Number(servicio.costo_piezas) + Number(servicio.costo_mano_obra)).toFixed(2);
+  const tot = calcularTotalesOrdenFrontend(servicio);
+  const total = tot.total_orden.toFixed(2);
 
   let desglose = '';
   if (refs.length > 0) {
@@ -207,12 +242,17 @@ export function generarEnlaceWhatsAppCotizacion(servicio, cliente, vehiculo) {
     desglose = `• Refacciones: $${Number(servicio.costo_piezas).toFixed(2)}`;
   }
 
+  const lineaDesc = tot.descuento > 0 ? `🏷️ *Descuento:* -$${tot.descuento.toFixed(2)}\n` : '';
+  const lineaIva = tot.aplicar_iva ? `🧾 *IVA (${tot.tasa_iva}%):* $${tot.monto_iva.toFixed(2)}\n` : '';
+
   const mensaje =
     `Hola *${cliente.nombre}*, te enviamos la cotización de *${obtenerNombreTaller()}* 🔧\n\n` +
     `🚗 *Vehículo:* ${vehiculo.marca || ''} ${vehiculo.modelo || ''} (${vehiculo.anio || ''}) — Placas: *${vehiculo.placas || 'N/A'}*\n` +
     `📋 *Motivo:* ${servicio.diagnostico}\n\n` +
     (desglose ? `*Refacciones:*\n${desglose}\n` : '') +
     `🛠️ *Mano de Obra:* $${Number(servicio.costo_mano_obra).toFixed(2)}\n` +
+    lineaDesc +
+    lineaIva +
     `💰 *TOTAL ESTIMADO: $${total} MXN*\n\n` +
     `¿Autorizas que iniciemos con el trabajo?`;
 
@@ -221,11 +261,12 @@ export function generarEnlaceWhatsAppCotizacion(servicio, cliente, vehiculo) {
 
 export function generarEnlaceWhatsAppListo(item) {
   const telefonoFinal = formatearTelefonoWhatsApp(item.cliente_telefono);
-  const total = (Number(item.costo_piezas) + Number(item.costo_mano_obra)).toFixed(2);
+  const tot = calcularTotalesOrdenFrontend(item);
+  const total = tot.total_orden.toFixed(2);
   const mensaje =
     `Hola *${item.cliente_nombre}*, te avisamos de *${obtenerNombreTaller()}* 🚗✅\n\n` +
     `Tu *${item.marca || ''} ${item.modelo || ''} (${item.anio || ''})* con placas *${item.placas || 'N/A'}* ya está *listo para recoger*.\n` +
-    `💰 *Total del servicio:* $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN\n\n` +
+    `💰 *Total del servicio:* $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN${tot.aplicar_iva ? ` (IVA ${tot.tasa_iva}% incluido)` : ''}\n\n` +
     `¡Te esperamos en el taller!`;
   return `https://wa.me/${telefonoFinal}?text=${encodeURIComponent(mensaje)}`;
 }
