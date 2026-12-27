@@ -50,6 +50,24 @@ const SQL_EVIDENCIAS_COUNT = `(LENGTH(COALESCE(s.evidencias, '')) - LENGTH(REPLA
 const SQL_TOTAL_PAGADO = `COALESCE((SELECT SUM(p.monto) FROM pagos_servicio p WHERE p.servicio_id = s.id AND p.taller_id = s.taller_id), 0)`;
 const SQL_TIENE_DVI = `CASE WHEN s.inspeccion_dvi IS NOT NULL AND TRIM(s.inspeccion_dvi) != '' THEN 1 ELSE 0 END`;
 const SQL_TOTAL_ORDEN_EXPR = `(CASE WHEN (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - COALESCE(s.descuento, 0)) > 0 THEN (COALESCE(s.costo_piezas, 0) + COALESCE(s.costo_mano_obra, 0) - COALESCE(s.descuento, 0)) ELSE 0 END + COALESCE(s.monto_iva, 0))`;
+const SQL_SALDO_TOTAL_CLIENTE = `COALESCE((
+  SELECT SUM(
+    CASE
+      WHEN (
+        (CASE WHEN (COALESCE(s2.costo_piezas, 0) + COALESCE(s2.costo_mano_obra, 0) - COALESCE(s2.descuento, 0)) > 0 THEN (COALESCE(s2.costo_piezas, 0) + COALESCE(s2.costo_mano_obra, 0) - COALESCE(s2.descuento, 0)) ELSE 0 END + COALESCE(s2.monto_iva, 0))
+        - COALESCE((SELECT SUM(p2.monto) FROM pagos_servicio p2 WHERE p2.servicio_id = s2.id AND p2.taller_id = s2.taller_id), 0)
+      ) > 0
+      THEN (
+        (CASE WHEN (COALESCE(s2.costo_piezas, 0) + COALESCE(s2.costo_mano_obra, 0) - COALESCE(s2.descuento, 0)) > 0 THEN (COALESCE(s2.costo_piezas, 0) + COALESCE(s2.costo_mano_obra, 0) - COALESCE(s2.descuento, 0)) ELSE 0 END + COALESCE(s2.monto_iva, 0))
+        - COALESCE((SELECT SUM(p2.monto) FROM pagos_servicio p2 WHERE p2.servicio_id = s2.id AND p2.taller_id = s2.taller_id), 0)
+      )
+      ELSE 0
+    END
+  )
+  FROM servicios s2
+  JOIN vehiculos v2 ON s2.vehiculo_id = v2.id
+  WHERE s2.taller_id = s.taller_id AND v2.cliente_id = c.id AND s2.estado != 'Cotización'
+), 0)`;
 
 // Catálogo oficial de mecánicos activos del taller actual (única fuente para menús desplegables y filtros)
 router.get('/api/mecanicos/lista', verificarToken, verificarTaller, async (req, res) => {
@@ -891,10 +909,13 @@ router.delete('/api/servicios/:id', verificarToken, verificarAdmin, async (req, 
         if (eliminarGastos) {
           await tx.exec('DELETE FROM gastos_taller WHERE servicio_id = $1 AND taller_id = $2', [srvId, req.tallerId]);
         } else {
-          await tx.exec('UPDATE gastos_taller SET servicio_id = NULL WHERE servicio_id = $1 AND taller_id = $2', [
-            srvId,
-            req.tallerId
-          ]);
+          // Desvincula completamente de la orden y del vehículo para que cuente como Gasto General puro
+          await tx.exec(
+            `UPDATE gastos_taller
+             SET servicio_id = NULL, vehiculo_id = NULL, vehiculo_referencia = ''
+             WHERE servicio_id = $1 AND taller_id = $2`,
+            [srvId, req.tallerId]
+          );
         }
       }
       await tx.exec('DELETE FROM servicios WHERE id = $1 AND taller_id = $2', [srvId, req.tallerId]);
@@ -1104,7 +1125,9 @@ router.get('/api/servicios/patio/tablero', verificarToken, verificarTaller, asyn
                 ${SQL_TOTAL_PAGADO} AS total_pagado,
                 ${SQL_TIENE_DVI} AS tiene_dvi,
                 v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas, v.kilometraje,
-                c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.es_flotilla
+                c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono,
+                c.es_flotilla, c.limite_credito, c.dias_credito,
+                ${SQL_SALDO_TOTAL_CLIENTE} AS saldo_total_flotilla
          FROM servicios s
          JOIN vehiculos v ON s.vehiculo_id = v.id
          JOIN clientes c ON v.cliente_id = c.id
@@ -1135,6 +1158,9 @@ router.get('/api/servicios/patio/tablero', verificarToken, verificarTaller, asyn
       total_pagado: Number((Number(row.total_pagado) || 0).toFixed(2)),
       tiene_dvi: Number(row.tiene_dvi) === 1,
       es_flotilla: Number(row.es_flotilla) === 1,
+      limite_credito: Number(row.limite_credito) || 0,
+      dias_credito: Number(row.dias_credito) || 0,
+      saldo_total_flotilla: Number((Number(row.saldo_total_flotilla) || 0).toFixed(2)),
       tiempo_segundos: Math.max(0, Number(row.tiempo_segundos) || 0)
     }));
 
@@ -1217,7 +1243,9 @@ router.get('/api/servicios/estado/:estado', verificarToken, verificarTaller, asy
            ${SQL_TOTAL_PAGADO} AS total_pagado,
            ${SQL_TIENE_DVI} AS tiene_dvi,
            v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placas, v.kilometraje,
-           c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.es_flotilla
+           c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono,
+           c.es_flotilla, c.limite_credito, c.dias_credito,
+           ${SQL_SALDO_TOTAL_CLIENTE} AS saldo_total_flotilla
     FROM servicios s
     JOIN vehiculos v ON s.vehiculo_id = v.id
     JOIN clientes c ON v.cliente_id = c.id
@@ -1231,6 +1259,9 @@ router.get('/api/servicios/estado/:estado', verificarToken, verificarTaller, asy
       total_pagado: Number((Number(row.total_pagado) || 0).toFixed(2)),
       tiene_dvi: Number(row.tiene_dvi) === 1,
       es_flotilla: Number(row.es_flotilla) === 1,
+      limite_credito: Number(row.limite_credito) || 0,
+      dias_credito: Number(row.dias_credito) || 0,
+      saldo_total_flotilla: Number((Number(row.saldo_total_flotilla) || 0).toFixed(2)),
       tiempo_segundos: Math.max(0, Number(row.tiempo_segundos) || 0)
     }));
 

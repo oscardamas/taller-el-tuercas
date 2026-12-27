@@ -13,7 +13,19 @@ import {
   esUrlImagenSegura,
   escapeHtml
 } from './utils.js';
-import { mostrarToast } from './ui.js';
+import { confirmarAccion, mostrarToast } from './ui.js';
+
+async function confirmarYGuardarPDF(doc, { titulo = 'Descargar PDF', descripcion = '', nombreArchivo = 'Documento.pdf' } = {}) {
+  const confirmado = await confirmarAccion({
+    titulo: `📄 ${titulo}`,
+    mensaje: `${descripcion ? `${descripcion}\n` : ''}Archivo: ${nombreArchivo}\n\n¿Deseas descargar este PDF ahora?`,
+    textoConfirmar: '⬇ Descargar PDF'
+  });
+  if (!confirmado) return false;
+  doc.save(nombreArchivo);
+  mostrarToast(`PDF "${nombreArchivo}" descargado correctamente.`, 'success', 4500);
+  return true;
+}
 
 // Limpia caracteres fuera de ISO-8859-1 (em-dash, emojis) que jsPDF Helvetica no puede renderizar
 function limpiarTextoPDF(valor) {
@@ -353,8 +365,11 @@ export async function descargarNotaPDF(servicio, vehiculoObj = null) {
   const prefijo = esCotizacion ? 'Cotizacion' : 'Nota_Servicio';
   const nombreLimpio = String(state.clienteDataGlobal.nombre || 'Cliente').replace(/[^a-zA-Z0-9_-]+/g, '_');
   const archivoNota = `${prefijo}_${Number(servicio.id)}_${nombreLimpio}.pdf`;
-  doc.save(archivoNota);
-  mostrarToast(`PDF "${archivoNota}" descargado correctamente.`, 'success', 3200);
+  await confirmarYGuardarPDF(doc, {
+    titulo: esCotizacion ? `Descargar Cotización #${Number(servicio.id)}` : `Descargar Nota de Servicio #${Number(servicio.id)}`,
+    descripcion: `Cliente: ${state.clienteDataGlobal.nombre} · Total: $${Number(total).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN`,
+    nombreArchivo: archivoNota
+  });
 }
 
 export async function descargarHistorialVehiculoPDF(vehiculo) {
@@ -449,8 +464,11 @@ export async function descargarHistorialVehiculoPDF(vehiculo) {
   doc.text(`Total Invertido (sin cotizaciones): ${formatearMoneda(totalInvertido)} MXN`, 202, yFin, { align: 'right' });
 
   const archivoHist = `Historial_${String(vehiculo.placas || 'Auto').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
-  doc.save(archivoHist);
-  mostrarToast(`PDF "${archivoHist}" descargado correctamente.`, 'success', 3200);
+  await confirmarYGuardarPDF(doc, {
+    titulo: `Descargar Historial de ${vehiculo.marca} ${vehiculo.modelo}`,
+    descripcion: `Placas: ${vehiculo.placas} · ${servicios.length} orden(es) en historial`,
+    nombreArchivo: archivoHist
+  });
 }
 
 export function imprimirNotaClasica(servicio) {
@@ -793,8 +811,11 @@ export async function descargarReporteFinancieroPDF() {
   });
 
   const archivoRep = `Reporte_Taller_${f.desde || 'todo'}_a_${f.hasta || 'hoy'}.pdf`;
-  doc.save(archivoRep);
-  mostrarToast(`Reporte PDF "${archivoRep}" descargado correctamente.`, 'success', 3200);
+  await confirmarYGuardarPDF(doc, {
+    titulo: 'Descargar Reporte Financiero PDF',
+    descripcion: `Periodo: ${f.desde || 'Inicio'} a ${f.hasta || 'Hoy'} · Ingresos: ${formatearMoneda(r.total_ingresos)}`,
+    nombreArchivo: archivoRep
+  });
 }
 
 // Estado de Cuenta PDF para Clientes Corporativos / Flotillas (o cualquier cliente)
@@ -909,8 +930,11 @@ export async function descargarEstadoCuentaClientePDF(cliente) {
 
   const nombreLimpio = String(cliente.nombre || 'Cliente').replace(/[^a-zA-Z0-9_-]+/g, '_');
   const archivoEC = `Estado_Cuenta_${nombreLimpio}_${obtenerFechaLocalISO()}.pdf`;
-  doc.save(archivoEC);
-  mostrarToast(`Estado de cuenta PDF "${archivoEC}" descargado correctamente.`, 'success', 3200);
+  await confirmarYGuardarPDF(doc, {
+    titulo: `Descargar Estado de Cuenta — ${cliente.nombre}`,
+    descripcion: `Facturado: ${formatearMoneda(resumen.total_facturado)} · Saldo pendiente: ${formatearMoneda(resumen.saldo_pendiente)}`,
+    nombreArchivo: archivoEC
+  });
 }
 
 // Reporte PDF de Inspección Digital Multipunto (DVI tipo Semáforo)
@@ -1038,8 +1062,11 @@ export async function descargarInspeccionDVIPDF(dvi, servicio, cliente, vehiculo
   }
 
   const archivoDvi = `Inspeccion_DVI_Orden_${Number(servicio.id)}_${String(vehiculo?.placas || 'Auto').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
-  doc.save(archivoDvi);
-  mostrarToast(`Inspección DVI PDF "${archivoDvi}" descargada correctamente.`, 'success', 3200);
+  await confirmarYGuardarPDF(doc, {
+    titulo: `Descargar Inspección DVI — Orden #${Number(servicio.id)}`,
+    descripcion: `Vehículo: ${vehiculo?.marca || ''} ${vehiculo?.modelo || ''} (${vehiculo?.placas || 'N/A'})`,
+    nombreArchivo: archivoDvi
+  });
 }
 
 // Reporte PDF formal de Comisiones a Pagar por Mecánico (sin monto de refacciones)
@@ -1230,8 +1257,11 @@ export async function descargarReporteComisionesMecanicoPDF({
 
   const slugMec = String(esIndividual ? mecanico : 'Todos_Mecanicos').replace(/[^a-zA-Z0-9_-]+/g, '_');
   const archivoCom = `Comision_${slugMec}_${desde || 'inicio'}_a_${hasta || 'hoy'}.pdf`;
-  doc.save(archivoCom);
-  mostrarToast(`Recibo de comisiones PDF "${archivoCom}" descargado correctamente.`, 'success', 3200);
+  await confirmarYGuardarPDF(doc, {
+    titulo: esIndividual ? `Descargar Comisión — ${mecanico}` : 'Descargar Comisiones de Mecánicos',
+    descripcion: `Periodo: ${desde || 'Inicio'} a ${hasta || 'Hoy'} · Total comisión: ${formatearMoneda(totalComision)}`,
+    nombreArchivo: archivoCom
+  });
 }
 
 // Impresión directa de Recibo / Desglose de Comisiones por Mecánico (sin refacciones, compatible CSP estricta)

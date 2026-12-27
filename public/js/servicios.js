@@ -555,13 +555,30 @@ export async function guardarServicio(e) {
       if (saldoEntrega > 0.009) {
         const limCred = Number(state.clienteDataGlobal?.limite_credito) || 0;
         const diasCred = Number(state.clienteDataGlobal?.dias_credito) || 0;
-        const infoCred =
-          limCred > 0 ? ` (Límite autorizado: ${formatearMoneda(limCred)}${diasCred > 0 ? ` · ${diasCred} días` : ''})` : '';
-        const okCredito = await confirmarAccion({
-          titulo: '🏢 Entregar Flotilla a Crédito',
-          mensaje: `Esta orden de la flotilla "${state.clienteDataGlobal.nombre}" tiene un saldo pendiente de ${formatearMoneda(saldoEntrega)} (Total: ${formatearMoneda(totCalculado)} · Pagado: ${formatearMoneda(pagadoPrev)})${infoCred}. Se registrará como entregada a crédito corporativo. ¿Confirmas continuar?`,
-          textoConfirmar: 'Sí, entregar a crédito'
-        });
+        const saldoCuentaActual = Number(state.clienteDataGlobal?.resumen_cuenta?.saldo_pendiente) || 0;
+        const saldoPrevOrden =
+          srvPrev && srvPrev.estado !== 'Cotización'
+            ? Math.max(0, calcularTotalesOrdenFrontend(srvPrev).total_orden - pagadoPrev)
+            : 0;
+        const saldoProyectadoFlotilla = Number(
+          Math.max(saldoEntrega, saldoCuentaActual - saldoPrevOrden + saldoEntrega).toFixed(2)
+        );
+        const excedeLimite = limCred > 0 && saldoProyectadoFlotilla > limCred + 0.009;
+        const exceso = Number(Math.max(0, saldoProyectadoFlotilla - limCred).toFixed(2));
+        const plazoTxt = diasCred > 0 ? ` · ${diasCred} días` : '';
+
+        const okCredito = excedeLimite
+          ? await confirmarAccion({
+              titulo: '⚠️ Límite de Crédito Excedido — Entrega de Flotilla',
+              mensaje: `ATENCIÓN: La flotilla "${state.clienteDataGlobal.nombre}" excede su límite de crédito autorizado.\n\n• Saldo de esta orden: ${formatearMoneda(saldoEntrega)} (Total: ${formatearMoneda(totCalculado)} · Pagado: ${formatearMoneda(pagadoPrev)})\n• Saldo total acumulado de la flotilla: ${formatearMoneda(saldoProyectadoFlotilla)}\n• Límite autorizado: ${formatearMoneda(limCred)}${plazoTxt}\n• Exceso sobre el límite: +${formatearMoneda(exceso)}\n\nPuedes cancelar para registrar un abono primero, o confirmar si autorizas entregar el vehículo excediendo el crédito.`,
+              textoConfirmar: 'Autorizar entrega excediendo crédito',
+              peligroso: true
+            })
+          : await confirmarAccion({
+              titulo: '🏢 Entregar Flotilla a Crédito',
+              mensaje: `Esta orden de la flotilla "${state.clienteDataGlobal.nombre}" tiene un saldo pendiente de ${formatearMoneda(saldoEntrega)} (Total: ${formatearMoneda(totCalculado)} · Pagado: ${formatearMoneda(pagadoPrev)}).${limCred > 0 ? `\nSaldo acumulado de flotilla: ${formatearMoneda(saldoProyectadoFlotilla)} de ${formatearMoneda(limCred)} autorizados${plazoTxt}.` : ''}\nSe registrará como entregada a crédito corporativo. ¿Confirmas continuar?`,
+              textoConfirmar: 'Sí, entregar a crédito'
+            });
         if (!okCredito) return;
       }
     }

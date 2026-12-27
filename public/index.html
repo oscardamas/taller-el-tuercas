@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=41">
+  <link rel="stylesheet" href="style.css?v=42">
   <script src="js/boot.js?v=36"></script>
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
@@ -1011,7 +1011,9 @@
               <line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
             <input type="search" id="topbar-quick-search" name="topbar_quick_search" aria-label="Búsqueda rápida global"
-              maxlength="60" placeholder="Búsqueda rápida: placas, VIN, cliente, RFC...">
+              autocomplete="off" maxlength="60" placeholder="Búsqueda rápida: placas, VIN, cliente, RFC...">
+            <div id="topbar-search-dropdown" class="topbar-search-dropdown hidden" role="listbox"
+              aria-label="Sugerencias de búsqueda rápida"></div>
           </form>
 
           <div id="user-menu" class="topbar-actions">
@@ -3556,7 +3558,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=42"></script>
+  <script type="module" src="js/main.js?v=43"></script>
 </body>
 
 </html>

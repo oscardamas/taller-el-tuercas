@@ -98,6 +98,7 @@ import {
   buscarClientesParaCitaDebounced,
   seleccionarClienteParaCita,
   sincronizarVehiculoCitaSelect,
+  sincronizarEstadoSiReagendadaEnEdicion,
   limpiarClienteSeleccionadoCita,
   guardarCita,
   cambiarEstadoCita,
@@ -158,6 +159,8 @@ import {
 } from './servicios.js';
 import {
   buscarClienteOmnicanal,
+  buscarSugerenciasGlobalDebounced,
+  ocultarSugerenciasGlobal,
   cargarExpedienteCompleto,
   recargarClienteYVistaActual,
   abrirHistorialVehiculo,
@@ -540,6 +543,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- BÚSQUEDA OMNICANAL Y FLOTILLAS ---
   document.getElementById('form-topbar-search')?.addEventListener('submit', (e) => {
     e.preventDefault();
+    ocultarSugerenciasGlobal();
     const topInput = document.getElementById('topbar-quick-search');
     const q = (topInput?.value || '').trim();
     if (!q) {
@@ -550,6 +554,25 @@ document.addEventListener('DOMContentLoaded', () => {
     if (mainInput) mainInput.value = q;
     navegarA('vista-buscar');
     buscarClienteOmnicanal();
+  });
+  const topSearchInput = document.getElementById('topbar-quick-search');
+  if (topSearchInput) {
+    topSearchInput.addEventListener('input', buscarSugerenciasGlobalDebounced);
+    topSearchInput.addEventListener('focus', () => {
+      if (topSearchInput.value.trim().length >= 2) {
+        buscarSugerenciasGlobalDebounced();
+      }
+    });
+    topSearchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        ocultarSugerenciasGlobal();
+      }
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#form-topbar-search')) {
+      ocultarSugerenciasGlobal();
+    }
   });
   document.getElementById('btn-buscar')?.addEventListener('click', buscarClienteOmnicanal);
   document.getElementById('input-buscar-telefono')?.addEventListener('keyup', (e) => {
@@ -613,6 +636,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('cita-filtro-buscar')?.addEventListener('input', cargarCitasDebounced);
   document.getElementById('cita-buscar-cliente')?.addEventListener('input', buscarClientesParaCitaDebounced);
   document.getElementById('cita-vehiculo-select')?.addEventListener('change', sincronizarVehiculoCitaSelect);
+  document.getElementById('cita-fecha')?.addEventListener('change', sincronizarEstadoSiReagendadaEnEdicion);
+  document.getElementById('cita-hora')?.addEventListener('change', sincronizarEstadoSiReagendadaEnEdicion);
 
   // --- PAGOS Y DVI ---
   document.getElementById('btn-pago-liquidar')?.addEventListener('click', liquidarSaldoPago);
@@ -804,6 +829,26 @@ document.addEventListener('DOMContentLoaded', () => {
         const cliId = Number(actionEl.dataset.clienteId);
         const vehId = Number(actionEl.dataset.vehiculoId);
         if (cliId && vehId) irDirectoAHistorialVehiculo(cliId, vehId);
+        break;
+      }
+      case 'topbar-ir-cliente':
+        ocultarSugerenciasGlobal();
+        cargarExpedienteCompleto(Number(actionEl.dataset.clienteId), true);
+        break;
+      case 'topbar-ir-vehiculo':
+        ocultarSugerenciasGlobal();
+        irDirectoAHistorialVehiculo(
+          Number(actionEl.dataset.clienteId),
+          Number(actionEl.dataset.vehiculoId)
+        );
+        break;
+      case 'topbar-ver-todos': {
+        ocultarSugerenciasGlobal();
+        const qTop = (document.getElementById('topbar-quick-search')?.value || '').trim();
+        const mainIn = document.getElementById('input-buscar-telefono');
+        if (mainIn && qTop) mainIn.value = qTop;
+        navegarA('vista-buscar');
+        buscarClienteOmnicanal();
         break;
       }
       case 'editar-servicio': {

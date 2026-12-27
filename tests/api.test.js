@@ -2597,3 +2597,134 @@ test('Regresión pruebas de campo: rechazo CP 00000 y RFC genérico, Cache-Contr
   assert.equal(busqSinGuion.status, 200);
   assert.ok(busqSinGuion.data.some((c) => c.id === cliFlot2.data.id));
 });
+
+test('Hallazgos campo ronda 2: cita No cumplida reagendada vuelve a Programada, saldo flotilla en patio y gasto conservado pasa a Gasto General', async () => {
+  // 1. Cita "No cumplida" editada a nueva fecha/hora vuelve automáticamente a Programada
+  const cli = await reqJson('/api/clientes', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      nombre: 'Flotilla Limite QA',
+      telefono: '9987650011',
+      es_flotilla: true,
+      limite_credito: 2000,
+      dias_credito: 15
+    }
+  });
+  assert.equal(cli.status, 200);
+
+  const v1 = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Ford', modelo: 'Transit', anio: 2023, placas: 'PRB-2701', kilometraje: 22000 }
+  });
+  const v2 = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Ford', modelo: 'Ranger', anio: 2024, placas: 'PRB-2702', kilometraje: 9000 }
+  });
+  assert.equal(v1.status, 200);
+  assert.equal(v2.status, 200);
+
+  const cita = await reqJson('/api/citas', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      tipo_cliente: 'existente',
+      cliente_id: cli.data.id,
+      vehiculo_id: v1.data.id,
+      fecha: '2026-12-27',
+      hora: '10:00',
+      motivo: 'Afinación mayor'
+    }
+  });
+  assert.equal(cita.status, 201);
+
+  const marcarNoCump = await reqJson(`/api/citas/${cita.data.id}/estado`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { estado: 'No cumplida' }
+  });
+  assert.equal(marcarNoCump.status, 200);
+
+  // Al editar fecha/hora en PUT /api/citas/:id sin cambiar estado manual, se reactiva a Programada
+  const editReag = await reqJson(`/api/citas/${cita.data.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      fecha: '2026-12-28',
+      hora: '15:00',
+      motivo: 'Afinación mayor',
+      estado: 'No cumplida'
+    }
+  });
+  assert.equal(editReag.status, 200);
+  assert.equal(editReag.data.estado, 'Programada');
+  assert.equal(editReag.data.reactivada, true);
+
+  // 2. Flotilla con límite $2,000 y dos órdenes que suman $2,300 -> patio/tablero devuelve limite_credito=2000 y saldo_total_flotilla=2300
+  const s1 = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: v1.data.id, diagnostico: 'Frenos', estado: 'Completado', costo_mano_obra: 1300 }
+  });
+  const s2 = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: v2.data.id, diagnostico: 'Suspensión', estado: 'Completado', costo_mano_obra: 1000 }
+  });
+  assert.equal(s1.status, 200);
+  assert.equal(s2.status, 200);
+
+  const tablero = await reqJson('/api/servicios/patio/tablero', { token: adminToken });
+  assert.equal(tablero.status, 200);
+  const itemS1 = tablero.data.activos.find((a) => Number(a.servicio_id) === Number(s1.data.id));
+  assert.ok(itemS1);
+  assert.equal(itemS1.limite_credito, 2000);
+  assert.equal(itemS1.saldo_total_flotilla, 2300);
+
+  // 3. Gasto ligado a una orden desechable: al borrar orden conservando gasto (eliminar_gastos=0), pasa a Gasto General puro (NO Vinculados)
+  const v3 = await reqJson('/api/vehiculos', {
+    method: 'POST',
+    token: adminToken,
+    body: { cliente_id: cli.data.id, marca: 'Nissan', modelo: 'March', anio: 2021, placas: 'PRB-2703', kilometraje: 35000 }
+  });
+  assert.equal(v3.status, 200);
+  const sDes = await reqJson('/api/servicios', {
+    method: 'POST',
+    token: adminToken,
+    body: { vehiculo_id: v3.data.id, diagnostico: 'Orden desechable QA', estado: 'En Proceso', costo_mano_obra: 300 }
+  });
+  assert.equal(sDes.status, 200);
+  const gDes = await reqJson('/api/gastos', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      categoria: 'Insumos y Consumibles',
+      concepto: 'Spray limpiador desechable QA',
+      motivo: 'Insumo usado en orden desechable QA',
+      monto: 120,
+      servicio_id: sDes.data.id
+    }
+  });
+  assert.equal(gDes.status, 200);
+  assert.equal(gDes.data.gasto.vehiculo_id, v3.data.id);
+
+  const delSinBorrarGasto = await reqJson(`/api/servicios/${sDes.data.id}?eliminar_gastos=0`, {
+    method: 'DELETE',
+    token: adminToken
+  });
+  assert.equal(delSinBorrarGasto.status, 200);
+
+  const gGenerales = await reqJson('/api/gastos?tipo=generales&q=limpiador', { token: adminToken });
+  assert.equal(gGenerales.status, 200);
+  const gConservado = gGenerales.data.items.find((g) => Number(g.id) === Number(gDes.data.id));
+  assert.ok(gConservado, 'El gasto conservado debe aparecer en Gastos Generales');
+  assert.equal(gConservado.es_vinculado, false);
+  assert.equal(gConservado.servicio_id, null);
+  assert.equal(gConservado.vehiculo_id, null);
+
+  const gVinculados = await reqJson('/api/gastos?tipo=vinculados&q=limpiador', { token: adminToken });
+  assert.equal(gVinculados.status, 200);
+  assert.equal(gVinculados.data.items.some((g) => Number(g.id) === Number(gDes.data.id)), false);
+});

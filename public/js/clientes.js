@@ -16,7 +16,8 @@ import {
   generarEnlaceWhatsAppCotizacion,
   tieneTelefonoValidoWA,
   validarRFCFiscalFrontend,
-  validarCodigoPostalFiscalFrontend
+  validarCodigoPostalFiscalFrontend,
+  debounce
 } from './utils.js';
 import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
 import { navegarA } from './navigation.js';
@@ -66,6 +67,92 @@ export function descargarEstadoCuentaActualPDF() {
 }
 
 let busquedaClienteSeq = 0;
+let topbarSearchSeq = 0;
+
+function normalizarClaveBusqueda(txt) {
+  return String(txt || '').toLowerCase().replace(/[\s-]+/g, '').trim();
+}
+
+export function ocultarSugerenciasGlobal() {
+  const drop = document.getElementById('topbar-search-dropdown');
+  if (drop) {
+    drop.classList.add('hidden');
+    drop.innerHTML = '';
+  }
+}
+
+async function ejecutarSugerenciasGlobal() {
+  const input = document.getElementById('topbar-quick-search');
+  const drop = document.getElementById('topbar-search-dropdown');
+  if (!input || !drop) return;
+
+  const q = input.value.trim();
+  if (q.length < 2) {
+    ocultarSugerenciasGlobal();
+    return;
+  }
+
+  const seq = ++topbarSearchSeq;
+  drop.classList.remove('hidden');
+  drop.innerHTML = '<div class="topbar-search-empty">Buscando coincidencias...</div>';
+
+  try {
+    const res = await fetchSeguro(`/api/clientes/buscar?q=${encodeURIComponent(q)}`);
+    if (seq !== topbarSearchSeq) return;
+    if (!res.ok) {
+      ocultarSugerenciasGlobal();
+      return;
+    }
+    const clientes = await leerJsonSeguro(res);
+    if (seq !== topbarSearchSeq) return;
+
+    const lista = Array.isArray(clientes) ? clientes : [];
+    if (lista.length === 0) {
+      drop.innerHTML = `<div class="topbar-search-empty">Sin coincidencias para "${escapeHtml(q)}".</div>`;
+      return;
+    }
+
+    const claveQ = normalizarClaveBusqueda(q);
+    const itemsHtml = lista
+      .slice(0, 6)
+      .map((c) => {
+        const vehs = Array.isArray(c.vehiculos) ? c.vehiculos : [];
+        const vehsHtml = vehs
+          .slice(0, 4)
+          .map((v) => {
+            const plNorm = normalizarClaveBusqueda(v.placas);
+            const vinNorm = normalizarClaveBusqueda(v.vin);
+            const esMatch =
+              Boolean(claveQ) &&
+              ((plNorm && plNorm.includes(claveQ)) ||
+                (vinNorm && vinNorm.includes(claveQ)) ||
+                `${v.marca || ''} ${v.modelo || ''}`.toLowerCase().includes(q.toLowerCase()));
+            return `<button type="button" class="topbar-search-veh ${esMatch ? 'is-match' : ''}" data-action="topbar-ir-vehiculo" data-cliente-id="${Number(c.id)}" data-vehiculo-id="${Number(v.id)}">🚘 ${escapeHtml(v.marca)} ${escapeHtml(v.modelo)} · <strong>${escapeHtml(v.placas)}</strong>${esMatch ? ' ✓' : ''}</button>`;
+          })
+          .join('');
+
+        return `
+          <div class="topbar-search-group">
+            <button type="button" class="topbar-search-client" data-action="topbar-ir-cliente" data-cliente-id="${Number(c.id)}">
+              <span><strong>${Number(c.es_flotilla) === 1 ? '🏢 ' : '👤 '}${escapeHtml(c.nombre)}</strong></span>
+              <span class="topbar-search-sub">📞 ${escapeHtml(c.telefono)}${c.rfc ? ` · ${escapeHtml(c.rfc)}` : ''}</span>
+            </button>
+            ${vehsHtml ? `<div class="topbar-search-vehs">${vehsHtml}</div>` : ''}
+          </div>
+        `;
+      })
+      .join('');
+
+    drop.innerHTML = `
+      ${itemsHtml}
+      <button type="button" class="topbar-search-all" data-action="topbar-ver-todos">🔍 Ver todos los resultados de "${escapeHtml(q)}"</button>
+    `;
+  } catch (err) {
+    if (seq === topbarSearchSeq) ocultarSugerenciasGlobal();
+  }
+}
+
+export const buscarSugerenciasGlobalDebounced = debounce(ejecutarSugerenciasGlobal, 220);
 
 export async function buscarClienteOmnicanal() {
   const seq = ++busquedaClienteSeq;

@@ -429,7 +429,7 @@ router.put('/api/citas/:id', verificarToken, verificarTaller, async (req, res) =
     const id = parseEnteroPositivo(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID de cita inválido.' });
 
-    await withTransaction(async (tx) => {
+    const editRes = await withTransaction(async (tx) => {
       const existenteRows = await tx.query('SELECT * FROM citas WHERE id = $1 AND taller_id = $2', [
         id,
         req.tallerId
@@ -446,7 +446,12 @@ router.put('/api/citas/:id', verificarToken, verificarTaller, async (req, res) =
       const motivo = limpiarTexto(req.body.motivo ?? actual.motivo, 500);
       const mecanico = limpiarTexto(req.body.mecanico_asignado ?? actual.mecanico_asignado, 120);
       const notas = limpiarTexto(req.body.notas ?? actual.notas, 800);
-      const estado = ESTADOS_CITA_VALIDOS.includes(req.body.estado) ? req.body.estado : actual.estado;
+      let estado = ESTADOS_CITA_VALIDOS.includes(req.body.estado) ? req.body.estado : actual.estado;
+      const cambioFechaOHora = fecha !== String(actual.fecha || '').trim() || hora !== String(actual.hora || '').trim();
+      const reactivadaPorReagendo = actual.estado === 'No cumplida' && cambioFechaOHora && estado === 'No cumplida';
+      if (reactivadaPorReagendo) {
+        estado = 'Programada';
+      }
       const envioVehiculoId = req.body.vehiculo_id !== undefined;
       let vehiculoId = envioVehiculoId ? parseEnteroPositivo(req.body.vehiculo_id) : actual.vehiculo_id;
       let vehiculoDesc = limpiarTexto(req.body.vehiculo_desc ?? actual.vehiculo_desc, 180);
@@ -502,17 +507,48 @@ router.put('/api/citas/:id', verificarToken, verificarTaller, async (req, res) =
         excluirId: id
       });
 
+      const nextVeces = reactivadaPorReagendo
+        ? (parseInt(actual.veces_reagendada, 10) || 0) + 1
+        : parseInt(actual.veces_reagendada, 10) || 0;
+      const fechaAnterior = reactivadaPorReagendo ? actual.fecha : actual.fecha_anterior || '';
+      const horaAnterior = reactivadaPorReagendo ? actual.hora : actual.hora_anterior || '';
+
       await tx.exec(
         `UPDATE citas
          SET fecha = $1, hora = $2, motivo = $3, mecanico_asignado = $4,
              notas = $5, estado = $6, vehiculo_id = $7, vehiculo_desc = $8,
-             placas = $9, editado_por = $10
-         WHERE id = $11 AND taller_id = $12`,
-        [fecha, hora, motivo, mecanicoValidado, notas, estado, vehiculoId, vehiculoDesc, placas, req.usuario?.username || 'sistema', id, req.tallerId]
+             placas = $9, fecha_anterior = $10, hora_anterior = $11,
+             veces_reagendada = $12, editado_por = $13
+         WHERE id = $14 AND taller_id = $15`,
+        [
+          fecha,
+          hora,
+          motivo,
+          mecanicoValidado,
+          notas,
+          estado,
+          vehiculoId,
+          vehiculoDesc,
+          placas,
+          fechaAnterior,
+          horaAnterior,
+          nextVeces,
+          req.usuario?.username || 'sistema',
+          id,
+          req.tallerId
+        ]
       );
+      return { estado, reactivadaPorReagendo };
     });
 
-    res.json({ id, message: 'Cita actualizada correctamente.' });
+    res.json({
+      id,
+      estado: editRes.estado,
+      reactivada: editRes.reactivadaPorReagendo,
+      message: editRes.reactivadaPorReagendo
+        ? 'Cita reagendada y activada nuevamente como Programada.'
+        : 'Cita actualizada correctamente.'
+    });
   } catch (err) {
     if (err.statusCode) {
       return res.status(err.statusCode).json({ error: err.message });
@@ -533,7 +569,7 @@ router.put('/api/citas/:id/estado', verificarToken, verificarTaller, async (req,
       return res.status(400).json({ error: 'Estado de cita no válido.' });
     }
 
-    await withTransaction(async (tx) => {
+    const editRes = await withTransaction(async (tx) => {
       const existe = await tx.query(
         'SELECT id, fecha, hora, mecanico_asignado, notas FROM citas WHERE id = $1 AND taller_id = $2',
         [id, req.tallerId]

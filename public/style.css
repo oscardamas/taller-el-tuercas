@@ -4718,6 +4718,119 @@ html.auth-checking #login-overlay {
   border-top: 1px solid var(--border);
 }
 
+#confirm-mensaje {
+  white-space: pre-line;
+  line-height: 1.5;
+}
+
+.topbar-search {
+  position: relative;
+}
+
+.topbar-search-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  min-width: 340px;
+  max-height: 380px;
+  overflow-y: auto;
+  background: var(--bg-modal);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  z-index: 980;
+  padding: 6px;
+}
+
+.topbar-search-group {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 2px 6px 2px;
+}
+
+.topbar-search-group:last-of-type {
+  border-bottom: none;
+}
+
+.topbar-search-client {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 9px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-strong);
+  font-family: inherit;
+  font-size: 0.84rem;
+}
+
+.topbar-search-client:hover {
+  background: var(--bg-subtle);
+}
+
+.topbar-search-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.topbar-search-vehs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px 8px 4px 8px;
+}
+
+.topbar-search-veh {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-soft);
+  color: var(--text-main);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 0.75rem;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.topbar-search-veh:hover,
+.topbar-search-veh.is-match {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+.topbar-search-all {
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 0 0 8px 8px;
+  font-family: inherit;
+}
+
+.topbar-search-all:hover {
+  background: var(--accent-soft);
+}
+
+.topbar-search-empty {
+  padding: 12px 10px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
 input[type="number"][step="0.01"]::-webkit-outer-spin-button,
 input[type="number"][step="0.01"]::-webkit-inner-spin-button {
   -webkit-appearance: none;

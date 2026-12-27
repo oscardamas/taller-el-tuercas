@@ -280,11 +280,28 @@ export async function avanzarEstadoPatio(servicioId, nuevoEstado, pedirConfirmac
     nuevoEstado === 'Entregado' && Boolean(orden?.es_flotilla) && saldoOrden > 0.009;
 
   if (esEntregaFlotillaConSaldo) {
-    const okCredito = await confirmarAccion({
-      titulo: '🏢 Entregar Flotilla a Crédito',
-      mensaje: `La orden #${Number(servicioId)} pertenece a la flotilla "${orden.cliente_nombre || 'Empresa'}" y tiene un saldo pendiente de ${formatearMoneda(saldoOrden)} (Total: ${formatearMoneda(totalOrden)} · Abonado: ${formatearMoneda(pagadoOrden)}). El vehículo se entregará a crédito corporativo y el adeudo permanecerá en su estado de cuenta. ¿Confirmas la entrega a crédito?`,
-      textoConfirmar: 'Sí, entregar a crédito'
-    });
+    const limiteCred = Number(orden?.limite_credito) || 0;
+    const diasCred = Number(orden?.dias_credito) || 0;
+    const saldoAcumBase = Number(orden?.saldo_total_flotilla) || 0;
+    const saldoTotalFlotilla = Number(
+      (orden?.estado === 'Cotización' ? saldoAcumBase + saldoOrden : Math.max(saldoAcumBase, saldoOrden)).toFixed(2)
+    );
+    const excedeLimite = limiteCred > 0 && saldoTotalFlotilla > limiteCred + 0.009;
+    const exceso = Number(Math.max(0, saldoTotalFlotilla - limiteCred).toFixed(2));
+    const plazoTxt = diasCred > 0 ? ` · ${diasCred} días` : '';
+
+    const okCredito = excedeLimite
+      ? await confirmarAccion({
+          titulo: '⚠️ Límite de Crédito Excedido — Entrega de Flotilla',
+          mensaje: `ATENCIÓN: La flotilla "${orden.cliente_nombre || 'Empresa'}" excede su límite de crédito autorizado.\n\n• Saldo de esta orden #${Number(servicioId)}: ${formatearMoneda(saldoOrden)} (Total: ${formatearMoneda(totalOrden)} · Abonado: ${formatearMoneda(pagadoOrden)})\n• Saldo total acumulado de la flotilla: ${formatearMoneda(saldoTotalFlotilla)}\n• Límite de crédito autorizado: ${formatearMoneda(limiteCred)}${plazoTxt}\n• Exceso sobre el límite: +${formatearMoneda(exceso)}\n\nPuedes cancelar para registrar un abono antes de entregar, o confirmar si autorizas entregar el vehículo excediendo el límite.`,
+          textoConfirmar: 'Autorizar entrega excediendo crédito',
+          peligroso: true
+        })
+      : await confirmarAccion({
+          titulo: '🏢 Entregar Flotilla a Crédito',
+          mensaje: `La orden #${Number(servicioId)} pertenece a la flotilla "${orden.cliente_nombre || 'Empresa'}" y tiene un saldo pendiente de ${formatearMoneda(saldoOrden)} (Total: ${formatearMoneda(totalOrden)} · Abonado: ${formatearMoneda(pagadoOrden)}).${limiteCred > 0 ? `\nSaldo acumulado de flotilla: ${formatearMoneda(saldoTotalFlotilla)} de ${formatearMoneda(limiteCred)} autorizados${plazoTxt}.` : ''}\nEl vehículo se entregará a crédito corporativo y el adeudo permanecerá en su estado de cuenta. ¿Confirmas la entrega a crédito?`,
+          textoConfirmar: 'Sí, entregar a crédito'
+        });
     if (!okCredito) return;
   } else if (pedirConfirmacion) {
     const ok = await confirmarAccion({
@@ -385,11 +402,14 @@ export function renderizarTableroKanban() {
           item.estado === 'Completado' && !item.es_flotilla && saldo > 0.009;
         const entregaCreditoFlotilla =
           item.estado === 'Completado' && Boolean(item.es_flotilla) && saldo > 0.009;
+        const limiteCredCard = Number(item.limite_credito) || 0;
+        const saldoFlotCard = Number(item.saldo_total_flotilla) || saldo;
+        const excedeCreditoCard = entregaCreditoFlotilla && limiteCredCard > 0 && saldoFlotCard > limiteCredCard + 0.009;
 
         const btnSiguiente = bloqueadoPorSaldo
           ? `<button type="button" class="btn btn-sm btn-secondary" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}" data-stop-propagation="true" title="Liquida el saldo pendiente (${formatearMoneda(saldo)}) antes de pasar a Entregado. Solo Flotillas / Empresas pueden entregarse con saldo pendiente.">🔒 Liquidar saldo</button>`
           : accionSig
-            ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}" data-stop-propagation="true" ${entregaCreditoFlotilla ? `title="Entrega corporativa a crédito con saldo pendiente de ${formatearMoneda(saldo)}"` : ''}>${entregaCreditoFlotilla ? '🚗 Entregar (Crédito)' : accionSig.etiqueta}</button>`
+            ? `<button type="button" class="btn btn-sm ${excedeCreditoCard ? 'btn-danger' : accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}" data-stop-propagation="true" ${entregaCreditoFlotilla ? `title="${excedeCreditoCard ? `Atención: excede límite de crédito (${formatearMoneda(saldoFlotCard)} / ${formatearMoneda(limiteCredCard)})` : `Entrega corporativa a crédito con saldo pendiente de ${formatearMoneda(saldo)}`}"` : ''}>${excedeCreditoCard ? '⚠️ Entregar (Excede crédito)' : entregaCreditoFlotilla ? '🚗 Entregar (Crédito)' : accionSig.etiqueta}</button>`
             : '';
 
         return `
@@ -570,10 +590,13 @@ function renderizarListaEstadoPatio(lista, estado) {
       const urlWaListo = esCompletado ? generarEnlaceWhatsAppListo(item) : '';
       const bloqueadoPorSaldo = esCompletado && !item.es_flotilla && saldo > 0.009;
       const entregaCreditoFlotilla = esCompletado && Boolean(item.es_flotilla) && saldo > 0.009;
+      const limiteCredItem = Number(item.limite_credito) || 0;
+      const saldoFlotItem = Number(item.saldo_total_flotilla) || saldo;
+      const excedeCreditoItem = entregaCreditoFlotilla && limiteCredItem > 0 && saldoFlotItem > limiteCredItem + 0.009;
       const btnAccionLista = bloqueadoPorSaldo
         ? `<button type="button" class="btn btn-sm btn-secondary" data-action="abrir-pagos" data-servicio-id="${Number(item.servicio_id)}" title="Liquida el saldo pendiente (${formatearMoneda(saldo)}) antes de entregar.">🔒 Liquidar saldo</button>`
         : accionSig
-          ? `<button type="button" class="btn btn-sm ${accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}">${entregaCreditoFlotilla ? '🚗 Entregar a Crédito ➔ Entregado' : `${accionSig.etiqueta} ➔ ${accionSig.siguiente}`}</button>`
+          ? `<button type="button" class="btn btn-sm ${excedeCreditoItem ? 'btn-danger' : accionSig.clase}" data-action="avanzar-estado-patio" data-servicio-id="${Number(item.servicio_id)}" data-nuevo-estado="${escapeHtml(accionSig.siguiente)}">${excedeCreditoItem ? '⚠️ Entregar (Excede crédito)' : entregaCreditoFlotilla ? '🚗 Entregar a Crédito ➔ Entregado' : `${accionSig.etiqueta} ➔ ${accionSig.siguiente}`}</button>`
           : '';
 
       return `

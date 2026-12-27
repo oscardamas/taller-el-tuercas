@@ -470,6 +470,12 @@ export function abrirModalCita(citaEditar = null) {
     setValorElemento('cita-fecha', citaEditar.fecha || obtenerFechaLocalISO());
     setValorElemento('cita-hora', citaEditar.hora || '10:00');
     setValorElemento('cita-estado', citaEditar.estado || 'Programada');
+    const formCita = document.getElementById('form-cita');
+    if (formCita) {
+      formCita.dataset.origFecha = citaEditar.fecha || '';
+      formCita.dataset.origHora = citaEditar.hora || '';
+      formCita.dataset.origEstado = citaEditar.estado || 'Programada';
+    }
     document.getElementById('cita-estado-wrap')?.classList.remove('hidden');
     poblarSelectMecanicoFormulario('cita-mecanico', citaEditar.mecanico_asignado || '');
     setValorElemento('cita-motivo', citaEditar.motivo || '');
@@ -683,6 +689,22 @@ export function sincronizarVehiculoCitaSelect() {
   }
 }
 
+export function sincronizarEstadoSiReagendadaEnEdicion() {
+  const editId = parseInt(getValorElemento('cita-edit-id'), 10);
+  if (Number.isNaN(editId) || editId <= 0) return;
+  const form = document.getElementById('form-cita');
+  if (!form || form.dataset.origEstado !== 'No cumplida') return;
+  const fechaActual = getValorElemento('cita-fecha').trim();
+  const horaActual = getValorElemento('cita-hora').trim();
+  const estadoSel = getValorElemento('cita-estado');
+  if (
+    estadoSel === 'No cumplida' &&
+    (fechaActual !== (form.dataset.origFecha || '') || horaActual !== (form.dataset.origHora || ''))
+  ) {
+    setValorElemento('cita-estado', 'Programada');
+  }
+}
+
 export function limpiarClienteSeleccionadoCita() {
   state.citaClienteSeleccionado = null;
   setValorElemento('cita-cliente-id', '');
@@ -761,7 +783,11 @@ export async function guardarCita(e) {
     }
 
     cerrarModales();
-    mostrarToast(data.message || 'Cita guardada correctamente.', 'success');
+    mostrarToast(data.message || 'Cita guardada correctamente.', 'success', 3800);
+    if (data.reactivada && state.citasEstadoTab === 'No cumplida') {
+      state.citasEstadoTab = 'Programada';
+      actualizarTabsEstadoCitas('Programada');
+    }
     await cargarCitas();
   } catch (err) {
     if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
@@ -852,7 +878,15 @@ export async function confirmarReagendarCita(e) {
     }
 
     cerrarModales();
-    mostrarToast(data.message || 'Cita reagendada correctamente.', 'success');
+    mostrarToast(
+      data.message || `Cita #${id} reagendada y activada como Programada.`,
+      'success',
+      4000
+    );
+    if (state.citasEstadoTab === 'No cumplida') {
+      state.citasEstadoTab = 'Programada';
+      actualizarTabsEstadoCitas('Programada');
+    }
     await cargarCitas();
   } catch (err) {
     if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
