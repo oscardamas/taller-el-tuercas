@@ -2396,3 +2396,71 @@ test('Correcciones QA v3.0: stock en Cotización, validación teléfono, IVA/des
   assert.equal(gastosDespues.status, 200);
   assert.equal(gastosDespues.data.items.some((g) => g.id === gastoLigado.data.id), false);
 });
+
+test('Super-Panel: Manual PDF exclusivo protegido por rol + Bitácora Global paginada y filtrable por fechas', async () => {
+  const { obtenerFechaLocalISO } = require('../src/utils/validators');
+
+  // Iniciar sesión como superadmin
+  const saLogin = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'superadmin', password: process.env.SUPERADMIN_INITIAL_PASSWORD || 'SuperAdmin2026!', modo: 'superadmin' }
+  });
+  assert.equal(saLogin.status, 200);
+  const saToken = saLogin.data.token;
+
+  // 1. Manual del Super-Panel: bloqueado sin token (401) y para admin de taller (403); disponible (200 PDF) para superadmin
+  const pdfAnon = await fetch(`${baseUrl}/api/superadmin/manual-pdf`);
+  assert.equal(pdfAnon.status, 401);
+  await pdfAnon.arrayBuffer();
+
+  const pdfAdminTaller = await fetch(`${baseUrl}/api/superadmin/manual-pdf`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(pdfAdminTaller.status, 403);
+  await pdfAdminTaller.arrayBuffer();
+
+  const pdfSa = await fetch(`${baseUrl}/api/superadmin/manual-pdf`, {
+    headers: { Authorization: `Bearer ${saToken}` }
+  });
+  assert.equal(pdfSa.status, 200);
+  assert.match(pdfSa.headers.get('content-type') || '', /application\/pdf/i);
+  const pdfBytes = await pdfSa.arrayBuffer();
+  assert.ok(pdfBytes.byteLength > 20000);
+
+  // 2. Bitácora Global paginada (página 1 vs página 2 sin traslape)
+  const p1 = await reqJson('/api/superadmin/auditoria?page=1&limit=5', { token: saToken });
+  assert.equal(p1.status, 200);
+  assert.equal(p1.data.items.length, 5);
+  assert.equal(p1.data.paginacion.page, 1);
+  assert.equal(p1.data.paginacion.limit, 5);
+  assert.ok(p1.data.paginacion.total > 5);
+  assert.ok(p1.data.paginacion.total_pages >= 2);
+
+  const p2 = await reqJson('/api/superadmin/auditoria?page=2&limit=5', { token: saToken });
+  assert.equal(p2.status, 200);
+  assert.equal(p2.data.paginacion.page, 2);
+  const idsP1 = new Set(p1.data.items.map((x) => x.id));
+  assert.equal(p2.data.items.some((x) => idsP1.has(x.id)), false);
+
+  // 3. Filtro por fecha: hoy devuelve registros; rango antiguo 2020 devuelve 0; fechas inválidas o invertidas devuelven 400
+  const hoy = obtenerFechaLocalISO();
+  const rHoy = await reqJson(`/api/superadmin/auditoria?desde=${hoy}&hasta=${hoy}&limit=25`, { token: saToken });
+  assert.equal(rHoy.status, 200);
+  assert.ok(rHoy.data.paginacion.total >= 1);
+
+  const rAntiguo = await reqJson('/api/superadmin/auditoria?desde=2020-01-01&hasta=2020-01-02', { token: saToken });
+  assert.equal(rAntiguo.status, 200);
+  assert.equal(rAntiguo.data.paginacion.total, 0);
+  assert.equal(rAntiguo.data.items.length, 0);
+
+  const rInvertido = await reqJson('/api/superadmin/auditoria?desde=2026-12-31&hasta=2026-01-01', { token: saToken });
+  assert.equal(rInvertido.status, 400);
+
+  const rFechaMala = await reqJson('/api/superadmin/auditoria?desde=2026-02-31', { token: saToken });
+  assert.equal(rFechaMala.status, 400);
+
+  // 4. Filtro por taller_id=sistema devuelve solo eventos sin taller_id
+  const rSistema = await reqJson('/api/superadmin/auditoria?taller_id=sistema&limit=25', { token: saToken });
+  assert.equal(rSistema.status, 200);
+  assert.ok(rSistema.data.items.every((x) => x.taller_id === null));
+});

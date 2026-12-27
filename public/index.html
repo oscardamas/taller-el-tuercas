@@ -156,6 +156,8 @@
           <option value="dark">Tema: Oscuro</option>
           <option value="slate">Tema: Gris Oscuro</option>
         </select>
+        <button type="button" id="btn-sa-ayuda" class="btn btn-secondary btn-sm"
+          title="Manual Operativo del Super-Panel y guía rápida">📖 Ayuda</button>
         <button type="button" id="btn-sa-cambiar-pass" class="btn btn-secondary btn-sm">🔑 Mi Contraseña</button>
         <button type="button" id="btn-sa-logout" class="btn btn-danger btn-sm">Salir</button>
       </div>
@@ -170,6 +172,8 @@
             data-action="sa-tab" data-tab="talleres">🏢 Talleres Registrados</button>
           <button type="button" id="sa-tab-btn-auditoria" class="report-tab-btn" role="tab" aria-selected="false"
             data-action="sa-tab" data-tab="auditoria">🛡️ Bitácora Global del Sistema</button>
+          <button type="button" id="sa-tab-btn-ayuda" class="report-tab-btn" role="tab" aria-selected="false"
+            data-action="sa-tab" data-tab="ayuda">📖 Ayuda y Manual</button>
         </div>
 
         <div id="sa-panel-talleres">
@@ -210,16 +214,124 @@
           <div class="patio-topbar" style="margin-bottom: 12px;">
             <div>
               <h2 style="margin: 0;">Bitácora Global de Seguridad</h2>
-              <p class="patio-subtitle">Monitoreo centralizado de altas, bloqueos, eliminaciones y accesos en toda la
-                plataforma.</p>
+              <p class="patio-subtitle">Monitoreo centralizado y paginado de altas, bloqueos, eliminaciones y accesos en
+                toda la plataforma.</p>
             </div>
             <div class="patio-topbar-actions">
-              <input type="text" id="sa-audit-buscar" aria-label="Buscar en bitácora global"
-                placeholder="Buscar usuario, taller, acción..." style="width: 240px;">
-              <button type="button" id="btn-sa-audit-actualizar" class="btn btn-secondary btn-sm">Actualizar</button>
+              <button type="button" id="btn-sa-audit-limpiar" class="btn btn-secondary btn-sm">Limpiar Filtros</button>
+              <button type="button" id="btn-sa-audit-actualizar" class="btn btn-sm">Actualizar</button>
             </div>
           </div>
+
+          <div class="report-filters-panel" style="margin-bottom: 14px;">
+            <div id="sa-audit-chips-rango" class="report-chips-row">
+              <button type="button" class="btn-chip active" data-action="sa-audit-rango" data-rango="todo">Todo el
+                Historial</button>
+              <button type="button" class="btn-chip" data-action="sa-audit-rango" data-rango="hoy">Hoy</button>
+              <button type="button" class="btn-chip" data-action="sa-audit-rango" data-rango="7dias">Últimos 7
+                días</button>
+              <button type="button" class="btn-chip" data-action="sa-audit-rango" data-rango="mes">Este Mes</button>
+            </div>
+
+            <div class="gastos-filters-grid">
+              <div>
+                <label for="sa-audit-desde" style="margin-top: 0;">Desde</label>
+                <input type="date" id="sa-audit-desde">
+              </div>
+              <div>
+                <label for="sa-audit-hasta" style="margin-top: 0;">Hasta</label>
+                <input type="date" id="sa-audit-hasta">
+              </div>
+              <div>
+                <label for="sa-audit-taller" style="margin-top: 0;">Taller / Origen</label>
+                <select id="sa-audit-taller">
+                  <option value="todos">Todos los talleres</option>
+                  <option value="sistema">Solo Sistema (Super-Admin)</option>
+                </select>
+              </div>
+              <div>
+                <label for="sa-audit-limit" style="margin-top: 0;">Mostrar</label>
+                <select id="sa-audit-limit">
+                  <option value="25" selected>25 por página</option>
+                  <option value="50">50 por página</option>
+                  <option value="100">100 por página</option>
+                </select>
+              </div>
+              <div>
+                <label for="sa-audit-buscar" style="margin-top: 0;">Buscar evento</label>
+                <input type="text" id="sa-audit-buscar" aria-label="Buscar en bitácora global"
+                  placeholder="Usuario, acción, taller o IP...">
+              </div>
+            </div>
+
+            <div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+              <span id="sa-audit-resumen-count" class="report-panel-sub"></span>
+              <span class="report-panel-sub">Paginación directa en servidor para mantener la consulta siempre rápida.</span>
+            </div>
+          </div>
+
           <div id="sa-auditoria-contenedor" class="table-responsive"></div>
+          <div id="sa-auditoria-paginacion" class="pagination-bar"></div>
+        </div>
+
+        <div id="sa-panel-ayuda" class="hidden">
+          <div class="patio-topbar" style="margin-bottom: 14px;">
+            <div>
+              <h2 style="margin: 0;">Ayuda y Manual Operativo del Super-Panel</h2>
+              <p class="patio-subtitle">Documentación privada y exclusiva para la administración y mantenimiento de la
+                plataforma Multi-Taller.</p>
+            </div>
+          </div>
+
+          <div class="inv-picker-box" style="margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div style="flex: 1 1 320px;">
+              <strong style="font-size: 1rem; color: var(--text-strong);">📘 Manual Operativo — Administración del Sistema Multi-Taller (PDF)</strong>
+              <p style="font-size: 0.84rem; color: var(--text-muted); margin: 6px 0 0 0; line-height: 1.5;">
+                Guía completa en 5 páginas: creación y onboarding de talleres, gestión de usuarios, bóveda cifrada de
+                contraseñas, bloqueos por suscripción, eliminación segura, uso de la Bitácora Global de Seguridad,
+                solución de problemas y arquitectura de seguridad. Protegido exclusivamente para sesión Super-Admin.
+              </p>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="btn-sa-abrir-manual" class="btn btn-sm">📄 Abrir Manual PDF</button>
+              <button type="button" id="btn-sa-descargar-manual" class="btn btn-secondary btn-sm">⬇ Descargar PDF</button>
+            </div>
+          </div>
+
+          <div class="results-grid-2">
+            <div class="card" style="margin: 0;">
+              <h3 style="margin-top: 0;">🏢 Alta y Onboarding de Talleres</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0; line-height: 1.55;">
+                Usa <strong>+ Crear Nuevo Taller</strong> para aprovisionar una instancia aislada con su usuario
+                Administrador Principal. Al ingresar por primera vez, el taller completa un asistente guiado de 3 pasos
+                (logo, dirección/fiscales, mecánicos y paquetes sugeridos) y queda listo para operar.
+              </p>
+            </div>
+            <div class="card" style="margin: 0;">
+              <h3 style="margin-top: 0;">👁️ Bóveda de Claves y Usuarios</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0; line-height: 1.55;">
+                Desde <strong>👥 Usuarios</strong> puedes ver o copiar contraseñas bajo demanda (cifradas con
+                AES-256-GCM y auditadas en la bitácora), crear usuarios adicionales, suspender cuentas o restablecer
+                claves. El sistema protege automáticamente al único administrador activo de cada taller.
+              </p>
+            </div>
+            <div class="card" style="margin: 0;">
+              <h3 style="margin-top: 0;">🔒 Bloqueo y Eliminación Segura</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0; line-height: 1.55;">
+                Al <strong>Bloquear</strong> un taller, sus sesiones se cierran al instante y el motivo que escribas se
+                muestra únicamente a los usuarios de ese taller en la pantalla de acceso. Para <strong>Eliminar</strong>
+                definitivamente un taller (BD + fotos en Cloudinary), el sistema exige escribir su nombre exacto.
+              </p>
+            </div>
+            <div class="card" style="margin: 0;">
+              <h3 style="margin-top: 0;">🛡️ Bitácora Global de Seguridad</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0; line-height: 1.55;">
+                Filtra eventos por fecha exacta (<em>Desde / Hasta</em> o rangos rápidos), por taller o eventos de
+                sistema, y busca por usuario, acción o IP. La paginación se ejecuta directo en el servidor para evitar
+                listas infinitas.
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     </main>
@@ -3098,7 +3210,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=38"></script>
+  <script type="module" src="js/main.js?v=39"></script>
 </body>
 
 </html>

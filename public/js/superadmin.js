@@ -1,18 +1,21 @@
 import { state } from './state.js';
 import { fetchSeguro } from './api.js';
 import {
+  obtenerFechaLocalISO,
   getValorElemento,
   setValorElemento,
   leerJsonSeguro,
   escapeHtml,
   debounce
 } from './utils.js';
-import { cerrarModales, confirmarAccion, mostrarToast } from './ui.js';
+import { cerrarModales, confirmarAccion, mostrarToast, renderizarBarraPaginacion } from './ui.js';
 
 let saTalleresGlobal = [];
 let saTallerUsuariosActual = null;
 let saUsuariosListaActual = [];
 let saTabActual = 'talleres';
+let saAuditPagina = 1;
+let saAuditReqSeq = 0;
 // Caché efímero en memoria solo mientras el modal está abierto (nunca en atributos DOM)
 const saPasswordsReveladasCache = new Map();
 
@@ -54,6 +57,7 @@ export async function cargarPanelSuperAdmin() {
     saTalleresGlobal = Array.isArray(data.talleres) ? data.talleres : [];
     renderizarKpisSuperAdmin(data.kpis || {});
     renderizarTablaTalleres();
+    poblarFiltroTalleresAuditoriaSa();
     if (saTabActual === 'auditoria') {
       cargarAuditoriaSuperAdmin();
     }
@@ -100,20 +104,31 @@ function renderizarKpisSuperAdmin(k) {
 }
 
 export function cambiarTabSuperAdmin(tab) {
-  saTabActual = tab === 'auditoria' ? 'auditoria' : 'talleres';
+  saTabActual = ['talleres', 'auditoria', 'ayuda'].includes(tab) ? tab : 'talleres';
+  const esTall = saTabActual === 'talleres';
   const esAud = saTabActual === 'auditoria';
+  const esAyuda = saTabActual === 'ayuda';
+
   const btnTall = document.getElementById('sa-tab-btn-talleres');
   const btnAud = document.getElementById('sa-tab-btn-auditoria');
+  const btnAyuda = document.getElementById('sa-tab-btn-ayuda');
   if (btnTall) {
-    btnTall.classList.toggle('active', !esAud);
-    btnTall.setAttribute('aria-selected', !esAud ? 'true' : 'false');
+    btnTall.classList.toggle('active', esTall);
+    btnTall.setAttribute('aria-selected', esTall ? 'true' : 'false');
   }
   if (btnAud) {
     btnAud.classList.toggle('active', esAud);
     btnAud.setAttribute('aria-selected', esAud ? 'true' : 'false');
   }
-  document.getElementById('sa-panel-talleres')?.classList.toggle('hidden', esAud);
+  if (btnAyuda) {
+    btnAyuda.classList.toggle('active', esAyuda);
+    btnAyuda.setAttribute('aria-selected', esAyuda ? 'true' : 'false');
+  }
+
+  document.getElementById('sa-panel-talleres')?.classList.toggle('hidden', !esTall);
   document.getElementById('sa-panel-auditoria')?.classList.toggle('hidden', !esAud);
+  document.getElementById('sa-panel-ayuda')?.classList.toggle('hidden', !esAyuda);
+
   if (esAud) {
     cargarAuditoriaSuperAdmin();
   }
@@ -661,22 +676,128 @@ export async function eliminarUsuarioSa(userId) {
   }
 }
 
-// --- BITÁCORA GLOBAL DEL SISTEMA ---
-export async function cargarAuditoriaSuperAdmin() {
+// --- BITÁCORA GLOBAL DEL SISTEMA (PAGINADA + FILTRO POR FECHAS Y TALLER) ---
+function poblarFiltroTalleresAuditoriaSa() {
+  const sel = document.getElementById('sa-audit-taller');
+  if (!sel) return;
+  const previo = sel.value || 'todos';
+  sel.innerHTML =
+    '<option value="todos">Todos los talleres</option>' +
+    '<option value="sistema">Solo Sistema (Super-Admin)</option>' +
+    saTalleresGlobal
+      .map((t) => `<option value="${Number(t.id)}">#${Number(t.id)} ${escapeHtml(t.nombre)}</option>`)
+      .join('');
+  const existe = Array.from(sel.options).some((opt) => opt.value === previo);
+  sel.value = existe ? previo : 'todos';
+}
+
+function actualizarChipsRangoAuditoriaSa(rango) {
+  document.querySelectorAll('#sa-audit-chips-rango .btn-chip').forEach((btn) => {
+    btn.classList.toggle('active', Boolean(rango) && btn.dataset.rango === rango);
+  });
+}
+
+export function marcarRangoAuditoriaSaPersonalizado() {
+  actualizarChipsRangoAuditoriaSa(null);
+}
+
+export function aplicarRangoAuditoriaSa(rango) {
+  const hoy = new Date();
+  let desde = '';
+  let hasta = '';
+  if (rango === 'hoy') {
+    desde = obtenerFechaLocalISO(hoy);
+    hasta = desde;
+  } else if (rango === '7dias') {
+    const inicio = new Date(hoy);
+    inicio.setDate(inicio.getDate() - 6);
+    desde = obtenerFechaLocalISO(inicio);
+    hasta = obtenerFechaLocalISO(hoy);
+  } else if (rango === 'mes') {
+    const inicio = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+    desde = obtenerFechaLocalISO(inicio);
+    hasta = obtenerFechaLocalISO(hoy);
+  }
+  setValorElemento('sa-audit-desde', desde);
+  setValorElemento('sa-audit-hasta', hasta);
+  actualizarChipsRangoAuditoriaSa(rango);
+  saAuditPagina = 1;
+  cargarAuditoriaSuperAdmin(1);
+}
+
+export function limpiarFiltrosAuditoriaSa() {
+  setValorElemento('sa-audit-desde', '');
+  setValorElemento('sa-audit-hasta', '');
+  setValorElemento('sa-audit-taller', 'todos');
+  setValorElemento('sa-audit-buscar', '');
+  setValorElemento('sa-audit-limit', '25');
+  actualizarChipsRangoAuditoriaSa('todo');
+  saAuditPagina = 1;
+  cargarAuditoriaSuperAdmin(1);
+}
+
+export function cambiarPaginaAuditoriaSa(nuevaPagina) {
+  const pag = Math.max(1, parseInt(nuevaPagina, 10) || 1);
+  saAuditPagina = pag;
+  cargarAuditoriaSuperAdmin(pag);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+export async function cargarAuditoriaSuperAdmin(paginaSolicitada = null) {
   const cont = document.getElementById('sa-auditoria-contenedor');
+  const countEl = document.getElementById('sa-audit-resumen-count');
   if (!cont) return;
+
+  if (paginaSolicitada !== null && paginaSolicitada !== undefined) {
+    saAuditPagina = Math.max(1, parseInt(paginaSolicitada, 10) || 1);
+  }
+
+  const seq = ++saAuditReqSeq;
   const q = getValorElemento('sa-audit-buscar').trim();
-  const params = new URLSearchParams({ limit: '150' });
+  const desde = getValorElemento('sa-audit-desde').trim();
+  const hasta = getValorElemento('sa-audit-hasta').trim();
+  const tallerId = getValorElemento('sa-audit-taller', 'todos');
+  const limit = parseInt(getValorElemento('sa-audit-limit', '25'), 10) || 25;
+
+  if (desde && hasta && desde > hasta) {
+    mostrarToast('La fecha "Desde" no puede ser mayor que la fecha "Hasta".', 'warning');
+    return;
+  }
+
+  const params = new URLSearchParams({
+    page: String(saAuditPagina),
+    limit: String(limit)
+  });
   if (q) params.set('q', q);
+  if (desde) params.set('desde', desde);
+  if (hasta) params.set('hasta', hasta);
+  if (tallerId && tallerId !== 'todos') params.set('taller_id', tallerId);
 
   cont.innerHTML = '<p style="color: var(--text-muted); padding: 10px 0;">Cargando bitácora global...</p>';
   try {
     const res = await fetchSeguro(`/api/superadmin/auditoria?${params.toString()}`);
     const data = await leerJsonSeguro(res);
-    if (!res.ok) return;
+    if (seq !== saAuditReqSeq) return;
+    if (!res.ok) {
+      cont.innerHTML = `<p style="color: var(--kpi-red); padding: 10px 0;">${escapeHtml(data.error || 'No se pudo cargar la bitácora global.')}</p>`;
+      renderizarBarraPaginacion('sa-auditoria-paginacion', { totalItems: 0 });
+      return;
+    }
+
     const items = Array.isArray(data.items) ? data.items : [];
+    const pag = data.paginacion || { page: 1, limit, total: items.length, total_pages: 1 };
+    saAuditPagina = pag.page;
+
+    if (countEl) {
+      const rangoTxt =
+        desde || hasta ? ` · Fechas: ${desde || 'Inicio'} a ${hasta || 'Hoy'}` : '';
+      countEl.textContent = `${pag.total} evento(s) encontrado(s)${rangoTxt}`;
+    }
+
     if (items.length === 0) {
-      cont.innerHTML = '<p style="color: var(--text-muted); padding: 10px 0;">Sin eventos registrados.</p>';
+      renderizarBarraPaginacion('sa-auditoria-paginacion', { totalItems: 0 });
+      cont.innerHTML =
+        '<p style="color: var(--text-muted); padding: 10px 0;">Sin eventos registrados con los filtros seleccionados.</p>';
       return;
     }
 
@@ -710,11 +831,72 @@ export async function cargarAuditoriaSuperAdmin() {
         </tbody>
       </table>
     `;
+
+    const inicio = (pag.page - 1) * pag.limit + 1;
+    const fin = Math.min(pag.total, inicio + items.length - 1);
+    renderizarBarraPaginacion('sa-auditoria-paginacion', {
+      paginaActual: pag.page,
+      totalPaginas: pag.total_pages,
+      totalItems: pag.total,
+      inicio,
+      fin,
+      dataAction: 'sa-audit-pagina',
+      etiqueta: 'eventos'
+    });
   } catch (err) {
+    if (seq !== saAuditReqSeq) return;
     console.error(err);
   }
 }
 
 export const cargarAuditoriaSuperAdminDebounced = debounce(() => {
-  cargarAuditoriaSuperAdmin();
+  saAuditPagina = 1;
+  cargarAuditoriaSuperAdmin(1);
 }, 250);
+
+// Descarga / apertura protegida del Manual Operativo exclusivo del Super-Panel (envía JWT de Super-Admin)
+export async function abrirManualSuperAdminPDF(descargar = false) {
+  const btn = document.getElementById(descargar ? 'btn-sa-descargar-manual' : 'btn-sa-abrir-manual');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetchSeguro('/api/superadmin/manual-pdf');
+    if (!res.ok) {
+      const err = await leerJsonSeguro(res);
+      mostrarToast(err.error || 'No se pudo cargar el Manual Operativo del Super-Panel.', 'error');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    if (descargar) {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Manual_Operativo_SuperPanel_MultiTaller.pdf';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      mostrarToast('Manual Operativo del Super-Panel descargado correctamente.', 'success', 3200);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } else {
+      const win = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!win) {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'Manual_Operativo_SuperPanel_MultiTaller.pdf';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        mostrarToast('Manual Operativo del Super-Panel descargado (ventana emergente bloqueada).', 'info', 3600);
+      } else {
+        mostrarToast('Manual Operativo del Super-Panel abierto en nueva pestaña.', 'success', 2600);
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error abriendo manual Super-Admin:', err);
+      mostrarToast('Error de conexión al descargar el manual del Super-Panel.', 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}

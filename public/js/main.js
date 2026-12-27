@@ -225,6 +225,11 @@ import {
   eliminarUsuarioSa,
   cargarAuditoriaSuperAdmin,
   cargarAuditoriaSuperAdminDebounced,
+  aplicarRangoAuditoriaSa,
+  marcarRangoAuditoriaSaPersonalizado,
+  limpiarFiltrosAuditoriaSa,
+  cambiarPaginaAuditoriaSa,
+  abrirManualSuperAdminPDF,
   limpiarCachePasswordsSa
 } from './superadmin.js';
 import {
@@ -381,12 +386,26 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- SUPER-ADMIN Y ONBOARDING ---
   document.getElementById('btn-sa-nuevo-taller')?.addEventListener('click', () => abrirModalSaTaller());
   document.getElementById('btn-sa-actualizar')?.addEventListener('click', cargarPanelSuperAdmin);
+  document.getElementById('btn-sa-ayuda')?.addEventListener('click', () => cambiarTabSuperAdmin('ayuda'));
+  document.getElementById('btn-sa-abrir-manual')?.addEventListener('click', () => abrirManualSuperAdminPDF(false));
+  document.getElementById('btn-sa-descargar-manual')?.addEventListener('click', () => abrirManualSuperAdminPDF(true));
   document.getElementById('btn-sa-cambiar-pass')?.addEventListener('click', abrirModalCambiarPassword);
   document.getElementById('btn-sa-logout')?.addEventListener('click', () => cerrarSesion());
   document.getElementById('sa-filtro-estado')?.addEventListener('change', renderizarTablaTalleres);
   document.getElementById('sa-filtro-buscar')?.addEventListener('input', renderizarTablaTalleres);
   document.getElementById('sa-audit-buscar')?.addEventListener('input', cargarAuditoriaSuperAdminDebounced);
-  document.getElementById('btn-sa-audit-actualizar')?.addEventListener('click', cargarAuditoriaSuperAdmin);
+  document.getElementById('sa-audit-desde')?.addEventListener('change', () => {
+    marcarRangoAuditoriaSaPersonalizado();
+    cargarAuditoriaSuperAdmin(1);
+  });
+  document.getElementById('sa-audit-hasta')?.addEventListener('change', () => {
+    marcarRangoAuditoriaSaPersonalizado();
+    cargarAuditoriaSuperAdmin(1);
+  });
+  document.getElementById('sa-audit-taller')?.addEventListener('change', () => cargarAuditoriaSuperAdmin(1));
+  document.getElementById('sa-audit-limit')?.addEventListener('change', () => cargarAuditoriaSuperAdmin(1));
+  document.getElementById('btn-sa-audit-limpiar')?.addEventListener('click', limpiarFiltrosAuditoriaSa);
+  document.getElementById('btn-sa-audit-actualizar')?.addEventListener('click', () => cargarAuditoriaSuperAdmin());
   document.getElementById('btn-cancelar-edit-sa-usuario')?.addEventListener('click', limpiarFormularioUsuarioSa);
 
   document.getElementById('btn-onb-subir-logo')?.addEventListener('click', subirLogoOnboarding);
@@ -847,6 +866,12 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'sa-tab':
         cambiarTabSuperAdmin(actionEl.dataset.tab);
+        break;
+      case 'sa-audit-rango':
+        aplicarRangoAuditoriaSa(actionEl.dataset.rango);
+        break;
+      case 'sa-audit-pagina':
+        cambiarPaginaAuditoriaSa(Number(actionEl.dataset.pagina));
         break;
       case 'sa-usuarios-taller':
         abrirModalUsuariosTaller(Number(actionEl.dataset.tallerId));

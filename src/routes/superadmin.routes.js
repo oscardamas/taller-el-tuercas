@@ -1,14 +1,60 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const bcrypt = require('bcrypt');
-const { queryDB, execDB, withTransaction } = require('../db');
+const { usePostgres, queryDB, execDB, withTransaction } = require('../db');
 const { verificarToken, verificarSuperAdmin } = require('../middleware/auth');
-const { normalizarTema, CONFIG_DEFAULT } = require('../config/env');
+const { normalizarTema, CONFIG_DEFAULT, ZONA_HORARIA_TALLER } = require('../config/env');
 const { cifrarPasswordVault, descifrarPasswordVault } = require('../utils/crypto');
-const { extraerPublicIdsEvidencias, escaparLike } = require('../utils/validators');
+const { extraerPublicIdsEvidencias, escaparLike, esFechaISOSimple } = require('../utils/validators');
 const { destruirEvidenciasEnLote, destruirPublicIdSeguro } = require('../services/cloudinary.service');
 const { registrarAuditoria } = require('../services/audit.service');
 
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]+$/;
+const MANUAL_SUPERADMIN_PDF_PATH = path.join(
+  __dirname,
+  '..',
+  '..',
+  'docs_private',
+  'Manual_Operativo_SuperPanel_MultiTaller.pdf'
+);
+
+function obtenerInicioUtcDeFechaLocal(fechaIso, timeZone = ZONA_HORARIA_TALLER) {
+  const [y, m, d] = fechaIso.split('-').map(Number);
+  const aproxUtcMs = Date.UTC(y, m - 1, d, 12, 0, 0);
+  try {
+    const partes = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).formatToParts(new Date(aproxUtcMs));
+    const get = (t) => Number(partes.find((p) => p.type === t)?.value || 0);
+    const localAsUtcMs = Date.UTC(
+      get('year'),
+      get('month') - 1,
+      get('day'),
+      get('hour') % 24,
+      get('minute'),
+      get('second')
+    );
+    const offsetMs = localAsUtcMs - aproxUtcMs;
+    const inicioUtc = new Date(Date.UTC(y, m - 1, d, 0, 0, 0) - offsetMs);
+    return inicioUtc.toISOString().slice(0, 19).replace('T', ' ');
+  } catch (e) {
+    return `${fechaIso} 00:00:00`;
+  }
+}
+
+function sumarUnDiaISO(fechaIso) {
+  const [y, m, d] = fechaIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + 1));
+  return dt.toISOString().slice(0, 10);
+}
 
 const router = express.Router();
 
@@ -597,40 +643,120 @@ router.delete('/api/superadmin/usuarios/:id', verificarToken, verificarSuperAdmi
   }
 });
 
-// Bitácora global del sistema para el Super-Admin
+// Bitácora global del sistema para el Super-Admin (paginada en servidor + filtro por rango de fechas, taller y texto)
 router.get('/api/superadmin/auditoria', verificarToken, verificarSuperAdmin, async (req, res) => {
   const q = String(req.query.q || '').trim();
+  const desde = String(req.query.desde || '').trim();
+  const hasta = String(req.query.hasta || '').trim();
+  const tallerIdRaw = String(req.query.taller_id || '').trim();
+
+  if (desde && !esFechaISOSimple(desde)) {
+    return res.status(400).json({ error: 'La fecha "Desde" no es válida (usa AAAA-MM-DD).' });
+  }
+  if (hasta && !esFechaISOSimple(hasta)) {
+    return res.status(400).json({ error: 'La fecha "Hasta" no es válida (usa AAAA-MM-DD).' });
+  }
+  if (desde && hasta && desde > hasta) {
+    return res.status(400).json({ error: 'La fecha "Desde" no puede ser mayor que la fecha "Hasta".' });
+  }
+
+  const pageRaw = parseInt(req.query.page, 10);
+  const page = !Number.isNaN(pageRaw) && pageRaw > 0 ? pageRaw : 1;
   const limitRaw = parseInt(req.query.limit, 10);
-  const limit = !Number.isNaN(limitRaw) && limitRaw > 0 ? Math.min(250, limitRaw) : 120;
+  const limit = !Number.isNaN(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 25;
 
   const conds = [];
   const params = [];
+
   if (q) {
     const patron = `%${escaparLike(q)}%`;
     params.push(patron);
     const idx = params.length;
     conds.push(
-      `(LOWER(a.usuario) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(a.accion) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(a.detalle) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(COALESCE(t.nombre, '')) LIKE LOWER($${idx}) ESCAPE '!')`
+      `(LOWER(COALESCE(a.usuario, '')) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(COALESCE(a.accion, '')) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(COALESCE(a.detalle, '')) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(COALESCE(a.ip, '')) LIKE LOWER($${idx}) ESCAPE '!' OR LOWER(COALESCE(t.nombre, '')) LIKE LOWER($${idx}) ESCAPE '!')`
     );
   }
+
+  if (tallerIdRaw === 'sistema') {
+    conds.push('a.taller_id IS NULL');
+  } else if (tallerIdRaw && tallerIdRaw !== 'todos') {
+    const tid = parseInt(tallerIdRaw, 10);
+    if (!Number.isNaN(tid) && tid > 0) {
+      params.push(tid);
+      conds.push(`a.taller_id = $${params.length}`);
+    }
+  }
+
+  if (desde) {
+    const desdeUtc = obtenerInicioUtcDeFechaLocal(desde);
+    params.push(desdeUtc);
+    conds.push(usePostgres ? `a.fecha >= $${params.length}::timestamp` : `a.fecha >= $${params.length}`);
+  }
+
+  if (hasta) {
+    const siguienteDia = sumarUnDiaISO(hasta);
+    const hastaExclusivoUtc = obtenerInicioUtcDeFechaLocal(siguienteDia);
+    params.push(hastaExclusivoUtc);
+    conds.push(usePostgres ? `a.fecha < $${params.length}::timestamp` : `a.fecha < $${params.length}`);
+  }
+
   const whereSQL = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
-  params.push(limit);
 
   try {
+    const countRows = await queryDB(
+      `SELECT COUNT(*) AS total
+       FROM audit_logs a
+       LEFT JOIN talleres t ON t.id = a.taller_id
+       ${whereSQL}`,
+      params
+    );
+    const total = Number(countRows[0]?.total || 0);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const pageEfectiva = Math.min(page, totalPages);
+    const offset = (pageEfectiva - 1) * limit;
+
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
     const rows = await queryDB(
       `SELECT a.id, a.taller_id, t.nombre AS taller_nombre, a.fecha, a.usuario, a.rol, a.accion, a.entidad, a.entidad_id, a.detalle, a.ip
        FROM audit_logs a
        LEFT JOIN talleres t ON t.id = a.taller_id
        ${whereSQL}
        ORDER BY a.id DESC
-       LIMIT $${params.length}`,
-      params
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...params, limit, offset]
     );
-    res.json({ items: rows });
+
+    res.json({
+      items: rows,
+      paginacion: {
+        page: pageEfectiva,
+        limit,
+        total,
+        total_pages: totalPages
+      },
+      filtros: {
+        desde,
+        hasta,
+        q,
+        taller_id: tallerIdRaw || 'todos'
+      }
+    });
   } catch (err) {
     console.error('Error en GET /api/superadmin/auditoria:', err.message);
     res.status(500).json({ error: 'Error al consultar la bitácora global.' });
   }
+});
+
+// Descarga protegida del Manual Operativo exclusivo del Super-Panel (solo Super-Admin autenticado; no accesible a talleres)
+router.get('/api/superadmin/manual-pdf', verificarToken, verificarSuperAdmin, (req, res) => {
+  if (!fs.existsSync(MANUAL_SUPERADMIN_PDF_PATH)) {
+    return res.status(404).json({ error: 'El Manual Operativo del Super-Panel no se encuentra disponible.' });
+  }
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', 'inline; filename="Manual_Operativo_SuperPanel_MultiTaller.pdf"');
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(MANUAL_SUPERADMIN_PDF_PATH);
 });
 
 module.exports = router;
