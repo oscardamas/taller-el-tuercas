@@ -299,6 +299,52 @@ export function abrirModalAyuda() {
   document.getElementById('modal-ayuda')?.classList.remove('hidden');
 }
 
+// --- PANEL LATERAL IZQUIERDO: OCULTAR / MOSTRAR (con persistencia por equipo) ---
+const CLAVE_SIDEBAR_STORAGE = 'taller_sidebar_hidden';
+
+export function aplicarEstadoSidebar(oculto, guardar = true) {
+  const shell = document.getElementById('app-shell') || document.querySelector('.app-shell');
+  const btnTop = document.getElementById('btn-toggle-sidebar');
+  const labelTop = document.getElementById('topbar-sidebar-label');
+  const sidebar = document.getElementById('app-sidebar');
+  const estaOculto = Boolean(oculto);
+
+  shell?.classList.toggle('sidebar-hidden', estaOculto);
+  if (sidebar) {
+    sidebar.setAttribute('aria-hidden', estaOculto ? 'true' : 'false');
+  }
+  if (btnTop) {
+    btnTop.setAttribute('aria-expanded', estaOculto ? 'false' : 'true');
+    btnTop.title = estaOculto ? 'Mostrar panel lateral (Ctrl+B)' : 'Ocultar panel lateral (Ctrl+B)';
+    btnTop.setAttribute(
+      'aria-label',
+      estaOculto ? 'Mostrar panel lateral de módulos' : 'Ocultar panel lateral de módulos'
+    );
+  }
+  if (labelTop) {
+    labelTop.classList.toggle('hidden', !estaOculto);
+  }
+  if (guardar) {
+    try {
+      localStorage.setItem(CLAVE_SIDEBAR_STORAGE, estaOculto ? '1' : '0');
+    } catch (e) {}
+  }
+}
+
+export function toggleSidebar() {
+  const shell = document.getElementById('app-shell') || document.querySelector('.app-shell');
+  const ocultoActual = Boolean(shell?.classList.contains('sidebar-hidden'));
+  aplicarEstadoSidebar(!ocultoActual, true);
+}
+
+export function inicializarSidebar() {
+  let ocultoGuardado = false;
+  try {
+    ocultoGuardado = localStorage.getItem(CLAVE_SIDEBAR_STORAGE) === '1';
+  } catch (e) {}
+  aplicarEstadoSidebar(ocultoGuardado, false);
+}
+
 // --- LIGHTBOX ---
 export function abrirLightbox(url, caption = '') {
   if (!esUrlImagenSegura(url)) return;

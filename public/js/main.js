@@ -3,6 +3,8 @@ import { state } from './state.js';
 import {
   inicializarTema,
   cambiarTema,
+  inicializarSidebar,
+  toggleSidebar,
   abrirLightbox,
   cerrarLightbox,
   cerrarModales,
@@ -237,8 +239,9 @@ import {
   limpiarLogoTemporalOnboarding
 } from './onboarding.js';
 
-// Aplicar tema de inmediato para evitar parpadeos al cargar
+// Aplicar tema y estado del panel lateral de inmediato para evitar parpadeos al cargar
 inicializarTema();
+inicializarSidebar();
 
 // Conectar callbacks entre módulos (sin dependencias circulares)
 registrarOnUnauthorized(cerrarSesion);
@@ -403,6 +406,18 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-onb-espera-logout')?.addEventListener('click', () => cerrarSesion());
 
   // --- BOTONES FIJOS DE BARRA Y MODALES ---
+  document.getElementById('btn-toggle-sidebar')?.addEventListener('click', toggleSidebar);
+  document.getElementById('btn-collapse-sidebar')?.addEventListener('click', toggleSidebar);
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key || '').toLowerCase() === 'b') {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
+      const mainVisible = document.getElementById('main-container')?.style.display !== 'none';
+      if (!mainVisible) return;
+      e.preventDefault();
+      toggleSidebar();
+    }
+  });
   document.getElementById('btn-logout')?.addEventListener('click', () => cerrarSesion());
   document.getElementById('btn-admin-usuarios')?.addEventListener('click', abrirModalUsuarios);
   document.getElementById('btn-admin-config')?.addEventListener('click', abrirModalConfigTaller);
