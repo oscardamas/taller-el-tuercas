@@ -8,6 +8,7 @@ const authRoutes = require('./routes/auth.routes');
 const adminRoutes = require('./routes/admin.routes');
 const superadminRoutes = require('./routes/superadmin.routes');
 const onboardingRoutes = require('./routes/onboarding.routes');
+const { router: suscripcionesRoutes, manejarWebhookConekta } = require('./routes/suscripciones.routes');
 const clientesRoutes = require('./routes/clientes.routes');
 const vehiculosRoutes = require('./routes/vehiculos.routes');
 const inventarioRoutes = require('./routes/inventario.routes');
@@ -59,6 +60,13 @@ function crearApp() {
     );
   }
 
+  // Webhook oficial de Conekta: captura body crudo (Buffer) ANTES de express.json() para verificar firma RSA-SHA256 DIGEST
+  app.post(
+    '/api/webhooks/conekta',
+    express.raw({ type: ['application/json', 'application/*+json'], limit: '1mb' }),
+    manejarWebhookConekta
+  );
+
   // Límite estricto por defecto (1 MB) y ampliado (5 MB) solo donde hay evidencias/logos Base64
   app.use('/api/servicios', express.json({ limit: '5mb' }));
   app.use('/api/config/taller', express.json({ limit: '5mb' }));
@@ -106,6 +114,7 @@ function crearApp() {
   app.use(adminRoutes);
   app.use(superadminRoutes);
   app.use(onboardingRoutes);
+  app.use(suscripcionesRoutes);
   app.use(clientesRoutes);
   app.use(vehiculosRoutes);
   app.use(inventarioRoutes);

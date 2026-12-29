@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=42">
+  <link rel="stylesheet" href="style.css?v=44">
   <script src="js/boot.js?v=36"></script>
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
@@ -123,6 +123,17 @@
             <button type="submit" id="btn-login-submit" class="btn btn-lg"
               style="width: 100%; margin-top: 20px;">Acceder a Mi Taller</button>
           </form>
+
+          <div id="login-suscripcion-cta" class="login-susc-cta">
+            <div class="login-susc-label">¿Aún no tienes cuenta para tu taller?</div>
+            <button type="button" id="btn-abrir-suscripcion" class="btn btn-lg login-susc-btn">
+              ✨ Suscribirme y Activar Mi Taller
+            </button>
+            <div class="login-susc-sub">Planes desde $549 MXN/mes · Pago seguro con Conekta y activación automática</div>
+            <button type="button" id="btn-retomar-suscripcion" class="btn btn-secondary btn-sm login-susc-resume hidden">
+              🔄 Retomar suscripción o crear mi cuenta
+            </button>
+          </div>
         </div>
       </section>
     </div>
@@ -170,6 +181,8 @@
         <div class="report-tabs" role="tablist" aria-label="Secciones de Administración del Sistema">
           <button type="button" id="sa-tab-btn-talleres" class="report-tab-btn active" role="tab" aria-selected="true"
             data-action="sa-tab" data-tab="talleres">🏢 Talleres Registrados</button>
+          <button type="button" id="sa-tab-btn-suscripciones" class="report-tab-btn" role="tab" aria-selected="false"
+            data-action="sa-tab" data-tab="suscripciones">💳 Suscripciones y Conekta</button>
           <button type="button" id="sa-tab-btn-auditoria" class="report-tab-btn" role="tab" aria-selected="false"
             data-action="sa-tab" data-tab="auditoria">🛡️ Bitácora Global del Sistema</button>
           <button type="button" id="sa-tab-btn-ayuda" class="report-tab-btn" role="tab" aria-selected="false"
@@ -208,6 +221,83 @@
           </div>
 
           <div id="sa-talleres-contenedor" class="table-responsive"></div>
+        </div>
+
+        <div id="sa-panel-suscripciones" class="hidden">
+          <div class="patio-topbar" style="margin-bottom: 14px;">
+            <div>
+              <h2 style="margin: 0;">Suscripciones Automáticas y Pasarela Conekta</h2>
+              <p class="patio-subtitle">Monitorea pagos aprobados en Conekta, configura links de pago y comparte enlaces
+                de activación automática.</p>
+            </div>
+            <div class="patio-topbar-actions">
+              <button type="button" id="btn-sa-crear-invitacion" class="btn btn-sm">+ Enlace de Activación Pagado</button>
+              <button type="button" id="btn-sa-susc-actualizar" class="btn btn-secondary btn-sm">Actualizar</button>
+            </div>
+          </div>
+
+          <div id="sa-conekta-status-grid" class="sa-conekta-status-grid"></div>
+
+          <details class="inv-picker-box" style="margin-bottom: 16px;">
+            <summary style="cursor: pointer; font-weight: 700; color: var(--text-strong);">
+              ⚙️ Configuración de Links de Pago Conekta y Webhook (Clic para abrir)
+            </summary>
+            <div style="margin-top: 12px;">
+              <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 10px; line-height: 1.5;">
+                <strong>Modo Recomendado (100% Automático vía API):</strong> Define <code>CONEKTA_PRIVATE_KEY</code> y
+                <code>CONEKTA_WEBHOOK_PUBLIC_KEY</code> en Render, y registra la URL de Webhook en tu panel de Conekta
+                (eventos <code>order.paid</code> y <code>checkout.paid</code>).<br>
+                <strong>Modo Alternativo (Links Estáticos):</strong> Si aún no activas la llave API, puedes pegar aquí
+                tus Links de Pago creados en Conekta para cada plan.
+              </p>
+
+              <div style="margin-bottom: 12px;">
+                <label for="sa-conekta-webhook-url" style="margin-top: 0;">URL oficial de Webhook para registrar en Conekta</label>
+                <div class="sa-webhook-copy-row">
+                  <input type="text" id="sa-conekta-webhook-url" readonly value="https://tutallermecanicomx.com/api/webhooks/conekta">
+                  <button type="button" id="btn-sa-copiar-webhook" class="btn btn-secondary btn-sm">📋 Copiar</button>
+                </div>
+              </div>
+
+              <form id="form-sa-conekta-links">
+                <div class="form-row-2">
+                  <div>
+                    <label for="sa-conekta-link-mensual" style="margin-top: 4px;">Link Estático Conekta — Plan Mensual ($699/mes)</label>
+                    <input type="url" id="sa-conekta-link-mensual" placeholder="https://pay.conekta.com/link/...">
+                  </div>
+                  <div>
+                    <label for="sa-conekta-link-anual" style="margin-top: 4px;">Link Estático Conekta — Plan Anual ($549/mes · $6,588/año)</label>
+                    <input type="url" id="sa-conekta-link-anual" placeholder="https://pay.conekta.com/link/...">
+                  </div>
+                </div>
+                <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
+                  <button type="submit" id="btn-guardar-sa-conekta" class="btn btn-sm">💾 Guardar Links de Pago</button>
+                </div>
+              </form>
+            </div>
+          </details>
+
+          <div class="report-filters-panel" style="margin-bottom: 12px;">
+            <div class="report-filters-grid">
+              <div>
+                <label for="sa-susc-filtro-estado" style="margin-top: 0;">Estado del Pago</label>
+                <select id="sa-susc-filtro-estado">
+                  <option value="todos" selected>Todos</option>
+                  <option value="pagado">Pagado · Esperando Cuenta</option>
+                  <option value="activado">Activado (Taller Creado)</option>
+                  <option value="pendiente">Pendiente de Pago</option>
+                  <option value="expirado">Expirado / Fallido</option>
+                </select>
+              </div>
+              <div style="grid-column: span 2;">
+                <label for="sa-susc-filtro-buscar" style="margin-top: 0;">Buscar pago, titular u orden Conekta</label>
+                <input type="text" id="sa-susc-filtro-buscar"
+                  placeholder="Nombre, correo, teléfono, orden Conekta, taller o usuario...">
+              </div>
+            </div>
+          </div>
+
+          <div id="sa-suscripciones-contenedor" class="table-responsive"></div>
         </div>
 
         <div id="sa-panel-auditoria" class="hidden">
@@ -3374,6 +3464,37 @@
         <textarea id="sa-taller-notas" rows="2" maxlength="600"
           placeholder="Ej. Plan Pro Mensual · Tel contacto dueño..."></textarea>
 
+        <div class="form-row-2" style="margin-top: 8px;">
+          <div>
+            <label for="sa-taller-plan" style="margin-top: 4px;">Plan de Suscripción</label>
+            <select id="sa-taller-plan">
+              <option value="manual">Asignación Manual</option>
+              <option value="mensual">Plan Mensual ($699/mes)</option>
+              <option value="anual">Plan Anual ($549/mes · $6,588/año)</option>
+              <option value="prueba">Prueba Gratuita 7 Días</option>
+            </select>
+          </div>
+          <div>
+            <label for="sa-taller-vigencia" style="margin-top: 4px;">Vigencia hasta (Opcional)</label>
+            <input type="date" id="sa-taller-vigencia">
+          </div>
+        </div>
+
+        <div class="form-row-3" style="margin-top: 6px;">
+          <div>
+            <label for="sa-taller-titular-nombre" style="margin-top: 4px;">Titular / Dueño</label>
+            <input type="text" id="sa-taller-titular-nombre" maxlength="160" placeholder="Nombre completo">
+          </div>
+          <div>
+            <label for="sa-taller-titular-tel" style="margin-top: 4px;">Teléfono Titular</label>
+            <input type="text" id="sa-taller-titular-tel" maxlength="50" placeholder="10 dígitos">
+          </div>
+          <div>
+            <label for="sa-taller-titular-email" style="margin-top: 4px;">Correo Titular</label>
+            <input type="email" id="sa-taller-titular-email" maxlength="160" placeholder="correo@dominio.com">
+          </div>
+        </div>
+
         <div id="sa-taller-admin-inicial-box" class="inv-picker-box" style="margin-top: 12px;">
           <div style="font-size: 0.82rem; font-weight: 700; color: var(--accent); margin-bottom: 6px;">👤 Administrador
             Principal del Taller</div>
@@ -3476,6 +3597,197 @@
     </div>
   </div>
 
+  <!-- MODAL SUPER-ADMIN: Generar Enlace Directo de Activación Pagado -->
+  <div id="modal-sa-invitacion" class="modal hidden" role="dialog" aria-modal="true"
+    aria-labelledby="titulo-modal-sa-invitacion">
+    <div class="modal-content" style="max-width: 500px;">
+      <h3 id="titulo-modal-sa-invitacion">🔗 Generar Enlace de Activación Pagado</h3>
+      <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 4px;">
+        Usa esta opción si el cliente pagó por link externo o transferencia y deseas enviarle el enlace directo para que
+        cree su cuenta y active su taller con el asistente inicial.
+      </p>
+      <form id="form-sa-invitacion">
+        <label for="sa-inv-plan">Plan Pagado *</label>
+        <select id="sa-inv-plan" required>
+          <option value="mensual">Plan Mensual — $699.00 MXN/mes</option>
+          <option value="anual" selected>Plan Anual — $549.00 MXN/mes ($6,588.00 MXN/año)</option>
+        </select>
+
+        <label for="sa-inv-nombre">Nombre del titular (Opcional)</label>
+        <input type="text" id="sa-inv-nombre" maxlength="160" placeholder="Ej. Roberto Méndez">
+
+        <div class="form-row-2">
+          <div>
+            <label for="sa-inv-tel">Teléfono (Opcional)</label>
+            <input type="text" id="sa-inv-tel" maxlength="50" placeholder="10 dígitos">
+          </div>
+          <div>
+            <label for="sa-inv-email">Correo (Opcional)</label>
+            <input type="email" id="sa-inv-email" maxlength="160" placeholder="cliente@correo.com">
+          </div>
+        </div>
+
+        <label for="sa-inv-order-id">Referencia / Orden Conekta (Opcional)</label>
+        <input type="text" id="sa-inv-order-id" maxlength="120" placeholder="Ej. ord_2t...">
+
+        <div class="modal-actions">
+          <button type="submit" id="btn-guardar-sa-invitacion" class="btn btn-approve">🚀 Generar y Copiar Enlace</button>
+          <button type="button" class="btn btn-secondary" data-action="cerrar-modales">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL PÚBLICO: Suscripción Conekta y Activación Automática de Cuenta -->
+  <div id="modal-suscripcion" class="modal susc-modal hidden" role="dialog" aria-modal="true"
+    aria-labelledby="titulo-modal-suscripcion">
+    <div class="modal-content susc-modal-content">
+      <div class="susc-modal-head">
+        <div>
+          <span class="login-pill" style="margin-bottom: 6px;">Suscripción Automática · Conekta</span>
+          <h3 id="titulo-modal-suscripcion" style="margin: 0; font-size: 1.25rem;">Activa el Sistema para Tu Taller Mecánico</h3>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="susc-cerrar" aria-label="Cerrar ventana">✖ Cerrar</button>
+      </div>
+
+      <div id="susc-progress-steps" class="susc-progress-bar" aria-label="Progreso de suscripción">
+        <span class="susc-step-pill active" data-step-num="1">1. Elegir Plan</span>
+        <span class="susc-step-pill" data-step-num="2">2. Pago Seguro Conekta</span>
+        <span class="susc-step-pill" data-step-num="3">3. Crear Cuenta Admin</span>
+        <span class="susc-step-pill" data-step-num="4">4. ¡Taller Activo!</span>
+      </div>
+
+      <!-- PASO 1: SELECCIÓN DE PLAN -->
+      <div id="susc-step-planes">
+        <p style="font-size: 0.88rem; color: var(--text-muted); margin: 0 0 8px 0;">
+          Elige el plan que mejor se adapte a tu taller. En cuanto Conekta apruebe tu pago, podrás crear tu cuenta
+          administradora de inmediato y arrancar con el asistente de configuración inicial.
+        </p>
+        <div id="susc-pasarela-aviso" class="login-bloqueo-aviso hidden" role="status"></div>
+        <div id="susc-planes-grid" class="susc-planes-grid"></div>
+      </div>
+
+      <!-- PASO 2: ESPERANDO CONFIRMACIÓN DE PAGO CONEKTA -->
+      <div id="susc-step-esperando" class="hidden">
+        <div class="susc-wait-card">
+          <div class="susc-wait-pulse" aria-hidden="true">💳</div>
+          <h4 style="margin: 0 0 6px 0; font-size: 1.12rem; color: var(--text-strong);">Completa tu pago en Conekta</h4>
+          <p style="margin: 0 0 12px 0; font-size: 0.9rem; color: var(--text-muted);">
+            Plan seleccionado: <strong id="susc-wait-plan-nombre" style="color: var(--text-strong);"></strong> ·
+            <strong id="susc-wait-monto" style="color: var(--kpi-green);"></strong>
+          </p>
+
+          <div style="display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 16px 0;">
+            <a id="susc-wait-link-conekta" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-approve">
+              💳 Abrir Enlace de Pago Conekta
+            </a>
+            <button type="button" id="btn-susc-verificar-ahora" class="btn btn-secondary">
+              🔄 Ya realicé mi pago, verificar ahora
+            </button>
+          </div>
+
+          <p id="susc-wait-status-text" style="font-size: 0.82rem; color: var(--text-muted); margin: 10px 0 0 0;">
+            Verificando confirmación de pago con Conekta automáticamente cada 4 segundos...
+          </p>
+          <p id="susc-wait-nota-estatico" class="hidden"
+            style="font-size: 0.78rem; color: var(--kpi-amber); margin: 8px 0 0 0;">
+            Mantén esta ventana abierta mientras realizas tu pago en Conekta; en cuanto se confirme se habilitará el
+            registro de tu cuenta.
+          </p>
+
+          <div style="margin-top: 16px;">
+            <button type="button" id="btn-susc-cambiar-plan" class="btn btn-secondary btn-sm">← Cambiar plan</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PASO 3: PAGO APROBADO -> CREAR CUENTA ADMINISTRADORA -->
+      <div id="susc-step-activar" class="hidden">
+        <div class="susc-approved-banner">
+          <div>
+            <strong style="color: var(--kpi-green); font-size: 0.98rem;">✅ ¡Pago aprobado por Conekta!</strong>
+            <div id="susc-act-order-ref" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;"></div>
+          </div>
+          <span id="susc-act-plan-badge" class="badge badge-Completado"></span>
+        </div>
+
+        <p style="font-size: 0.86rem; color: var(--text-muted); margin: 0 0 12px 0;">
+          Completa tus datos de contacto y elige el usuario y contraseña con el que administrarás tu taller. Al iniciar
+          sesión por primera vez se abrirá el asistente de configuración inicial.
+        </p>
+
+        <form id="form-susc-activar" autocomplete="off">
+          <div class="form-row-2">
+            <div>
+              <label for="susc-act-nombre">Nombre Completo del Titular *</label>
+              <input type="text" id="susc-act-nombre" required minlength="3" maxlength="160"
+                placeholder="Ej. Carlos Hernández López">
+            </div>
+            <div>
+              <label for="susc-act-telefono">Teléfono / WhatsApp (10 dígitos) *</label>
+              <input type="tel" id="susc-act-telefono" required maxlength="20"
+                placeholder="Ej. 9981234567">
+            </div>
+          </div>
+
+          <label for="susc-act-correo">Correo Electrónico *</label>
+          <input type="email" id="susc-act-correo" required maxlength="160"
+            placeholder="Ej. contacto@mitaller.com">
+
+          <div class="inv-picker-box" style="margin-top: 12px;">
+            <div style="font-size: 0.84rem; font-weight: 700; color: var(--accent); margin-bottom: 6px;">
+              🔐 Credenciales de Administrador de Tu Taller
+            </div>
+            <label for="susc-act-username" style="margin-top: 4px;">Usuario Administrador *</label>
+            <input type="text" id="susc-act-username" required minlength="3" maxlength="40" autocomplete="off"
+              autocapitalize="none" spellcheck="false" placeholder="Ej. taller_hernandez (sin espacios)">
+
+            <div class="form-row-2">
+              <div>
+                <label for="susc-act-password">Contraseña *</label>
+                <input type="password" id="susc-act-password" required minlength="6" maxlength="100"
+                  autocomplete="new-password" placeholder="Mínimo 6 caracteres">
+              </div>
+              <div>
+                <label for="susc-act-password-confirm">Confirmar Contraseña *</label>
+                <input type="password" id="susc-act-password-confirm" required minlength="6" maxlength="100"
+                  autocomplete="new-password" placeholder="Repite tu contraseña">
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-actions" style="margin-top: 16px;">
+            <button type="submit" id="btn-susc-activar-submit" class="btn btn-approve btn-lg" style="width: 100%;">
+              🚀 Crear Mi Cuenta y Activar Taller
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- PASO 4: CONFIRMACIÓN FINAL -> IR AL PRIMER LOGIN (LANZA ASISTENTE) -->
+      <div id="susc-step-exito" class="hidden">
+        <div class="susc-ok-card">
+          <div style="font-size: 2.2rem; margin-bottom: 8px;">🎉</div>
+          <h4 style="margin: 0 0 6px 0; font-size: 1.2rem; color: var(--text-strong);">¡Tu Taller Ha Sido Activado!</h4>
+          <p style="margin: 0; font-size: 0.88rem; color: var(--text-muted);">
+            Tu cuenta quedó registrada y activa. Inicia sesión ahora para abrir el <strong>Asistente de Configuración
+              Inicial</strong> (nombre de tu taller, logo, mecánicos y paquetes sugeridos).
+          </p>
+          <div class="susc-ok-summary">
+            <div>Usuario Administrador: <strong id="susc-ok-username" style="color: var(--accent);"></strong></div>
+            <div>Plan Activo: <strong id="susc-ok-plan" style="color: var(--kpi-green);"></strong></div>
+            <div id="susc-ok-vigencia" style="font-size: 0.82rem; color: var(--text-muted);"></div>
+          </div>
+          <div>
+            <button type="button" id="btn-susc-ir-login" class="btn btn-lg">
+              🔐 Ir a Iniciar Sesión y Configurar Mi Taller
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: Confirmación Global Personalizada -->
   <div id="modal-confirmar" class="modal modal-confirm hidden" role="alertdialog" aria-modal="true"
     aria-labelledby="confirm-titulo" aria-describedby="confirm-mensaje">
@@ -3558,7 +3870,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=43"></script>
+  <script type="module" src="js/main.js?v=44"></script>
 </body>
 
 </html>

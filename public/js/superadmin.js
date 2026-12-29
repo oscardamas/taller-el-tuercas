@@ -11,6 +11,8 @@ import {
 import { cerrarModales, confirmarAccion, mostrarToast, renderizarBarraPaginacion } from './ui.js';
 
 let saTalleresGlobal = [];
+let saSuscripcionesGlobal = [];
+let saConektaMeta = null;
 let saTallerUsuariosActual = null;
 let saUsuariosListaActual = [];
 let saTabActual = 'talleres';
@@ -58,7 +60,9 @@ export async function cargarPanelSuperAdmin() {
     renderizarKpisSuperAdmin(data.kpis || {});
     renderizarTablaTalleres();
     poblarFiltroTalleresAuditoriaSa();
-    if (saTabActual === 'auditoria') {
+    if (saTabActual === 'suscripciones') {
+      cargarSuscripcionesSuperAdmin();
+    } else if (saTabActual === 'auditoria') {
       cargarAuditoriaSuperAdmin();
     }
   } catch (err) {
@@ -95,6 +99,11 @@ function renderizarKpisSuperAdmin(k) {
       <div class="kpi-value">${Number(k.total_usuarios) || 0}</div>
       <div class="kpi-sub">Admins y asistentes</div>
     </div>
+    <div class="kpi-card" style="border-top-color: #06b6d4;">
+      <div class="kpi-label">Suscripciones Pagadas</div>
+      <div class="kpi-value" style="color: var(--kpi-blue);">${Number(k.suscripciones_pagadas) || 0}</div>
+      <div class="kpi-sub">${Number(k.plan_mensual_count) || 0} mensual · ${Number(k.plan_anual_count) || 0} anual${Number(k.pagos_por_activar) > 0 ? ` · ${Number(k.pagos_por_activar)} por activar` : ''}</div>
+    </div>
     <div class="kpi-card" style="border-top-color: #f59e0b;">
       <div class="kpi-label">Clientes Globales</div>
       <div class="kpi-value">${Number(k.total_clientes) || 0}</div>
@@ -104,32 +113,34 @@ function renderizarKpisSuperAdmin(k) {
 }
 
 export function cambiarTabSuperAdmin(tab) {
-  saTabActual = ['talleres', 'auditoria', 'ayuda'].includes(tab) ? tab : 'talleres';
+  saTabActual = ['talleres', 'suscripciones', 'auditoria', 'ayuda'].includes(tab) ? tab : 'talleres';
   const esTall = saTabActual === 'talleres';
+  const esSusc = saTabActual === 'suscripciones';
   const esAud = saTabActual === 'auditoria';
   const esAyuda = saTabActual === 'ayuda';
 
-  const btnTall = document.getElementById('sa-tab-btn-talleres');
-  const btnAud = document.getElementById('sa-tab-btn-auditoria');
-  const btnAyuda = document.getElementById('sa-tab-btn-ayuda');
-  if (btnTall) {
-    btnTall.classList.toggle('active', esTall);
-    btnTall.setAttribute('aria-selected', esTall ? 'true' : 'false');
-  }
-  if (btnAud) {
-    btnAud.classList.toggle('active', esAud);
-    btnAud.setAttribute('aria-selected', esAud ? 'true' : 'false');
-  }
-  if (btnAyuda) {
-    btnAyuda.classList.toggle('active', esAyuda);
-    btnAyuda.setAttribute('aria-selected', esAyuda ? 'true' : 'false');
-  }
+  const tabsMap = [
+    ['sa-tab-btn-talleres', esTall],
+    ['sa-tab-btn-suscripciones', esSusc],
+    ['sa-tab-btn-auditoria', esAud],
+    ['sa-tab-btn-ayuda', esAyuda]
+  ];
+  tabsMap.forEach(([id, active]) => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+  });
 
   document.getElementById('sa-panel-talleres')?.classList.toggle('hidden', !esTall);
+  document.getElementById('sa-panel-suscripciones')?.classList.toggle('hidden', !esSusc);
   document.getElementById('sa-panel-auditoria')?.classList.toggle('hidden', !esAud);
   document.getElementById('sa-panel-ayuda')?.classList.toggle('hidden', !esAyuda);
 
-  if (esAud) {
+  if (esSusc) {
+    cargarSuscripcionesSuperAdmin();
+  } else if (esAud) {
     cargarAuditoriaSuperAdmin();
   }
 }
@@ -145,7 +156,7 @@ export function renderizarTablaTalleres() {
     if (estado === 'activos' && !t.activo) return false;
     if (estado === 'bloqueados' && t.activo) return false;
     if (q) {
-      const texto = `${t.id || ''} ${t.nombre || ''} ${t.admin_principal || ''} ${t.notas || ''} ${t.motivo_bloqueo || ''}`.toLowerCase();
+      const texto = `${t.id || ''} ${t.nombre || ''} ${t.admin_principal || ''} ${t.titular_nombre || ''} ${t.titular_telefono || ''} ${t.titular_email || ''} ${t.plan_nombre || ''} ${t.conekta_order_id || ''} ${t.notas || ''} ${t.motivo_bloqueo || ''}`.toLowerCase();
       if (!texto.includes(q)) return false;
     }
     return true;
@@ -166,13 +177,31 @@ export function renderizarTablaTalleres() {
         ? '<span class="badge badge-En-Proceso">✔ Operando</span>'
         : '<span class="badge badge-warning">⚙️ Pendiente Asistente</span>';
 
+      const planCode = String(t.plan_codigo || 'manual').toLowerCase();
+      const badgePlan =
+        planCode === 'anual'
+          ? '<span class="badge badge-Completado">💎 Plan Anual ($549/mes)</span>'
+          : planCode === 'mensual'
+            ? '<span class="badge badge-En-Proceso">💳 Plan Mensual ($699/mes)</span>'
+            : planCode === 'prueba'
+              ? '<span class="badge badge-warning">🧪 Prueba 7 Días</span>'
+              : '<span class="badge" style="background: var(--bg-subtle); color: var(--text-muted); border: 1px solid var(--border);">Manual</span>';
+
+      const titularInfo = [t.titular_nombre, t.titular_telefono, t.titular_email].filter(Boolean);
+
       return `
         <tr>
           <td class="nowrap-cell"><strong>#${Number(t.id)}</strong></td>
           <td>
             <div style="font-weight: 700; color: var(--text-strong);">${escapeHtml(t.nombre)}</div>
-            ${t.notas ? `<div style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(t.notas)}</div>` : ''}
+            ${titularInfo.length > 0 ? `<div style="font-size: 0.78rem; color: var(--text-main);">👤 ${escapeHtml(titularInfo.join(' · '))}</div>` : ''}
+            ${t.notas ? `<div style="font-size: 0.76rem; color: var(--text-muted);">${escapeHtml(t.notas)}</div>` : ''}
             ${!t.activo && t.motivo_bloqueo ? `<div style="font-size: 0.78rem; color: var(--kpi-red);">Motivo: ${escapeHtml(t.motivo_bloqueo)}</div>` : ''}
+          </td>
+          <td class="nowrap-cell">
+            <div>${badgePlan}</div>
+            ${t.suscripcion_fin ? `<div style="font-size: 0.73rem; color: var(--text-muted); margin-top: 2px;">Vigencia: ${escapeHtml(t.suscripcion_fin)}</div>` : ''}
+            ${t.conekta_order_id ? `<div style="font-size: 0.71rem; color: var(--text-muted);">Conekta: <code>${escapeHtml(t.conekta_order_id)}</code></div>` : ''}
           </td>
           <td class="nowrap-cell">${badgeEstado}</td>
           <td class="nowrap-cell">${badgeOnb}</td>
@@ -203,7 +232,8 @@ export function renderizarTablaTalleres() {
       <thead>
         <tr>
           <th>ID</th>
-          <th>Taller</th>
+          <th>Taller y Titular</th>
+          <th>Plan / Suscripción</th>
           <th>Acceso</th>
           <th>Configuración</th>
           <th>Admin Principal</th>
@@ -233,6 +263,11 @@ export function abrirModalSaTaller(tallerId = null) {
     setValorElemento('sa-taller-id', t.id);
     setValorElemento('sa-taller-nombre', t.nombre);
     setValorElemento('sa-taller-notas', t.notas || '');
+    setValorElemento('sa-taller-plan', t.plan_codigo || 'manual');
+    setValorElemento('sa-taller-vigencia', t.suscripcion_fin || '');
+    setValorElemento('sa-taller-titular-nombre', t.titular_nombre || '');
+    setValorElemento('sa-taller-titular-tel', t.titular_telefono || '');
+    setValorElemento('sa-taller-titular-email', t.titular_email || '');
     bloqAdminNuevo?.classList.add('hidden');
     if (inpAdminUser) inpAdminUser.required = false;
     if (inpAdminPass) inpAdminPass.required = false;
@@ -240,6 +275,11 @@ export function abrirModalSaTaller(tallerId = null) {
   } else {
     document.getElementById('titulo-modal-sa-taller').textContent = '🏢 Crear Nuevo Taller Independiente';
     setValorElemento('sa-taller-id', '');
+    setValorElemento('sa-taller-plan', 'manual');
+    setValorElemento('sa-taller-vigencia', '');
+    setValorElemento('sa-taller-titular-nombre', '');
+    setValorElemento('sa-taller-titular-tel', '');
+    setValorElemento('sa-taller-titular-email', '');
     setValorElemento('sa-taller-tema', 'slate');
     bloqAdminNuevo?.classList.remove('hidden');
     if (inpAdminUser) inpAdminUser.required = true;
@@ -256,6 +296,11 @@ export async function guardarSaTaller(e) {
   const id = getValorElemento('sa-taller-id').trim();
   const nombre = getValorElemento('sa-taller-nombre').trim();
   const notas = getValorElemento('sa-taller-notas').trim();
+  const plan_codigo = getValorElemento('sa-taller-plan', 'manual');
+  const suscripcion_fin = getValorElemento('sa-taller-vigencia').trim();
+  const titular_nombre = getValorElemento('sa-taller-titular-nombre').trim();
+  const titular_telefono = getValorElemento('sa-taller-titular-tel').trim();
+  const titular_email = getValorElemento('sa-taller-titular-email').trim();
   const btn = document.getElementById('btn-guardar-sa-taller');
 
   if (!nombre || nombre.length < 2) {
@@ -269,7 +314,15 @@ export async function guardarSaTaller(e) {
     if (id) {
       res = await fetchSeguro(`/api/superadmin/talleres/${Number(id)}`, {
         method: 'PUT',
-        body: JSON.stringify({ nombre, notas })
+        body: JSON.stringify({
+          nombre,
+          notas,
+          plan_codigo,
+          suscripcion_fin,
+          titular_nombre,
+          titular_telefono,
+          titular_email
+        })
       });
     } else {
       const admin_username = getValorElemento('sa-taller-admin-user').trim();
@@ -277,7 +330,17 @@ export async function guardarSaTaller(e) {
       const tema_default = getValorElemento('sa-taller-tema', 'slate');
       res = await fetchSeguro('/api/superadmin/talleres', {
         method: 'POST',
-        body: JSON.stringify({ nombre, notas, admin_username, admin_password, tema_default })
+        body: JSON.stringify({
+          nombre,
+          notas,
+          plan_codigo,
+          titular_nombre,
+          titular_telefono,
+          titular_email,
+          admin_username,
+          admin_password,
+          tema_default
+        })
       });
     }
     const data = await leerJsonSeguro(res);
@@ -895,6 +958,324 @@ export async function abrirManualSuperAdminPDF(descargar = false) {
     if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
       console.error('Error abriendo manual Super-Admin:', err);
       mostrarToast('Error de conexión al descargar el manual del Super-Panel.', 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// =========================================================================
+// SUSCRIPCIONES AUTOMÁTICAS Y PASARELA CONEKTA (SUPER-PANEL)
+// =========================================================================
+export async function cargarSuscripcionesSuperAdmin() {
+  const cont = document.getElementById('sa-suscripciones-contenedor');
+  if (cont) {
+    cont.innerHTML = '<p style="color: var(--text-muted); padding: 10px 0;">Cargando suscripciones y estado de Conekta...</p>';
+  }
+  try {
+    const res = await fetchSeguro('/api/superadmin/suscripciones');
+    const data = await leerJsonSeguro(res);
+    if (!res.ok) {
+      if (cont) cont.innerHTML = `<p style="color: var(--kpi-red);">${escapeHtml(data.error || 'Error cargando suscripciones.')}</p>`;
+      return;
+    }
+    saConektaMeta = data.conekta || {};
+    saSuscripcionesGlobal = Array.isArray(data.suscripciones) ? data.suscripciones : [];
+    renderizarEstadoConektaSa(saConektaMeta);
+    renderizarTablaSuscripcionesSa();
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error cargando suscripciones Super-Admin:', err);
+      if (cont) cont.innerHTML = '<p style="color: var(--kpi-red);">Error de conexión al consultar suscripciones.</p>';
+    }
+  }
+}
+
+function renderizarEstadoConektaSa(cfg = {}) {
+  const grid = document.getElementById('sa-conekta-status-grid');
+  const webhookIn = document.getElementById('sa-conekta-webhook-url');
+  if (webhookIn && cfg.webhook_url) webhookIn.value = cfg.webhook_url;
+  setValorElemento('sa-conekta-link-mensual', cfg.link_mensual || '');
+  setValorElemento('sa-conekta-link-anual', cfg.link_anual || '');
+  if (!grid) return;
+
+  const badgeModo =
+    cfg.modo_activo === 'api'
+      ? '<span class="badge badge-Completado">✅ API Directa Conekta Activa</span>'
+      : cfg.modo_activo === 'link_estatico'
+        ? '<span class="badge badge-En-Proceso">🔗 Links de Pago Estáticos</span>'
+        : '<span class="badge badge-danger">⚠️ Sin Configurar</span>';
+
+  const badgeWebhook = cfg.webhook_key_configurada
+    ? '<span class="badge badge-Completado">🔒 Firma RSA-SHA256 Activa</span>'
+    : '<span class="badge badge-warning">⚠️ Falta CONEKTA_WEBHOOK_PUBLIC_KEY</span>';
+
+  grid.innerHTML = `
+    <div class="sa-conekta-box">
+      <div style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 4px;">Pasarela de Pago</div>
+      <div>${badgeModo}</div>
+      <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 5px;">
+        ${cfg.api_key_configurada ? 'CONEKTA_PRIVATE_KEY detectada en entorno.' : 'Define CONEKTA_PRIVATE_KEY en Render o guarda Links Estáticos abajo.'}
+      </div>
+    </div>
+    <div class="sa-conekta-box">
+      <div style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 4px;">Seguridad Webhook</div>
+      <div>${badgeWebhook}</div>
+      <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 5px;">
+        Eventos: <code>order.paid</code> y <code>checkout.paid</code>
+      </div>
+    </div>
+    <div class="sa-conekta-box">
+      <div style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 4px;">Precios Publicados</div>
+      <div style="font-weight: 700; color: var(--text-strong); font-size: 0.88rem;">Mensual $699 · Anual $549/mes</div>
+      <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 5px;">
+        Anual cobra $6,588.00 MXN (ahorro 21%).
+      </div>
+    </div>
+  `;
+}
+
+export function renderizarTablaSuscripcionesSa() {
+  const cont = document.getElementById('sa-suscripciones-contenedor');
+  if (!cont) return;
+
+  const estado = getValorElemento('sa-susc-filtro-estado', 'todos');
+  const q = getValorElemento('sa-susc-filtro-buscar').trim().toLowerCase();
+
+  const filtrados = saSuscripcionesGlobal.filter((s) => {
+    if (estado !== 'todos') {
+      if (estado === 'expirado') {
+        if (s.estado !== 'expirado' && s.estado !== 'fallido') return false;
+      } else if (s.estado !== estado) {
+        return false;
+      }
+    }
+    if (q) {
+      const txt = `${s.id} ${s.plan_nombre} ${s.comprador_nombre} ${s.comprador_telefono} ${s.comprador_email} ${s.conekta_order_id} ${s.taller_nombre} ${s.usuario_admin}`.toLowerCase();
+      if (!txt.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtrados.length === 0) {
+    cont.innerHTML =
+      '<p style="color: var(--text-muted); padding: 12px 0;">Aún no hay pagos o intentos de suscripción con estos filtros.</p>';
+    return;
+  }
+
+  const filas = filtrados
+    .map((s) => {
+      let badgeEstado = '<span class="badge badge-warning">⏳ Pendiente</span>';
+      if (s.estado === 'pagado') {
+        badgeEstado = '<span class="badge badge-Completado">✅ Pagado · Esperando Cuenta</span>';
+      } else if (s.estado === 'activado') {
+        badgeEstado = '<span class="badge badge-En-Proceso">🚀 Taller Activado</span>';
+      } else if (s.estado === 'expirado' || s.estado === 'fallido') {
+        badgeEstado = `<span class="badge badge-danger">✖ ${escapeHtml(s.estado)}</span>`;
+      }
+
+      const contacto = [s.comprador_nombre, s.comprador_telefono, s.comprador_email].filter(Boolean).join(' · ');
+      const acciones = [];
+      if (s.estado === 'pagado') {
+        acciones.push(
+          `<button type="button" class="btn btn-sm" data-action="sa-susc-copiar-enlace" data-susc-id="${Number(s.id)}">📋 Copiar Link Activación</button>`
+        );
+      } else if (s.estado === 'pendiente') {
+        acciones.push(
+          `<button type="button" class="btn btn-approve btn-sm" data-action="sa-susc-confirmar-pago" data-susc-id="${Number(s.id)}">✔ Confirmar Pago</button>`
+        );
+      }
+
+      return `
+        <tr>
+          <td class="nowrap-cell"><strong>#${Number(s.id)}</strong></td>
+          <td class="nowrap-cell">
+            <div style="font-weight: 700; color: var(--text-strong);">${escapeHtml(s.plan_nombre)}</div>
+            <div style="font-size: 0.78rem; color: var(--kpi-green); font-weight: 600;">$${Number(s.monto_mxn || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN</div>
+          </td>
+          <td class="nowrap-cell">${badgeEstado}</td>
+          <td>
+            <div style="font-size: 0.84rem; color: var(--text-strong);">${contacto ? escapeHtml(contacto) : '<span style="color: var(--text-muted);">Pendiente de capturar al activar</span>'}</div>
+            ${s.conekta_order_id ? `<div style="font-size: 0.75rem; color: var(--text-muted);">Orden: <code>${escapeHtml(s.conekta_order_id)}</code> ${s.metodo_pago_conekta ? `(${escapeHtml(s.metodo_pago_conekta)})` : ''}</div>` : ''}
+          </td>
+          <td class="nowrap-cell">
+            ${
+              s.taller_id
+                ? `<div style="font-weight: 600;">#${Number(s.taller_id)} ${escapeHtml(s.taller_nombre || '')}</div><div style="font-size: 0.76rem; color: var(--text-muted);">Admin: <code>${escapeHtml(s.usuario_admin || '')}</code></div>`
+                : '<span style="color: var(--text-muted); font-size: 0.8rem;">—</span>'
+            }
+          </td>
+          <td class="nowrap-cell" style="font-size: 0.78rem; color: var(--text-muted);">
+            <div>Creado: ${escapeHtml(formatearFechaCorta(s.fecha_creacion))}</div>
+            ${s.fecha_pago ? `<div>Pagado: ${escapeHtml(formatearFechaCorta(s.fecha_pago))}</div>` : ''}
+          </td>
+          <td class="nowrap-cell">
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">${acciones.join('') || '<span style="color: var(--text-muted); font-size: 0.78rem;">Completado</span>'}</div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  cont.innerHTML = `
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Plan y Monto</th>
+          <th>Estado</th>
+          <th>Titular / Referencia Conekta</th>
+          <th>Taller Activado</th>
+          <th>Fechas</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>${filas}</tbody>
+    </table>
+  `;
+}
+
+export async function guardarConfigConektaSa(e) {
+  e.preventDefault();
+  const link_mensual = getValorElemento('sa-conekta-link-mensual').trim();
+  const link_anual = getValorElemento('sa-conekta-link-anual').trim();
+  const btn = document.getElementById('btn-guardar-sa-conekta');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetchSeguro('/api/superadmin/conekta-config', {
+      method: 'PUT',
+      body: JSON.stringify({ link_mensual, link_anual })
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      mostrarToast(data.message || 'Enlaces Conekta guardados.', 'success');
+      await cargarSuscripcionesSuperAdmin();
+    } else {
+      mostrarToast(data.error || 'No se pudieron guardar los enlaces.', 'error');
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error(err);
+      mostrarToast('Error de conexión al guardar configuración Conekta.', 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+export async function copiarWebhookUrlSa() {
+  const url = getValorElemento('sa-conekta-webhook-url').trim();
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    mostrarToast('URL del Webhook copiada al portapapeles.', 'success', 2500);
+  } catch (e) {
+    mostrarToast('Selecciona y copia la URL manualmente.', 'info');
+  }
+}
+
+export async function copiarEnlaceActivacionSa(suscId) {
+  const item = saSuscripcionesGlobal.find((x) => Number(x.id) === Number(suscId));
+  if (!item || !item.enlace_activacion) return;
+  try {
+    await navigator.clipboard.writeText(item.enlace_activacion);
+    mostrarToast('Enlace de activación copiado. Compártelo al cliente para que cree su cuenta.', 'success', 4000);
+  } catch (e) {
+    mostrarToast(`Enlace: ${item.enlace_activacion}`, 'info', 6000);
+  }
+}
+
+export async function confirmarPagoManualSa(suscId) {
+  const item = saSuscripcionesGlobal.find((x) => Number(x.id) === Number(suscId));
+  if (!item) return;
+  const ok = await confirmarAccion({
+    titulo: 'Confirmar pago recibido',
+    mensaje: `¿Confirmas que el pago #${item.id} (${item.plan_nombre} · $${Number(item.monto_mxn || 0).toFixed(2)} MXN) ya fue liquidado en Conekta? Esto habilitará al cliente para crear su cuenta y activar su taller.`,
+    textoConfirmar: 'Sí, marcar como pagado'
+  });
+  if (!ok) return;
+
+  try {
+    const res = await fetchSeguro(`/api/superadmin/suscripciones/${Number(item.id)}/confirmar-pago`, {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      if (data.enlace_activacion) {
+        try {
+          await navigator.clipboard.writeText(data.enlace_activacion);
+        } catch (e) {}
+      }
+      mostrarToast(
+        'Pago aprobado. Si el cliente tiene su pantalla abierta se activará sola, o pega el enlace copiado.',
+        'success',
+        5000
+      );
+      await cargarSuscripcionesSuperAdmin();
+      await cargarPanelSuperAdmin();
+    } else {
+      mostrarToast(data.error || 'No se pudo confirmar el pago.', 'error');
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+export function abrirModalInvitacionSa() {
+  document.getElementById('form-sa-invitacion')?.reset();
+  setValorElemento('sa-inv-plan', 'anual');
+  document.getElementById('modal-sa-invitacion')?.classList.remove('hidden');
+  setTimeout(() => document.getElementById('sa-inv-nombre')?.focus(), 50);
+}
+
+export async function crearInvitacionActivacionSa(e) {
+  e.preventDefault();
+  const plan_codigo = getValorElemento('sa-inv-plan', 'anual');
+  const comprador_nombre = getValorElemento('sa-inv-nombre').trim();
+  const comprador_telefono = getValorElemento('sa-inv-tel').trim();
+  const comprador_email = getValorElemento('sa-inv-email').trim();
+  const conekta_order_id = getValorElemento('sa-inv-order-id').trim();
+  const btn = document.getElementById('btn-guardar-sa-invitacion');
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetchSeguro('/api/superadmin/suscripciones/crear-invitacion', {
+      method: 'POST',
+      body: JSON.stringify({
+        plan_codigo,
+        comprador_nombre,
+        comprador_telefono,
+        comprador_email,
+        conekta_order_id
+      })
+    });
+    const data = await leerJsonSeguro(res);
+    if (res.ok) {
+      cerrarModales();
+      let copiado = false;
+      if (data.enlace_activacion) {
+        try {
+          await navigator.clipboard.writeText(data.enlace_activacion);
+          copiado = true;
+        } catch (err) {}
+      }
+      mostrarToast(
+        copiado
+          ? '¡Enlace de activación creado y copiado al portapapeles! Envíalo al cliente para crear su cuenta.'
+          : 'Enlace de activación creado. Usa el botón "Copiar Link Activación" en la tabla.',
+        'success',
+        5500
+      );
+      await cargarSuscripcionesSuperAdmin();
+      await cargarPanelSuperAdmin();
+    } else {
+      mostrarToast(data.error || 'No se pudo generar el enlace.', 'error');
+    }
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error(err);
+      mostrarToast('Error de conexión al generar el enlace.', 'error');
     }
   } finally {
     if (btn) btn.disabled = false;

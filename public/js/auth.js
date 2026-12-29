@@ -89,6 +89,7 @@ export function cambiarModoLogin(modo) {
   if (btnSubmit) {
     btnSubmit.textContent = esSuper ? 'Acceder a Administración y mantenimiento' : 'Acceder a Mi Taller';
   }
+  document.getElementById('login-suscripcion-cta')?.classList.toggle('hidden', esSuper);
   if (userInput) {
     userInput.placeholder = esSuper ? 'Usuario superadmin' : 'Usuario de tu taller';
     userInput.focus();

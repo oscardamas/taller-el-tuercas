@@ -238,8 +238,27 @@ import {
   limpiarFiltrosAuditoriaSa,
   cambiarPaginaAuditoriaSa,
   abrirManualSuperAdminPDF,
-  limpiarCachePasswordsSa
+  limpiarCachePasswordsSa,
+  cargarSuscripcionesSuperAdmin,
+  renderizarTablaSuscripcionesSa,
+  guardarConfigConektaSa,
+  copiarWebhookUrlSa,
+  copiarEnlaceActivacionSa,
+  confirmarPagoManualSa,
+  abrirModalInvitacionSa,
+  crearInvitacionActivacionSa
 } from './superadmin.js';
+import {
+  abrirModalSuscripcion,
+  cerrarModalSuscripcion,
+  volverASeleccionPlanes,
+  iniciarPagoPlanConekta,
+  consultarYActualizarEstadoSuscripcion,
+  activarCuentaSuscripcion,
+  irALoginDesdeSuscripcion,
+  inicializarFlujoSuscripcionUrl,
+  detenerPollingSuscripcion
+} from './suscripciones.js';
 import {
   registrarOnOnboardingCompletado,
   iniciarAsistenteOnboarding,
@@ -293,6 +312,7 @@ registrarHookCierreModales(() => {
   limpiarEvidenciasTemporalesSiCancelado();
   limpiarLogoTemporalSiNoGuardado();
   limpiarLogoTemporalOnboarding();
+  detenerPollingSuscripcion();
   limpiarCachePasswordsSa();
 });
 
@@ -373,6 +393,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   inicializarDragDropPatio();
   verificarSesionActiva();
+  if (!state.token) {
+    inicializarFlujoSuscripcionUrl();
+  }
 
   // --- SELECTORES DE TEMA ---
   document.getElementById('select-tema-login')?.addEventListener('change', (e) => cambiarTema(e.target.value));
@@ -415,11 +438,34 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('form-sa-taller')?.addEventListener('submit', guardarSaTaller);
   document.getElementById('form-sa-bloquear')?.addEventListener('submit', confirmarBloquearTaller);
   document.getElementById('form-sa-usuario')?.addEventListener('submit', guardarUsuarioSa);
+  document.getElementById('form-sa-conekta-links')?.addEventListener('submit', guardarConfigConektaSa);
+  document.getElementById('form-sa-invitacion')?.addEventListener('submit', crearInvitacionActivacionSa);
+  document.getElementById('form-susc-activar')?.addEventListener('submit', activarCuentaSuscripcion);
   document.getElementById('form-onboarding')?.addEventListener('submit', finalizarOnboarding);
+
+  // --- SUSCRIPCIÓN PÚBLICA CONEKTA (LOGIN) ---
+  document.getElementById('btn-abrir-suscripcion')?.addEventListener('click', () => abrirModalSuscripcion());
+  document.getElementById('btn-retomar-suscripcion')?.addEventListener('click', () => {
+    const saved = String(localStorage.getItem('taller_susc_token') || '').trim();
+    abrirModalSuscripcion(saved ? { retomarToken: saved } : {});
+  });
+  document.getElementById('btn-susc-verificar-ahora')?.addEventListener('click', () =>
+    consultarYActualizarEstadoSuscripcion(true)
+  );
+  document.getElementById('btn-susc-cambiar-plan')?.addEventListener('click', volverASeleccionPlanes);
+  document.getElementById('btn-susc-ir-login')?.addEventListener('click', (e) => {
+    const u = e.currentTarget?.dataset?.username || '';
+    irALoginDesdeSuscripcion(u);
+  });
 
   // --- SUPER-ADMIN Y ONBOARDING ---
   document.getElementById('btn-sa-nuevo-taller')?.addEventListener('click', () => abrirModalSaTaller());
   document.getElementById('btn-sa-actualizar')?.addEventListener('click', cargarPanelSuperAdmin);
+  document.getElementById('btn-sa-susc-actualizar')?.addEventListener('click', cargarSuscripcionesSuperAdmin);
+  document.getElementById('btn-sa-crear-invitacion')?.addEventListener('click', abrirModalInvitacionSa);
+  document.getElementById('btn-sa-copiar-webhook')?.addEventListener('click', copiarWebhookUrlSa);
+  document.getElementById('sa-susc-filtro-estado')?.addEventListener('change', renderizarTablaSuscripcionesSa);
+  document.getElementById('sa-susc-filtro-buscar')?.addEventListener('input', renderizarTablaSuscripcionesSa);
   document.getElementById('btn-sa-ayuda')?.addEventListener('click', () => cambiarTabSuperAdmin('ayuda'));
   document.getElementById('btn-sa-abrir-manual')?.addEventListener('click', () => abrirManualSuperAdminPDF(false));
   document.getElementById('btn-sa-descargar-manual')?.addEventListener('click', () => abrirManualSuperAdminPDF(true));
@@ -1073,6 +1119,18 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'sa-eliminar-usuario':
         eliminarUsuarioSa(Number(actionEl.dataset.userId));
+        break;
+      case 'sa-susc-copiar-enlace':
+        copiarEnlaceActivacionSa(Number(actionEl.dataset.suscId));
+        break;
+      case 'sa-susc-confirmar-pago':
+        confirmarPagoManualSa(Number(actionEl.dataset.suscId));
+        break;
+      case 'susc-elegir-plan':
+        iniciarPagoPlanConekta(actionEl.dataset.plan, actionEl);
+        break;
+      case 'susc-cerrar':
+        cerrarModalSuscripcion();
         break;
       default:
         break;

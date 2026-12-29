@@ -1,13 +1,32 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const { usePostgres, queryDB, execDB, withTransaction } = require('../db');
 const { verificarToken, verificarSuperAdmin } = require('../middleware/auth');
-const { normalizarTema, CONFIG_DEFAULT, ZONA_HORARIA_TALLER } = require('../config/env');
+const {
+  normalizarTema,
+  CONFIG_DEFAULT,
+  ZONA_HORARIA_TALLER,
+  APP_BASE_URL,
+  PLANES_SUSCRIPCION
+} = require('../config/env');
 const { cifrarPasswordVault, descifrarPasswordVault } = require('../utils/crypto');
-const { extraerPublicIdsEvidencias, escaparLike, esFechaISOSimple } = require('../utils/validators');
+const {
+  extraerPublicIdsEvidencias,
+  escaparLike,
+  esFechaISOSimple,
+  obtenerFechaLocalISO,
+  sumarMesesAFechaLocalISO
+} = require('../utils/validators');
 const { destruirEvidenciasEnLote, destruirPublicIdSeguro } = require('../services/cloudinary.service');
+const {
+  conektaApiConfigurada,
+  conektaWebhookKeyConfigurada,
+  validarUrlPagoConekta
+} = require('../services/conekta.service');
+const { obtenerLinksEstaticosConekta } = require('./suscripciones.routes');
 const { registrarAuditoria } = require('../services/audit.service');
 
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]+$/;
@@ -71,16 +90,21 @@ function crearSlug(texto) {
 // Resumen global de plataforma y listado de talleres (solo Super-Admin)
 router.get('/api/superadmin/resumen', verificarToken, verificarSuperAdmin, async (req, res) => {
   try {
-    const talleres = await queryDB(
-      `SELECT t.id, t.nombre, t.slug, t.activo, t.onboarding_completado, t.notas, t.motivo_bloqueo, t.fecha_creacion,
-              (SELECT COUNT(*) FROM usuarios u WHERE u.taller_id = t.id AND u.rol != 'superadmin') AS total_usuarios,
-              (SELECT COUNT(*) FROM clientes c WHERE c.taller_id = t.id) AS total_clientes,
-              (SELECT COUNT(*) FROM vehiculos v WHERE v.taller_id = t.id) AS total_vehiculos,
-              (SELECT COUNT(*) FROM servicios s WHERE s.taller_id = t.id) AS total_ordenes,
-              (SELECT u.username FROM usuarios u WHERE u.taller_id = t.id AND u.rol = 'admin' ORDER BY u.es_principal DESC, u.id ASC LIMIT 1) AS admin_principal
-       FROM talleres t
-       ORDER BY t.id ASC`
-    );
+    const [talleres, pendActivarRows] = await Promise.all([
+      queryDB(
+        `SELECT t.id, t.nombre, t.slug, t.activo, t.onboarding_completado, t.notas, t.motivo_bloqueo, t.fecha_creacion,
+                t.plan_codigo, t.plan_nombre, t.plan_monto, t.suscripcion_estado, t.suscripcion_inicio, t.suscripcion_fin,
+                t.titular_nombre, t.titular_telefono, t.titular_email, t.conekta_order_id,
+                (SELECT COUNT(*) FROM usuarios u WHERE u.taller_id = t.id AND u.rol != 'superadmin') AS total_usuarios,
+                (SELECT COUNT(*) FROM clientes c WHERE c.taller_id = t.id) AS total_clientes,
+                (SELECT COUNT(*) FROM vehiculos v WHERE v.taller_id = t.id) AS total_vehiculos,
+                (SELECT COUNT(*) FROM servicios s WHERE s.taller_id = t.id) AS total_ordenes,
+                (SELECT u.username FROM usuarios u WHERE u.taller_id = t.id AND u.rol = 'admin' ORDER BY u.es_principal DESC, u.id ASC LIMIT 1) AS admin_principal
+         FROM talleres t
+         ORDER BY t.id ASC`
+      ),
+      queryDB(`SELECT COUNT(*) AS total FROM suscripciones_pagos WHERE estado = 'pagado'`).catch(() => [{ total: 0 }])
+    ]);
 
     const items = talleres.map((t) => ({
       id: Number(t.id),
@@ -91,6 +115,16 @@ router.get('/api/superadmin/resumen', verificarToken, verificarSuperAdmin, async
       notas: t.notas || '',
       motivo_bloqueo: t.motivo_bloqueo || '',
       fecha_creacion: t.fecha_creacion,
+      plan_codigo: t.plan_codigo || 'manual',
+      plan_nombre: t.plan_nombre || '',
+      plan_monto: Number(t.plan_monto) || 0,
+      suscripcion_estado: t.suscripcion_estado || 'activa',
+      suscripcion_inicio: t.suscripcion_inicio || '',
+      suscripcion_fin: t.suscripcion_fin || '',
+      titular_nombre: t.titular_nombre || '',
+      titular_telefono: t.titular_telefono || '',
+      titular_email: t.titular_email || '',
+      conekta_order_id: t.conekta_order_id || '',
       total_usuarios: Number(t.total_usuarios) || 0,
       total_clientes: Number(t.total_clientes) || 0,
       total_vehiculos: Number(t.total_vehiculos) || 0,
@@ -98,13 +132,19 @@ router.get('/api/superadmin/resumen', verificarToken, verificarSuperAdmin, async
       admin_principal: t.admin_principal || ''
     }));
 
+    const planMensualCount = items.filter((t) => t.plan_codigo === 'mensual').length;
+    const planAnualCount = items.filter((t) => t.plan_codigo === 'anual').length;
     const kpis = {
       total_talleres: items.length,
       talleres_activos: items.filter((t) => t.activo).length,
       talleres_bloqueados: items.filter((t) => !t.activo).length,
       total_usuarios: items.reduce((a, t) => a + t.total_usuarios, 0),
       total_clientes: items.reduce((a, t) => a + t.total_clientes, 0),
-      total_ordenes: items.reduce((a, t) => a + t.total_ordenes, 0)
+      total_ordenes: items.reduce((a, t) => a + t.total_ordenes, 0),
+      suscripciones_pagadas: planMensualCount + planAnualCount,
+      plan_mensual_count: planMensualCount,
+      plan_anual_count: planAnualCount,
+      pagos_por_activar: Number(pendActivarRows[0]?.total || 0)
     };
 
     res.json({ kpis, talleres: items });
@@ -121,6 +161,20 @@ router.post('/api/superadmin/talleres', verificarToken, verificarSuperAdmin, asy
   const adminUsername = String(req.body.admin_username || '').trim();
   const adminPassword = String(req.body.admin_password || '');
   const temaDefault = normalizarTema(req.body.tema_default);
+  const planCodigoRaw = String(req.body.plan_codigo || 'manual').trim().toLowerCase();
+  const planCodigo = ['mensual', 'anual', 'prueba', 'manual'].includes(planCodigoRaw) ? planCodigoRaw : 'manual';
+  const planMeta = PLANES_SUSCRIPCION[planCodigo] || null;
+  const planNombre = planMeta
+    ? planMeta.nombre
+    : planCodigo === 'prueba'
+      ? 'Prueba Gratuita 7 Días'
+      : 'Asignación Manual';
+  const planMonto = planMeta ? planMeta.precio_mxn : 0;
+  const fechaInicio = obtenerFechaLocalISO();
+  const fechaFin = planMeta ? sumarMesesAFechaLocalISO(planMeta.duracion_meses) : '';
+  const titularNombre = String(req.body.titular_nombre || '').trim().slice(0, 160);
+  const titularTelefono = String(req.body.titular_telefono || '').trim().slice(0, 50);
+  const titularEmail = String(req.body.titular_email || '').trim().toLowerCase().slice(0, 160);
 
   if (!nombre || nombre.length < 2) {
     return res.status(400).json({ error: 'Ingresa el nombre del nuevo taller (mínimo 2 caracteres).' });
@@ -150,9 +204,23 @@ router.post('/api/superadmin/talleres', verificarToken, verificarSuperAdmin, asy
       }
 
       const insTaller = await tx.query(
-        `INSERT INTO talleres (nombre, slug, activo, onboarding_completado, notas)
-         VALUES ($1, $2, 1, 0, $3) RETURNING id`,
-        [nombre, slug, notas]
+        `INSERT INTO talleres (nombre, slug, activo, onboarding_completado, notas,
+                               plan_codigo, plan_nombre, plan_monto, suscripcion_estado, suscripcion_inicio, suscripcion_fin,
+                               titular_nombre, titular_telefono, titular_email)
+         VALUES ($1, $2, 1, 0, $3, $4, $5, $6, 'activa', $7, $8, $9, $10, $11) RETURNING id`,
+        [
+          nombre,
+          slug,
+          notas,
+          planCodigo,
+          planNombre,
+          planMonto,
+          fechaInicio,
+          fechaFin,
+          titularNombre,
+          titularTelefono,
+          titularEmail
+        ]
       );
       const tallerId = Number(insTaller[0]?.id);
 
@@ -199,7 +267,7 @@ router.post('/api/superadmin/talleres', verificarToken, verificarSuperAdmin, asy
   }
 });
 
-// Editar metadatos de un taller (nombre, notas)
+// Editar metadatos de un taller (nombre, notas, plan, titular)
 router.put('/api/superadmin/talleres/:id', verificarToken, verificarSuperAdmin, async (req, res) => {
   const tallerId = parseInt(req.params.id, 10);
   const nombre = String(req.body.nombre || '').trim().slice(0, 150);
@@ -210,15 +278,77 @@ router.put('/api/superadmin/talleres/:id', verificarToken, verificarSuperAdmin, 
   }
 
   try {
-    const upd = await execDB('UPDATE talleres SET nombre = $1, slug = $2, notas = $3 WHERE id = $4', [
-      nombre,
-      crearSlug(nombre),
-      notas,
-      tallerId
-    ]);
-    if (upd.rowCount === 0) {
+    const prevRows = await queryDB(
+      `SELECT id, plan_codigo, plan_nombre, plan_monto, titular_nombre, titular_telefono, titular_email, suscripcion_fin
+       FROM talleres WHERE id = $1`,
+      [tallerId]
+    );
+    if (prevRows.length === 0) {
       return res.status(404).json({ error: 'Taller no encontrado.' });
     }
+    const prev = prevRows[0];
+
+    let planCodigo = prev.plan_codigo || 'manual';
+    let planNombre = prev.plan_nombre || '';
+    let planMonto = Number(prev.plan_monto) || 0;
+    let suscripcionFin = prev.suscripcion_fin || '';
+
+    if (req.body.plan_codigo !== undefined) {
+      const pc = String(req.body.plan_codigo || 'manual').trim().toLowerCase();
+      if (['mensual', 'anual', 'prueba', 'manual'].includes(pc)) {
+        planCodigo = pc;
+        const planMeta = PLANES_SUSCRIPCION[pc] || null;
+        planNombre = planMeta
+          ? planMeta.nombre
+          : pc === 'prueba'
+            ? 'Prueba Gratuita 7 Días'
+            : 'Asignación Manual';
+        planMonto = planMeta ? planMeta.precio_mxn : 0;
+        if (pc !== prev.plan_codigo && planMeta) {
+          suscripcionFin = sumarMesesAFechaLocalISO(planMeta.duracion_meses);
+        }
+      }
+    }
+    if (req.body.suscripcion_fin !== undefined) {
+      const finTxt = String(req.body.suscripcion_fin || '').trim();
+      if (!finTxt || esFechaISOSimple(finTxt)) {
+        suscripcionFin = finTxt;
+      }
+    }
+
+    const titularNombre =
+      req.body.titular_nombre !== undefined
+        ? String(req.body.titular_nombre || '').trim().slice(0, 160)
+        : prev.titular_nombre || '';
+    const titularTelefono =
+      req.body.titular_telefono !== undefined
+        ? String(req.body.titular_telefono || '').trim().slice(0, 50)
+        : prev.titular_telefono || '';
+    const titularEmail =
+      req.body.titular_email !== undefined
+        ? String(req.body.titular_email || '').trim().toLowerCase().slice(0, 160)
+        : prev.titular_email || '';
+
+    await execDB(
+      `UPDATE talleres
+       SET nombre = $1, slug = $2, notas = $3,
+           plan_codigo = $4, plan_nombre = $5, plan_monto = $6, suscripcion_fin = $7,
+           titular_nombre = $8, titular_telefono = $9, titular_email = $10
+       WHERE id = $11`,
+      [
+        nombre,
+        crearSlug(nombre),
+        notas,
+        planCodigo,
+        planNombre,
+        planMonto,
+        suscripcionFin,
+        titularNombre,
+        titularTelefono,
+        titularEmail,
+        tallerId
+      ]
+    );
     await execDB('UPDATE configuracion SET nombre_taller = $1 WHERE taller_id = $2', [nombre, tallerId]);
 
     await registrarAuditoria({
@@ -227,7 +357,7 @@ router.put('/api/superadmin/talleres/:id', verificarToken, verificarSuperAdmin, 
       accion: 'TALLER_EDITADO',
       entidad: 'talleres',
       entidad_id: tallerId,
-      detalle: `Taller #${tallerId} actualizado ("${nombre}").`
+      detalle: `Taller #${tallerId} actualizado ("${nombre}", plan: ${planNombre || planCodigo}).`
     });
 
     res.json({ message: 'Datos del taller actualizados.' });
@@ -319,6 +449,7 @@ router.delete('/api/superadmin/talleres/:id', verificarToken, verificarSuperAdmi
       await tx.exec('DELETE FROM mecanicos WHERE taller_id = $1', [tallerId]);
       await tx.exec(`DELETE FROM usuarios WHERE taller_id = $1 AND rol != 'superadmin'`, [tallerId]);
       await tx.exec('DELETE FROM configuracion WHERE taller_id = $1', [tallerId]);
+      await tx.exec('UPDATE suscripciones_pagos SET taller_id = NULL WHERE taller_id = $1', [tallerId]);
       await tx.exec('DELETE FROM audit_logs WHERE taller_id = $1', [tallerId]);
       await tx.exec('DELETE FROM talleres WHERE id = $1', [tallerId]);
 
@@ -745,6 +876,231 @@ router.get('/api/superadmin/auditoria', verificarToken, verificarSuperAdmin, asy
   } catch (err) {
     console.error('Error en GET /api/superadmin/auditoria:', err.message);
     res.status(500).json({ error: 'Error al consultar la bitácora global.' });
+  }
+});
+
+// =========================================================================
+// SUSCRIPCIONES AUTOMÁTICAS Y PASARELA CONEKTA (SOLO SUPER-ADMIN)
+// =========================================================================
+router.get('/api/superadmin/suscripciones', verificarToken, verificarSuperAdmin, async (req, res) => {
+  try {
+    const [pagos, linksEstaticos] = await Promise.all([
+      queryDB(
+        `SELECT s.*, t.nombre AS taller_nombre, t.activo AS taller_activo
+         FROM suscripciones_pagos s
+         LEFT JOIN talleres t ON t.id = s.taller_id
+         ORDER BY s.id DESC
+         LIMIT 200`
+      ),
+      obtenerLinksEstaticosConekta()
+    ]);
+
+    const apiActiva = conektaApiConfigurada();
+    const webhookKeyActiva = conektaWebhookKeyConfigurada();
+    const baseUrl = String(process.env.APP_BASE_URL || APP_BASE_URL).replace(/\/+$/, '');
+
+    res.json({
+      conekta: {
+        api_key_configurada: apiActiva,
+        webhook_key_configurada: webhookKeyActiva,
+        webhook_url: `${baseUrl}/api/webhooks/conekta`,
+        app_base_url: baseUrl,
+        link_mensual: linksEstaticos.mensual,
+        link_anual: linksEstaticos.anual,
+        modo_activo: apiActiva
+          ? 'api'
+          : linksEstaticos.mensual || linksEstaticos.anual
+            ? 'link_estatico'
+            : 'no_configurado'
+      },
+      planes: [PLANES_SUSCRIPCION.mensual, PLANES_SUSCRIPCION.anual],
+      suscripciones: pagos.map((p) => ({
+        id: Number(p.id),
+        token_publico: p.token_publico,
+        plan_codigo: p.plan_codigo,
+        plan_nombre: p.plan_nombre,
+        monto_mxn: Number(p.monto_mxn) || 0,
+        estado: p.estado,
+        modo_checkout: p.modo_checkout || 'api',
+        conekta_checkout_id: p.conekta_checkout_id || '',
+        conekta_order_id: p.conekta_order_id || '',
+        metodo_pago_conekta: p.metodo_pago_conekta || '',
+        comprador_nombre: p.comprador_nombre || '',
+        comprador_telefono: p.comprador_telefono || '',
+        comprador_email: p.comprador_email || '',
+        taller_id: p.taller_id ? Number(p.taller_id) : null,
+        taller_nombre: p.taller_nombre || '',
+        taller_activo: p.taller_activo !== null && p.taller_activo !== undefined ? Number(p.taller_activo) === 1 : null,
+        usuario_admin: p.usuario_admin || '',
+        fecha_pago: p.fecha_pago || '',
+        fecha_activacion: p.fecha_activacion || '',
+        fecha_creacion: p.fecha_creacion,
+        enlace_activacion: `${baseUrl}/?suscripcion=${encodeURIComponent(p.token_publico)}`
+      }))
+    });
+  } catch (err) {
+    console.error('Error en GET /api/superadmin/suscripciones:', err.message);
+    res.status(500).json({ error: 'No se pudieron consultar las suscripciones y pagos Conekta.' });
+  }
+});
+
+// Guardar / actualizar Links de Pago estáticos opcionales de Conekta (las llaves secretas API siempre van en variables de entorno)
+router.put('/api/superadmin/conekta-config', verificarToken, verificarSuperAdmin, async (req, res) => {
+  const rawMensual = String(req.body.link_mensual || '').trim();
+  const rawAnual = String(req.body.link_anual || '').trim();
+
+  const linkMensual = rawMensual ? validarUrlPagoConekta(rawMensual) : '';
+  const linkAnual = rawAnual ? validarUrlPagoConekta(rawAnual) : '';
+
+  if (rawMensual && !linkMensual) {
+    return res.status(400).json({ error: 'El Link de Pago Mensual debe ser una URL válida con https://.' });
+  }
+  if (rawAnual && !linkAnual) {
+    return res.status(400).json({ error: 'El Link de Pago Anual debe ser una URL válida con https://.' });
+  }
+
+  try {
+    const pares = [
+      ['conekta_link_mensual', linkMensual],
+      ['conekta_link_anual', linkAnual]
+    ];
+    for (const [clave, valor] of pares) {
+      const existe = await queryDB('SELECT clave FROM plataforma_config WHERE clave = $1 LIMIT 1', [clave]);
+      if (existe.length > 0) {
+        await execDB('UPDATE plataforma_config SET valor = $1, actualizado_en = CURRENT_TIMESTAMP WHERE clave = $2', [
+          valor,
+          clave
+        ]);
+      } else {
+        await execDB('INSERT INTO plataforma_config (clave, valor) VALUES ($1, $2)', [clave, valor]);
+      }
+    }
+
+    await registrarAuditoria({
+      req,
+      taller_id: null,
+      accion: 'SA_CONEKTA_CONFIG_ACTUALIZADA',
+      entidad: 'plataforma_config',
+      detalle: `Enlaces de pago Conekta actualizados (Mensual: ${linkMensual ? 'configurado' : 'vacío'}, Anual: ${linkAnual ? 'configurado' : 'vacío'}).`
+    });
+
+    res.json({
+      message: 'Enlaces de pago Conekta guardados correctamente.',
+      link_mensual: linkMensual,
+      link_anual: linkAnual
+    });
+  } catch (err) {
+    console.error('Error en PUT /api/superadmin/conekta-config:', err.message);
+    res.status(500).json({ error: 'No se pudieron guardar los enlaces de Conekta.' });
+  }
+});
+
+// Aprobar manualmente un pago pendiente (respaldo para OXXO/SPEI o enlaces estáticos sin webhook)
+router.post('/api/superadmin/suscripciones/:id/confirmar-pago', verificarToken, verificarSuperAdmin, async (req, res) => {
+  const suscId = parseInt(req.params.id, 10);
+  if (Number.isNaN(suscId) || suscId <= 0) {
+    return res.status(400).json({ error: 'ID de suscripción inválido.' });
+  }
+  const orderRef = String(req.body.conekta_order_id || '').trim().slice(0, 120);
+  const metodo = String(req.body.metodo_pago || 'Conekta (Verificado)').trim().slice(0, 60);
+
+  try {
+    const rows = await queryDB('SELECT * FROM suscripciones_pagos WHERE id = $1 LIMIT 1', [suscId]);
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Registro de suscripción no encontrado.' });
+    }
+    const reg = rows[0];
+    if (reg.estado === 'activado') {
+      return res.status(409).json({ error: 'Esta suscripción ya fue activada.' });
+    }
+
+    const ahoraIso = new Date().toISOString();
+    await execDB(
+      `UPDATE suscripciones_pagos
+       SET estado = 'pagado',
+           conekta_order_id = COALESCE(NULLIF($1, ''), conekta_order_id),
+           metodo_pago_conekta = COALESCE(NULLIF($2, ''), metodo_pago_conekta),
+           fecha_pago = COALESCE(NULLIF(fecha_pago, ''), $3)
+       WHERE id = $4`,
+      [orderRef, metodo, ahoraIso, suscId]
+    );
+
+    await registrarAuditoria({
+      req,
+      taller_id: null,
+      accion: 'SA_PAGO_SUSCRIPCION_CONFIRMADO',
+      entidad: 'suscripcion',
+      entidad_id: suscId,
+      detalle: `Super-Admin confirmó manualmente el pago #${suscId} (${reg.plan_nombre}${orderRef ? `, ref: ${orderRef}` : ''}).`
+    });
+
+    const baseUrl = String(process.env.APP_BASE_URL || APP_BASE_URL).replace(/\/+$/, '');
+    res.json({
+      ok: true,
+      message: 'Pago marcado como aprobado. El cliente ya puede crear su cuenta automáticamente.',
+      enlace_activacion: `${baseUrl}/?suscripcion=${encodeURIComponent(reg.token_publico)}`
+    });
+  } catch (err) {
+    console.error('Error confirmando pago manual:', err.message);
+    res.status(500).json({ error: 'No se pudo confirmar el pago.' });
+  }
+});
+
+// Generar enlace directo de activación prepagado (para pagos recibidos por enlace externo / transferencia)
+router.post('/api/superadmin/suscripciones/crear-invitacion', verificarToken, verificarSuperAdmin, async (req, res) => {
+  const planKey = String(req.body.plan_codigo || '').trim().toLowerCase();
+  const plan = PLANES_SUSCRIPCION[planKey];
+  if (!plan) {
+    return res.status(400).json({ error: 'Selecciona un plan válido (mensual o anual).' });
+  }
+
+  const nombre = String(req.body.comprador_nombre || '').trim().slice(0, 160);
+  const telefono = String(req.body.comprador_telefono || '').trim().slice(0, 50);
+  const email = String(req.body.comprador_email || '').trim().toLowerCase().slice(0, 160);
+  const orderRef = String(req.body.conekta_order_id || '').trim().slice(0, 120);
+
+  try {
+    const tokenPublico = crypto.randomBytes(24).toString('hex');
+    const ahoraIso = new Date().toISOString();
+    const ins = await queryDB(
+      `INSERT INTO suscripciones_pagos
+       (token_publico, plan_codigo, plan_nombre, monto_mxn, monto_centavos, estado, modo_checkout,
+        conekta_order_id, metodo_pago_conekta, comprador_nombre, comprador_telefono, comprador_email, fecha_pago)
+       VALUES ($1, $2, $3, $4, $5, 'pagado', 'manual', $6, 'Conekta / Verificado', $7, $8, $9, $10)
+       RETURNING id`,
+      [
+        tokenPublico,
+        plan.codigo,
+        plan.nombre,
+        plan.precio_mxn,
+        plan.monto_centavos,
+        orderRef,
+        nombre,
+        telefono,
+        email,
+        ahoraIso
+      ]
+    );
+
+    await registrarAuditoria({
+      req,
+      taller_id: null,
+      accion: 'SA_ENLACE_ACTIVACION_CREADO',
+      entidad: 'suscripcion',
+      entidad_id: ins[0]?.id,
+      detalle: `Super-Admin generó enlace de activación pagado (${plan.nombre}${nombre ? ` · ${nombre}` : ''}${orderRef ? ` · ref ${orderRef}` : ''}).`
+    });
+
+    const baseUrl = String(process.env.APP_BASE_URL || APP_BASE_URL).replace(/\/+$/, '');
+    res.status(201).json({
+      id: ins[0]?.id,
+      token_publico: tokenPublico,
+      enlace_activacion: `${baseUrl}/?suscripcion=${encodeURIComponent(tokenPublico)}`,
+      message: 'Enlace de activación listo para compartir al cliente.'
+    });
+  } catch (err) {
+    console.error('Error creando enlace de activación:', err.message);
+    res.status(500).json({ error: 'No se pudo generar el enlace de activación.' });
   }
 });
 

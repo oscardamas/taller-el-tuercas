@@ -54,6 +54,36 @@ const vinLimiter = rateLimit
     })
   : (req, res, next) => next();
 
+const suscripcionInitLimiter = rateLimit
+  ? rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 25,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Demasiados intentos de creación de enlace de pago. Espera unos minutos.' }
+    })
+  : (req, res, next) => next();
+
+const suscripcionEstadoLimiter = rateLimit
+  ? rateLimit({
+      windowMs: 5 * 60 * 1000,
+      max: 120,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Demasiadas consultas de verificación de pago. Espera un momento.' }
+    })
+  : (req, res, next) => next();
+
+const suscripcionActivarLimiter = rateLimit
+  ? rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 15,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Demasiados intentos de activación de cuenta. Espera unos minutos.' }
+    })
+  : (req, res, next) => next();
+
 function firmarTokenUsuario(user) {
   return jwt.sign(
     {
@@ -206,6 +236,9 @@ module.exports = {
   passwordLimiter,
   uploadLimiter,
   vinLimiter,
+  suscripcionInitLimiter,
+  suscripcionEstadoLimiter,
+  suscripcionActivarLimiter,
   firmarTokenUsuario,
   verificarToken,
   verificarTallerSinOnboarding,

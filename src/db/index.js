@@ -93,6 +93,18 @@ if (usePostgres) {
     // Solo sentencias seguras e idempotentes (IF NOT EXISTS) — sin cambios destructivos sobre la BD de producción
     const comandosInit = [
       `CREATE TABLE IF NOT EXISTS talleres (id SERIAL PRIMARY KEY, nombre VARCHAR(150) NOT NULL, slug VARCHAR(80) DEFAULT '', activo INTEGER NOT NULL DEFAULT 1, onboarding_completado INTEGER NOT NULL DEFAULT 0, notas TEXT DEFAULT '', motivo_bloqueo VARCHAR(300) DEFAULT '', fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS plan_codigo VARCHAR(30) DEFAULT 'manual'`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS plan_nombre VARCHAR(80) DEFAULT ''`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS plan_monto NUMERIC(10,2) DEFAULT 0`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS suscripcion_estado VARCHAR(30) DEFAULT 'activa'`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS suscripcion_inicio VARCHAR(40) DEFAULT ''`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS suscripcion_fin VARCHAR(40) DEFAULT ''`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS titular_nombre VARCHAR(160) DEFAULT ''`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS titular_telefono VARCHAR(50) DEFAULT ''`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS titular_email VARCHAR(160) DEFAULT ''`,
+      `ALTER TABLE talleres ADD COLUMN IF NOT EXISTS conekta_order_id VARCHAR(120) DEFAULT ''`,
+      `CREATE TABLE IF NOT EXISTS suscripciones_pagos (id SERIAL PRIMARY KEY, token_publico VARCHAR(80) NOT NULL UNIQUE, plan_codigo VARCHAR(30) NOT NULL, plan_nombre VARCHAR(120) NOT NULL, monto_mxn NUMERIC(10,2) NOT NULL DEFAULT 0, monto_centavos INTEGER NOT NULL DEFAULT 0, estado VARCHAR(30) NOT NULL DEFAULT 'pendiente', modo_checkout VARCHAR(30) DEFAULT 'api', conekta_checkout_id VARCHAR(120) DEFAULT '', conekta_order_id VARCHAR(120) DEFAULT '', conekta_event_id VARCHAR(120) DEFAULT '', metodo_pago_conekta VARCHAR(60) DEFAULT '', checkout_url TEXT DEFAULT '', comprador_nombre VARCHAR(160) DEFAULT '', comprador_telefono VARCHAR(50) DEFAULT '', comprador_email VARCHAR(160) DEFAULT '', taller_id INTEGER REFERENCES talleres(id) ON DELETE SET NULL, usuario_admin VARCHAR(60) DEFAULT '', fecha_pago VARCHAR(40) DEFAULT '', fecha_activacion VARCHAR(40) DEFAULT '', fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
+      `CREATE TABLE IF NOT EXISTS plataforma_config (clave VARCHAR(80) PRIMARY KEY, valor TEXT DEFAULT '', actualizado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `CREATE TABLE IF NOT EXISTS clientes (id SERIAL PRIMARY KEY, taller_id INTEGER NOT NULL DEFAULT 1, nombre VARCHAR(255) NOT NULL, telefono VARCHAR(50) NOT NULL, email VARCHAR(255), notas TEXT, fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
       `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS taller_id INTEGER DEFAULT 1`,
       `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS rfc VARCHAR(20) DEFAULT ''`,
@@ -210,7 +222,11 @@ if (usePostgres) {
       `CREATE INDEX IF NOT EXISTS idx_servicios_fecha_entrega ON servicios(fecha_entrega)`,
       `CREATE INDEX IF NOT EXISTS idx_audit_logs_taller ON audit_logs(taller_id)`,
       `CREATE INDEX IF NOT EXISTS idx_audit_logs_fecha ON audit_logs(fecha)`,
-      `CREATE INDEX IF NOT EXISTS idx_audit_logs_entidad ON audit_logs(entidad)`
+      `CREATE INDEX IF NOT EXISTS idx_audit_logs_entidad ON audit_logs(entidad)`,
+      `CREATE INDEX IF NOT EXISTS idx_susc_estado ON suscripciones_pagos(estado)`,
+      `CREATE INDEX IF NOT EXISTS idx_susc_checkout ON suscripciones_pagos(conekta_checkout_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_susc_order ON suscripciones_pagos(conekta_order_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_susc_taller ON suscripciones_pagos(taller_id)`
     ];
 
     for (const sql of comandosInit) {
@@ -340,6 +356,22 @@ if (usePostgres) {
       db.serialize(() => {
         db.run('PRAGMA foreign_keys = ON');
         db.run(`CREATE TABLE IF NOT EXISTS talleres (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, slug TEXT DEFAULT '', activo INTEGER NOT NULL DEFAULT 1, onboarding_completado INTEGER NOT NULL DEFAULT 0, notas TEXT DEFAULT '', motivo_bloqueo TEXT DEFAULT '', fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+        db.run(`ALTER TABLE talleres ADD COLUMN plan_codigo TEXT DEFAULT 'manual'`, () => {});
+        db.run(`ALTER TABLE talleres ADD COLUMN plan_nombre TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE talleres ADD COLUMN plan_monto REAL DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE talleres ADD COLUMN suscripcion_estado TEXT DEFAULT 'activa'`, () => {});
+        db.run(`ALTER TABLE talleres ADD COLUMN suscripcion_inicio TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE talleres ADD COLUMN suscripcion_fin TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE talleres ADD COLUMN titular_nombre TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE talleres ADD COLUMN titular_telefono TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE talleres ADD COLUMN titular_email TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE talleres ADD COLUMN conekta_order_id TEXT DEFAULT ''`, () => {});
+        db.run(`CREATE TABLE IF NOT EXISTS suscripciones_pagos (id INTEGER PRIMARY KEY AUTOINCREMENT, token_publico TEXT NOT NULL UNIQUE, plan_codigo TEXT NOT NULL, plan_nombre TEXT NOT NULL, monto_mxn REAL NOT NULL DEFAULT 0, monto_centavos INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT 'pendiente', modo_checkout TEXT DEFAULT 'api', conekta_checkout_id TEXT DEFAULT '', conekta_order_id TEXT DEFAULT '', conekta_event_id TEXT DEFAULT '', metodo_pago_conekta TEXT DEFAULT '', checkout_url TEXT DEFAULT '', comprador_nombre TEXT DEFAULT '', comprador_telefono TEXT DEFAULT '', comprador_email TEXT DEFAULT '', taller_id INTEGER, usuario_admin TEXT DEFAULT '', fecha_pago TEXT DEFAULT '', fecha_activacion TEXT DEFAULT '', fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (taller_id) REFERENCES talleres(id) ON DELETE SET NULL)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_susc_estado ON suscripciones_pagos(estado)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_susc_checkout ON suscripciones_pagos(conekta_checkout_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_susc_order ON suscripciones_pagos(conekta_order_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_susc_taller ON suscripciones_pagos(taller_id)`);
+        db.run(`CREATE TABLE IF NOT EXISTS plataforma_config (clave TEXT PRIMARY KEY, valor TEXT DEFAULT '', actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP)`);
         db.run(`CREATE TABLE IF NOT EXISTS clientes (id INTEGER PRIMARY KEY AUTOINCREMENT, taller_id INTEGER NOT NULL DEFAULT 1, nombre TEXT NOT NULL, telefono TEXT NOT NULL, email TEXT, notas TEXT, fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(taller_id, telefono))`);
         db.run(`ALTER TABLE clientes ADD COLUMN taller_id INTEGER DEFAULT 1`, () => {});
         db.run(`ALTER TABLE clientes ADD COLUMN rfc TEXT DEFAULT ''`, () => {});

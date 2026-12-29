@@ -60,8 +60,74 @@ const TRUST_PROXY_HOPS = !Number.isNaN(parsedTrustProxy) && parsedTrustProxy >= 
 const ZONA_HORARIA_TALLER = process.env.TZ_TALLER || 'America/Mexico_City';
 const CODIGO_PAIS_WHATSAPP = String(process.env.WHATSAPP_COUNTRY_CODE || '52').replace(/\D/g, '') || '52';
 const APP_DOMAIN = String(process.env.APP_DOMAIN || 'tutallermecanicomx.com').trim();
+const APP_BASE_URL = String(process.env.APP_BASE_URL || `https://${APP_DOMAIN}`)
+  .trim()
+  .replace(/\/+$/, '');
 const APP_BRAND_NAME = String(process.env.APP_BRAND_NAME || 'Tu Taller Mecánico').trim();
 const APP_FOOTER_TEXT = String(process.env.APP_FOOTER_TEXT || 'SISTEMA DE ADMINISTRACIÓN AUTOMOTRIZ').trim();
+
+// Configuración oficial Conekta (Direct API v2.2.0 + Webhooks RSA-SHA256 + fallback Links estáticos)
+const CONEKTA_PRIVATE_KEY = String(process.env.CONEKTA_PRIVATE_KEY || '').trim();
+const CONEKTA_WEBHOOK_PUBLIC_KEY = String(process.env.CONEKTA_WEBHOOK_PUBLIC_KEY || '').trim();
+const CONEKTA_API_VERSION = String(process.env.CONEKTA_API_VERSION || '2.2.0').trim() || '2.2.0';
+const CONEKTA_LINK_MENSUAL = String(process.env.CONEKTA_LINK_MENSUAL || '').trim();
+const CONEKTA_LINK_ANUAL = String(process.env.CONEKTA_LINK_ANUAL || '').trim();
+const CONEKTA_PAYMENT_METHODS = String(process.env.CONEKTA_PAYMENT_METHODS || 'card,bank_transfer,cash')
+  .split(',')
+  .map((m) => m.trim().toLowerCase())
+  .filter((m) => ['card', 'bank_transfer', 'cash'].includes(m));
+if (CONEKTA_PAYMENT_METHODS.length === 0) {
+  CONEKTA_PAYMENT_METHODS.push('card', 'bank_transfer', 'cash');
+}
+
+const PLANES_SUSCRIPCION = Object.freeze({
+  mensual: Object.freeze({
+    codigo: 'mensual',
+    nombre: 'Plan Mensual',
+    precio_mxn: 699,
+    precio_mensual_equivalente: 699,
+    monto_centavos: 69900,
+    duracion_meses: 1,
+    periodo_etiqueta: 'por mes',
+    cobro_detalle: '$699.00 MXN cada mes · Sin plazos forzosos',
+    ahorro_pct: 0,
+    ahorro_mxn: 0,
+    destacado: false,
+    badge: 'Flexible',
+    descripcion: 'Ideal para comenzar sin compromisos a largo plazo con acceso total a la plataforma.',
+    beneficios: [
+      'Instancia aislada y privada exclusiva para tu taller',
+      'Control visual de patio Kanban, expedientes y agenda de citas',
+      'Inspección Digital Multipunto (DVI), decodificador VIN y notas PDF',
+      'Inventario con control de stock, paquetes prearmados y gastos',
+      'Cuentas de flotillas, anticipos, reportes financieros y comisiones',
+      'Usuarios Administrador y Asistentes ilimitados + actualizaciones incluidas'
+    ]
+  }),
+  anual: Object.freeze({
+    codigo: 'anual',
+    nombre: 'Plan Anual',
+    precio_mxn: 6588,
+    precio_mensual_equivalente: 549,
+    monto_centavos: 658800,
+    duracion_meses: 12,
+    periodo_etiqueta: 'por mes (pago anual)',
+    cobro_detalle: '$549.00 MXN/mes · Un solo pago anual de $6,588.00 MXN',
+    ahorro_pct: 21,
+    ahorro_mxn: 1800,
+    destacado: true,
+    badge: 'Más Popular · Ahorra 21%',
+    descripcion: 'Ahorra $1,800 MXN al año con precio congelado durante los 12 meses completos.',
+    beneficios: [
+      'Todo lo incluido en el Plan Mensual sin restricciones',
+      'Ahorro garantizado de $1,800.00 MXN al año (21% de descuento)',
+      'Precio congelado por 12 meses ($549.00 MXN equivalentes al mes)',
+      'Soporte prioritario en configuración inicial y migración de datos',
+      'Respaldo continuo en la nube y marca blanca con el logo de tu taller',
+      'Activación automática inmediata al confirmarse tu pago en Conekta'
+    ]
+  })
+});
 const SUPERADMIN_USERNAME = String(process.env.SUPERADMIN_USERNAME || 'superadmin').trim() || 'superadmin';
 const SUPERADMIN_VAULT_KEY = String(process.env.SUPERADMIN_VAULT_KEY || '').trim();
 const SUPERADMIN_VAULT_KEY_PREV = String(process.env.SUPERADMIN_VAULT_KEY_PREV || '').trim();
@@ -156,8 +222,16 @@ module.exports = {
   ZONA_HORARIA_TALLER,
   CODIGO_PAIS_WHATSAPP,
   APP_DOMAIN,
+  APP_BASE_URL,
   APP_BRAND_NAME,
   APP_FOOTER_TEXT,
+  CONEKTA_PRIVATE_KEY,
+  CONEKTA_WEBHOOK_PUBLIC_KEY,
+  CONEKTA_API_VERSION,
+  CONEKTA_LINK_MENSUAL,
+  CONEKTA_LINK_ANUAL,
+  CONEKTA_PAYMENT_METHODS,
+  PLANES_SUSCRIPCION,
   SUPERADMIN_USERNAME,
   SUPERADMIN_VAULT_KEY,
   SUPERADMIN_VAULT_KEY_PREV,

@@ -2728,3 +2728,257 @@ test('Hallazgos campo ronda 2: cita No cumplida reagendada vuelve a Programada, 
   assert.equal(gVinculados.status, 200);
   assert.equal(gVinculados.data.items.some((g) => Number(g.id) === Number(gDes.data.id)), false);
 });
+
+test('Suscripciones Conekta: verificación RSA-SHA256 DIGEST, detección de pago, alta de cuenta, primer login a asistente y registro en Super-Panel', async () => {
+  const crypto = require('crypto');
+
+  // 1. Iniciar sesión como Super-Admin para configurar links de Conekta
+  const loginSa = await reqJson('/api/login', {
+    method: 'POST',
+    body: {
+      username: 'superadmin',
+      password: process.env.SUPERADMIN_INITIAL_PASSWORD || 'SuperAdmin2026!',
+      modo: 'superadmin'
+    }
+  });
+  assert.equal(loginSa.status, 200);
+  const saToken = loginSa.data.token;
+
+  // Rechaza URLs inseguras (http://)
+  const badLink = await reqJson('/api/superadmin/conekta-config', {
+    method: 'PUT',
+    token: saToken,
+    body: { link_mensual: 'http://inseguro.com/pago', link_anual: '' }
+  });
+  assert.equal(badLink.status, 400);
+
+  // Configurar Links de Pago Conekta HTTPS válidos
+  const okLinks = await reqJson('/api/superadmin/conekta-config', {
+    method: 'PUT',
+    token: saToken,
+    body: {
+      link_mensual: 'https://pay.conekta.com/link/test-plan-mensual',
+      link_anual: 'https://pay.conekta.com/link/test-plan-anual'
+    }
+  });
+  assert.equal(okLinks.status, 200);
+
+  // 2. Consultar catálogo público de planes
+  const planesRes = await reqJson('/api/suscripciones/planes');
+  assert.equal(planesRes.status, 200);
+  assert.equal(planesRes.data.conekta_disponible, true);
+  assert.equal(planesRes.data.planes.length, 2);
+  const planMensual = planesRes.data.planes.find((p) => p.codigo === 'mensual');
+  const planAnual = planesRes.data.planes.find((p) => p.codigo === 'anual');
+  assert.equal(planMensual.precio_mxn, 699);
+  assert.equal(planAnual.precio_mensual_equivalente, 549);
+  assert.equal(planAnual.precio_mxn, 6588);
+
+  // 3. Iniciar suscripción Plan Anual -> genera token y entrega link Conekta
+  const initRes = await reqJson('/api/suscripciones/iniciar', {
+    method: 'POST',
+    body: { plan_codigo: 'anual' }
+  });
+  assert.equal(initRes.status, 201);
+  assert.equal(initRes.data.estado, 'pendiente');
+  assert.equal(initRes.data.checkout_url, 'https://pay.conekta.com/link/test-plan-anual');
+  const tokenSusc = initRes.data.token;
+  assert.ok(tokenSusc && tokenSusc.length >= 24);
+
+  // Intentar activar ANTES del pago -> 402
+  const actAntes = await reqJson('/api/suscripciones/activar', {
+    method: 'POST',
+    body: {
+      token: tokenSusc,
+      nombre_completo: 'Roberto Méndez',
+      telefono: '9985551234',
+      correo: 'roberto@tallerpro.mx',
+      username: 'admin_conekta_anual',
+      password: 'ClaveSegura2026'
+    }
+  });
+  assert.equal(actAntes.status, 402);
+
+  // 4. Generar par de llaves RSA-2048 efímero para probar firma oficial DIGEST de Conekta Webhooks
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+  });
+  const prevWebhookKey = process.env.CONEKTA_WEBHOOK_PUBLIC_KEY;
+  process.env.CONEKTA_WEBHOOK_PUBLIC_KEY = publicKey;
+
+  try {
+    const eventoConekta = {
+      id: 'evt_test_conekta_001',
+      type: 'order.paid',
+      data: {
+        object: {
+          id: 'ord_2tConektaAnual001',
+          amount: 658800,
+          payment_status: 'paid',
+          customer_info: {
+            name: 'Roberto Méndez',
+            email: 'roberto@tallerpro.mx',
+            phone: '+529985551234'
+          },
+          charges: {
+            data: [{ status: 'paid', payment_method: { type: 'credit', object: 'card_payment' } }]
+          },
+          metadata: {
+            suscripcion_token: tokenSusc,
+            plan_codigo: 'anual'
+          }
+        }
+      }
+    };
+    const rawBody = JSON.stringify(eventoConekta);
+    const firmaValida = crypto.sign('sha256', Buffer.from(rawBody, 'utf8'), privateKey).toString('base64');
+
+    // Webhook con firma inválida -> 401
+    const whBad = await fetch(`${baseUrl}/api/webhooks/conekta`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', digest: 'ZmlybWFfaW52YWxpZGE=' },
+      body: rawBody
+    });
+    assert.equal(whBad.status, 401);
+
+    // Webhook con firma RSA-SHA256 válida -> 200 y estado pagado
+    const whOk = await fetch(`${baseUrl}/api/webhooks/conekta`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', digest: firmaValida },
+      body: rawBody
+    });
+    assert.equal(whOk.status, 200);
+    const whOkData = await whOk.json();
+    assert.equal(whOkData.ok, true);
+    assert.equal(whOkData.estado, 'pagado');
+
+    // Reenvío duplicado del mismo webhook -> idempotente
+    const whDup = await fetch(`${baseUrl}/api/webhooks/conekta`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', digest: firmaValida },
+      body: rawBody
+    });
+    assert.equal(whDup.status, 200);
+    const whDupData = await whDup.json();
+    assert.equal(whDupData.idempotente, true);
+  } finally {
+    if (prevWebhookKey === undefined) delete process.env.CONEKTA_WEBHOOK_PUBLIC_KEY;
+    else process.env.CONEKTA_WEBHOOK_PUBLIC_KEY = prevWebhookKey;
+  }
+
+  // 5. Polling / estado público detecta el pago aprobado
+  const estPagado = await reqJson(`/api/suscripciones/estado/${tokenSusc}`);
+  assert.equal(estPagado.status, 200);
+  assert.equal(estPagado.data.estado, 'pagado');
+  assert.equal(estPagado.data.conekta_order_id, 'ord_2tConektaAnual001');
+  assert.equal(estPagado.data.comprador_nombre, 'Roberto Méndez');
+
+  // 6. Validación en activación: rechaza teléfono corto
+  const actTelMalo = await reqJson('/api/suscripciones/activar', {
+    method: 'POST',
+    body: {
+      token: tokenSusc,
+      nombre_completo: 'Roberto Méndez',
+      telefono: '123',
+      correo: 'roberto@tallerpro.mx',
+      username: 'admin_conekta_anual',
+      password: 'ClaveSegura2026'
+    }
+  });
+  assert.equal(actTelMalo.status, 400);
+
+  // 7. Activación exitosa: crea taller activo + admin principal + onboarding pendiente
+  const actOk = await reqJson('/api/suscripciones/activar', {
+    method: 'POST',
+    body: {
+      token: tokenSusc,
+      nombre_completo: 'Roberto Méndez García',
+      telefono: '9985551234',
+      correo: 'roberto@tallerpro.mx',
+      username: 'admin_conekta_anual',
+      password: 'ClaveSegura2026'
+    }
+  });
+  assert.equal(actOk.status, 201);
+  assert.equal(actOk.data.ok, true);
+  assert.equal(actOk.data.plan_codigo, 'anual');
+  const nuevoTallerId = actOk.data.taller_id;
+  assert.ok(nuevoTallerId > 1);
+
+  // Reintentar activar el mismo token -> 409 (un solo uso)
+  const actDup = await reqJson('/api/suscripciones/activar', {
+    method: 'POST',
+    body: {
+      token: tokenSusc,
+      nombre_completo: 'Otro',
+      telefono: '9985551234',
+      correo: 'otro@tallerpro.mx',
+      username: 'otro_admin',
+      password: 'ClaveSegura2026'
+    }
+  });
+  assert.equal(actDup.status, 409);
+
+  // 8. Primer login del nuevo administrador -> onboarding_completado = false (inicia el asistente)
+  const loginNuevo = await reqJson('/api/login', {
+    method: 'POST',
+    body: { username: 'admin_conekta_anual', password: 'ClaveSegura2026', modo: 'taller' }
+  });
+  assert.equal(loginNuevo.status, 200);
+  assert.equal(loginNuevo.data.taller_id, nuevoTallerId);
+  assert.equal(loginNuevo.data.onboarding_completado, false);
+
+  // 9. Super-Panel refleja el nuevo taller activo, su plan pagado, titular y orden Conekta
+  const saResumen = await reqJson('/api/superadmin/resumen', { token: saToken });
+  assert.equal(saResumen.status, 200);
+  const tallerNuevo = saResumen.data.talleres.find((t) => t.id === nuevoTallerId);
+  assert.ok(tallerNuevo, 'El taller activado debe aparecer en el Super-Panel');
+  assert.equal(tallerNuevo.activo, true);
+  assert.equal(tallerNuevo.plan_codigo, 'anual');
+  assert.equal(tallerNuevo.plan_nombre, 'Plan Anual');
+  assert.equal(tallerNuevo.plan_monto, 6588);
+  assert.equal(tallerNuevo.titular_nombre, 'Roberto Méndez García');
+  assert.equal(tallerNuevo.titular_telefono, '9985551234');
+  assert.equal(tallerNuevo.titular_email, 'roberto@tallerpro.mx');
+  assert.equal(tallerNuevo.conekta_order_id, 'ord_2tConektaAnual001');
+  assert.equal(tallerNuevo.admin_principal, 'admin_conekta_anual');
+
+  const saSusc = await reqJson('/api/superadmin/suscripciones', { token: saToken });
+  assert.equal(saSusc.status, 200);
+  const regPago = saSusc.data.suscripciones.find((s) => s.token_publico === tokenSusc);
+  assert.ok(regPago);
+  assert.equal(regPago.estado, 'activado');
+  assert.equal(regPago.taller_id, nuevoTallerId);
+  assert.equal(regPago.usuario_admin, 'admin_conekta_anual');
+
+  // 10. Super-Admin puede generar enlace de activación pagado (Plan Mensual) y el cliente activar su cuenta
+  const invRes = await reqJson('/api/superadmin/suscripciones/crear-invitacion', {
+    method: 'POST',
+    token: saToken,
+    body: {
+      plan_codigo: 'mensual',
+      comprador_nombre: 'Laura Gómez',
+      comprador_telefono: '9991112233',
+      comprador_email: 'laura@serviauto.mx',
+      conekta_order_id: 'ord_2tMensualManual'
+    }
+  });
+  assert.equal(invRes.status, 201);
+  assert.ok(invRes.data.enlace_activacion.includes(invRes.data.token_publico));
+
+  const actMensual = await reqJson('/api/suscripciones/activar', {
+    method: 'POST',
+    body: {
+      token: invRes.data.token_publico,
+      nombre_completo: 'Laura Gómez Ruiz',
+      telefono: '9991112233',
+      correo: 'laura@serviauto.mx',
+      username: 'admin_mensual_ok',
+      password: 'ClaveMensual2026'
+    }
+  });
+  assert.equal(actMensual.status, 201);
+  assert.equal(actMensual.data.plan_codigo, 'mensual');
+});
