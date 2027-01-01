@@ -180,9 +180,9 @@ export function renderizarTablaTalleres() {
       const planCode = String(t.plan_codigo || 'manual').toLowerCase();
       const badgePlan =
         planCode === 'anual'
-          ? '<span class="badge badge-Completado">💎 Plan Anual ($549/mes)</span>'
+          ? '<span class="badge badge-Completado">💎 Plan Anual ($449/mes)</span>'
           : planCode === 'mensual'
-            ? '<span class="badge badge-En-Proceso">💳 Plan Mensual ($699/mes)</span>'
+            ? '<span class="badge badge-En-Proceso">💳 Plan Mensual ($599/mes)</span>'
             : planCode === 'prueba'
               ? '<span class="badge badge-warning">🧪 Prueba 7 Días</span>'
               : '<span class="badge" style="background: var(--bg-subtle); color: var(--text-muted); border: 1px solid var(--border);">Manual</span>';
@@ -1027,9 +1027,9 @@ function renderizarEstadoConektaSa(cfg = {}) {
     </div>
     <div class="sa-conekta-box">
       <div style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 4px;">Precios Publicados</div>
-      <div style="font-weight: 700; color: var(--text-strong); font-size: 0.88rem;">Mensual $699 · Anual $549/mes</div>
+      <div style="font-weight: 700; color: var(--text-strong); font-size: 0.88rem;">Mensual $599 · Anual $449/mes</div>
       <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 5px;">
-        Anual cobra $6,588.00 MXN (ahorro 21%).
+        Anual cobra $5,388.00 MXN (ahorro 25%).
       </div>
     </div>
   `;

@@ -2770,9 +2770,10 @@ test('Suscripciones Conekta: verificación RSA-SHA256 DIGEST, detección de pago
   assert.equal(planesRes.data.planes.length, 2);
   const planMensual = planesRes.data.planes.find((p) => p.codigo === 'mensual');
   const planAnual = planesRes.data.planes.find((p) => p.codigo === 'anual');
-  assert.equal(planMensual.precio_mxn, 699);
-  assert.equal(planAnual.precio_mensual_equivalente, 549);
-  assert.equal(planAnual.precio_mxn, 6588);
+  assert.equal(planMensual.precio_mxn, 599);
+  assert.equal(planAnual.precio_mensual_equivalente, 449);
+  assert.equal(planAnual.precio_mxn, 5388);
+  assert.equal(planAnual.ahorro_pct, 25);
 
   // 3. Iniciar suscripción Plan Anual -> genera token y entrega link Conekta
   const initRes = await reqJson('/api/suscripciones/iniciar', {
@@ -2815,7 +2816,7 @@ test('Suscripciones Conekta: verificación RSA-SHA256 DIGEST, detección de pago
       data: {
         object: {
           id: 'ord_2tConektaAnual001',
-          amount: 658800,
+          amount: 538800,
           payment_status: 'paid',
           customer_info: {
             name: 'Roberto Méndez',
@@ -2938,7 +2939,7 @@ test('Suscripciones Conekta: verificación RSA-SHA256 DIGEST, detección de pago
   assert.equal(tallerNuevo.activo, true);
   assert.equal(tallerNuevo.plan_codigo, 'anual');
   assert.equal(tallerNuevo.plan_nombre, 'Plan Anual');
-  assert.equal(tallerNuevo.plan_monto, 6588);
+  assert.equal(tallerNuevo.plan_monto, 5388);
   assert.equal(tallerNuevo.titular_nombre, 'Roberto Méndez García');
   assert.equal(tallerNuevo.titular_telefono, '9985551234');
   assert.equal(tallerNuevo.titular_email, 'roberto@tallerpro.mx');
