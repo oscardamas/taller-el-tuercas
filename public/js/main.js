@@ -243,6 +243,7 @@ import {
   renderizarTablaSuscripcionesSa,
   guardarConfigConektaSa,
   copiarWebhookUrlSa,
+  probarConexionConektaSa,
   copiarEnlaceActivacionSa,
   confirmarPagoManualSa,
   abrirModalInvitacionSa,
@@ -462,6 +463,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-sa-nuevo-taller')?.addEventListener('click', () => abrirModalSaTaller());
   document.getElementById('btn-sa-actualizar')?.addEventListener('click', cargarPanelSuperAdmin);
   document.getElementById('btn-sa-susc-actualizar')?.addEventListener('click', cargarSuscripcionesSuperAdmin);
+  document.getElementById('btn-sa-conekta-probar')?.addEventListener('click', probarConexionConektaSa);
   document.getElementById('btn-sa-crear-invitacion')?.addEventListener('click', abrirModalInvitacionSa);
   document.getElementById('btn-sa-copiar-webhook')?.addEventListener('click', copiarWebhookUrlSa);
   document.getElementById('sa-susc-filtro-estado')?.addEventListener('change', renderizarTablaSuscripcionesSa);

@@ -2983,3 +2983,171 @@ test('Suscripciones Conekta: verificación RSA-SHA256 DIGEST, detección de pago
   assert.equal(actMensual.status, 201);
   assert.equal(actMensual.data.plan_codigo, 'mensual');
 });
+
+test('Auditoría Conekta P0/P1: rechazo monto insuficiente/moneda inválida, enriquecimiento order_id real, upsert links y diagnóstico Super-Admin', async () => {
+  const crypto = require('crypto');
+
+  const loginSa = await reqJson('/api/login', {
+    method: 'POST',
+    body: {
+      username: 'superadmin',
+      password: process.env.SUPERADMIN_INITIAL_PASSWORD || 'SuperAdmin2026!',
+      modo: 'superadmin'
+    }
+  });
+  assert.equal(loginSa.status, 200);
+  const saToken = loginSa.data.token;
+
+  // 1. Diagnóstico en vivo: empleado/admin de taller NO puede acceder (403); Super-Admin sin key recibe diagnóstico claro (502)
+  const diagNoPerm = await reqJson('/api/superadmin/conekta-probar', { method: 'POST', token: adminToken });
+  assert.equal(diagNoPerm.status, 403);
+
+  const diagSa = await reqJson('/api/superadmin/conekta-probar', { method: 'POST', token: saToken });
+  assert.equal(diagSa.status, 502);
+  assert.equal(diagSa.data.ok, false);
+  assert.ok(String(diagSa.data.detalle || '').includes('CONEKTA_PRIVATE_KEY'));
+
+  // 2. UPSERT repetido de links Conekta funciona sin errores
+  for (let i = 0; i < 2; i++) {
+    const up = await reqJson('/api/superadmin/conekta-config', {
+      method: 'PUT',
+      token: saToken,
+      body: {
+        link_mensual: 'https://pay.conekta.com/link/mensual-599',
+        link_anual: 'https://pay.conekta.com/link/anual-5388'
+      }
+    });
+    assert.equal(up.status, 200);
+  }
+
+  // 3. Crear intento Plan Anual ($5,388 MXN = 538800 centavos)
+  const initAnual = await reqJson('/api/suscripciones/iniciar', {
+    method: 'POST',
+    body: { plan_codigo: 'anual' }
+  });
+  assert.equal(initAnual.status, 201);
+  const tokenAnual = initAnual.data.token;
+
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+  });
+  const prevKey = process.env.CONEKTA_WEBHOOK_PUBLIC_KEY;
+  process.env.CONEKTA_WEBHOOK_PUBLIC_KEY = publicKey;
+
+  const enviarWebhookFirmado = async (payload) => {
+    const raw = JSON.stringify(payload);
+    const sig = crypto.sign('sha256', Buffer.from(raw, 'utf8'), privateKey).toString('base64');
+    const r = await fetch(`${baseUrl}/api/webhooks/conekta`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', digest: sig },
+      body: raw
+    });
+    return { status: r.status, data: await r.json() };
+  };
+
+  try {
+    // 4. Monto insuficiente ($100 MXN para Plan Anual $5,388 MXN) -> NO aprueba
+    const whInsuf = await enviarWebhookFirmado({
+      id: 'evt_insuf_001',
+      type: 'order.paid',
+      data: {
+        object: {
+          id: 'ord_insuf_001',
+          currency: 'MXN',
+          amount: 10000,
+          payment_status: 'paid',
+          metadata: { suscripcion_token: tokenAnual, plan_codigo: 'anual' }
+        }
+      }
+    });
+    assert.equal(whInsuf.status, 200);
+    assert.equal(whInsuf.data.ok, false);
+    assert.equal(whInsuf.data.motivo, 'monto_insuficiente');
+
+    // 5. Moneda distinta a MXN (USD) -> NO aprueba
+    const whUsd = await enviarWebhookFirmado({
+      id: 'evt_usd_001',
+      type: 'order.paid',
+      data: {
+        object: {
+          id: 'ord_usd_001',
+          currency: 'USD',
+          amount: 538800,
+          payment_status: 'paid',
+          metadata: { suscripcion_token: tokenAnual, plan_codigo: 'anual' }
+        }
+      }
+    });
+    assert.equal(whUsd.status, 200);
+    assert.equal(whUsd.data.ok, false);
+    assert.equal(whUsd.data.motivo, 'moneda_invalida');
+
+    // Verificar que sigue pendiente
+    const estPend = await reqJson(`/api/suscripciones/estado/${tokenAnual}`);
+    assert.equal(estPend.data.estado, 'pendiente');
+
+    // 6. Simular checkout.paid provisional (sin order_id real ni comprador) seguido de order.paid real -> enriquece metadatos
+    const whProvisional = await enviarWebhookFirmado({
+      id: 'evt_chk_prov',
+      type: 'checkout.paid',
+      data: {
+        object: {
+          id: 'chk_prov_12345',
+          currency: 'MXN',
+          amount: 538800,
+          order_template: { metadata: { suscripcion_token: tokenAnual, plan_codigo: 'anual' } }
+        }
+      }
+    });
+    assert.equal(whProvisional.status, 200);
+    assert.equal(whProvisional.data.estado, 'pagado');
+
+    const whEnriquece = await enviarWebhookFirmado({
+      id: 'evt_ord_enriquece',
+      type: 'order.paid',
+      data: {
+        object: {
+          id: 'ord_real_enriquecido_999',
+          currency: 'MXN',
+          amount: 538800,
+          payment_status: 'paid',
+          customer_info: { name: 'Sofía Castro', email: 'sofia@taller.mx', phone: '+529987778899' },
+          charges: { data: [{ status: 'paid', payment_method: { type: 'spei' } }] },
+          metadata: { suscripcion_token: tokenAnual, plan_codigo: 'anual' }
+        }
+      }
+    });
+    assert.equal(whEnriquece.status, 200);
+    assert.equal(whEnriquece.data.idempotente, true);
+    assert.equal(whEnriquece.data.enriquecido, true);
+
+    const estEnriq = await reqJson(`/api/suscripciones/estado/${tokenAnual}`);
+    assert.equal(estEnriq.data.conekta_order_id, 'ord_real_enriquecido_999');
+    assert.equal(estEnriq.data.metodo_pago, 'SPEI');
+    assert.equal(estEnriq.data.comprador_nombre, 'Sofía Castro');
+    assert.equal(estEnriq.data.comprador_telefono, '9987778899');
+    assert.equal(estEnriq.data.comprador_email, 'sofia@taller.mx');
+
+    // 7. Pago por link estático con monto de prueba ($10 MXN = 1000 centavos) -> rechazado
+    const whMini = await enviarWebhookFirmado({
+      id: 'evt_mini_estatico',
+      type: 'order.paid',
+      data: {
+        object: {
+          id: 'ord_mini_10mxn',
+          currency: 'MXN',
+          amount: 1000,
+          payment_status: 'paid'
+        }
+      }
+    });
+    assert.equal(whMini.status, 200);
+    assert.equal(whMini.data.ok, false);
+    assert.equal(whMini.data.motivo, 'monto_insuficiente');
+  } finally {
+    if (prevKey === undefined) delete process.env.CONEKTA_WEBHOOK_PUBLIC_KEY;
+    else process.env.CONEKTA_WEBHOOK_PUBLIC_KEY = prevKey;
+  }
+});

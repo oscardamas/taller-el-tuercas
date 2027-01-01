@@ -1174,6 +1174,63 @@ export async function copiarWebhookUrlSa() {
   }
 }
 
+export async function probarConexionConektaSa() {
+  const btn = document.getElementById('btn-sa-conekta-probar');
+  const box = document.getElementById('sa-conekta-test-result');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Probando Conekta...';
+  }
+  if (box) {
+    box.className = 'inv-picker-box';
+    box.innerHTML = '<span style="color: var(--text-muted);">Consultando API de Conekta...</span>';
+  }
+
+  try {
+    const res = await fetchSeguro('/api/superadmin/conekta-probar', { method: 'POST' });
+    const data = await leerJsonSeguro(res);
+    const ok = res.ok && Boolean(data.ok);
+
+    if (box) {
+      box.className = ok ? 'susc-approved-banner' : 'login-bloqueo-aviso';
+      const whHint = data.webhook_key_env_configurada
+        ? 'CONEKTA_WEBHOOK_PUBLIC_KEY cargada en servidor'
+        : 'Pendiente subir CONEKTA_WEBHOOK_PUBLIC_KEY en Render';
+      box.innerHTML = `
+        <div>
+          <strong style="color: ${ok ? 'var(--kpi-green)' : 'var(--kpi-red)'};">
+            ${ok ? '✅ Conexión Conekta API verificada' : '⚠️ Diagnóstico Conekta con error'}
+          </strong>
+          <div style="font-size: 0.82rem; color: var(--text-main); margin-top: 3px;">${escapeHtml(data.detalle || 'Sin detalle.')}</div>
+          <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 3px;">
+            Entorno: <strong>${escapeHtml(data.entorno || '—')}</strong> · API v${escapeHtml(data.api_version || '2.2.0')} ·
+            Webhook Keys en Conekta: <strong>${Number(data.webhook_keys_count) || 0}</strong> · ${escapeHtml(whHint)}
+          </div>
+        </div>
+      `;
+    }
+    mostrarToast(
+      ok ? `Conekta conectado (${data.entorno || 'API OK'}).` : data.detalle || 'Error al probar Conekta.',
+      ok ? 'success' : 'warning',
+      4500
+    );
+  } catch (err) {
+    if (err.message !== 'No autorizado' && err.message !== 'Sin permisos') {
+      console.error('Error probando conexión Conekta:', err);
+      if (box) {
+        box.className = 'login-bloqueo-aviso';
+        box.innerHTML = '<strong>⚠️ Error de red al consultar el diagnóstico de Conekta.</strong>';
+      }
+      mostrarToast('Error de conexión al probar Conekta.', 'error');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🧪 Probar Conexión Conekta';
+    }
+  }
+}
+
 export async function copiarEnlaceActivacionSa(suscId) {
   const item = saSuscripcionesGlobal.find((x) => Number(x.id) === Number(suscId));
   if (!item || !item.enlace_activacion) return;

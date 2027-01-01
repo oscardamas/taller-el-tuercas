@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=45">
+  <link rel="stylesheet" href="style.css?v=46">
   <script src="js/boot.js?v=36"></script>
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
@@ -231,12 +231,14 @@
                 de activación automática.</p>
             </div>
             <div class="patio-topbar-actions">
+              <button type="button" id="btn-sa-conekta-probar" class="btn btn-secondary btn-sm">🧪 Probar Conexión Conekta</button>
               <button type="button" id="btn-sa-crear-invitacion" class="btn btn-sm">+ Enlace de Activación Pagado</button>
               <button type="button" id="btn-sa-susc-actualizar" class="btn btn-secondary btn-sm">Actualizar</button>
             </div>
           </div>
 
           <div id="sa-conekta-status-grid" class="sa-conekta-status-grid"></div>
+          <div id="sa-conekta-test-result" class="hidden" style="margin-bottom: 14px;" role="status"></div>
 
           <details class="inv-picker-box" style="margin-bottom: 16px;">
             <summary style="cursor: pointer; font-weight: 700; color: var(--text-strong);">
@@ -244,9 +246,10 @@
             </summary>
             <div style="margin-top: 12px;">
               <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 10px; line-height: 1.5;">
-                <strong>Modo Recomendado (100% Automático vía API):</strong> Define <code>CONEKTA_PRIVATE_KEY</code> y
-                <code>CONEKTA_WEBHOOK_PUBLIC_KEY</code> en Render, y registra la URL de Webhook en tu panel de Conekta
-                (eventos <code>order.paid</code> y <code>checkout.paid</code>).<br>
+                <strong>Orden recomendado (100% Automático vía API):</strong> 1) Define <code>CONEKTA_PRIVATE_KEY</code> y
+                <code>CONEKTA_WEBHOOK_PUBLIC_KEY</code> en Render → 2) Pulsa <strong>🧪 Probar Conexión Conekta</strong>
+                arriba para validar tus llaves → 3) Registra la URL de Webhook en tu panel de Conekta (eventos
+                <code>order.paid</code> y <code>checkout.paid</code>).<br>
                 <strong>Modo Alternativo (Links Estáticos):</strong> Si aún no activas la llave API, puedes pegar aquí
                 tus Links de Pago creados en Conekta para cada plan.
               </p>
@@ -3870,7 +3873,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=45"></script>
+  <script type="module" src="js/main.js?v=46"></script>
 </body>
 
 </html>

@@ -47,6 +47,16 @@ function crearSlug(texto) {
     .slice(0, 60);
 }
 
+function parsearTimestampDbMs(val) {
+  if (val instanceof Date) return val.getTime();
+  const txt = String(val || '').trim();
+  if (!txt) return NaN;
+  if (txt.includes('T') || txt.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(txt)) {
+    return new Date(txt).getTime();
+  }
+  return new Date(txt.replace(' ', 'T') + 'Z').getTime();
+}
+
 function obtenerBaseUrlPublica(req) {
   if (process.env.APP_BASE_URL && String(process.env.APP_BASE_URL).trim()) {
     return String(process.env.APP_BASE_URL).trim().replace(/\/+$/, '');
@@ -279,16 +289,96 @@ async function manejarWebhookConekta(req, res) {
         [planInferido.codigo]
       );
       if (candidatos.length === 1) {
-        const creadoMs = new Date(String(candidatos[0].fecha_creacion || '').replace(' ', 'T') + 'Z').getTime();
-        if (Number.isNaN(creadoMs) || Date.now() - creadoMs <= 90 * 60 * 1000) {
+        const creadoMs = parsearTimestampDbMs(candidatos[0].fecha_creacion);
+        if (!Number.isNaN(creadoMs) && Date.now() - creadoMs <= 90 * 60 * 1000) {
           registro = candidatos[0];
         }
       }
     }
 
+    // Validación financiera defensiva de moneda (MXN) y monto mínimo en centavos
+    const monedaOrden = String(orderObj?.currency || objeto?.currency || 'MXN').trim().toUpperCase();
+    const montoOrdenCentavos =
+      orderObj?.amount !== undefined && orderObj?.amount !== null
+        ? Number(orderObj.amount)
+        : objeto?.amount !== undefined && objeto?.amount !== null
+          ? Number(objeto.amount)
+          : null;
+
+    if (monedaOrden && monedaOrden !== 'MXN') {
+      await registrarAuditoria({
+        req,
+        taller_id: null,
+        usuario: 'conekta_webhook',
+        rol: 'sistema',
+        accion: 'CONEKTA_PAGO_MONEDA_INVALIDA',
+        entidad: 'suscripcion',
+        entidad_id: registro?.id || orderId || '',
+        detalle: `Webhook Conekta ignorado por moneda no soportada (${monedaOrden}, orden ${orderId || 'N/A'}).`
+      });
+      return res.status(200).json({ ok: false, motivo: 'moneda_invalida' });
+    }
+
     if (registro) {
       if (registro.estado === 'pagado' || registro.estado === 'activado') {
+        // Si el polling marcó primero con referencia provisional (chk_...) o sin datos de comprador, enriquecer silenciosamente
+        const orderActual = String(registro.conekta_order_id || '');
+        const necesitaOrderReal = Boolean(orderId) && !orderId.startsWith('chk_') && (!orderActual || orderActual.startsWith('chk_'));
+        const necesitaComprador =
+          (!registro.comprador_nombre && Boolean(comprador.nombre)) ||
+          (!registro.comprador_telefono && Boolean(comprador.telefono)) ||
+          (!registro.comprador_email && Boolean(comprador.email));
+        const necesitaMetodo =
+          (!registro.metodo_pago_conekta || registro.metodo_pago_conekta === 'Conekta') &&
+          Boolean(metodoPago) &&
+          metodoPago !== 'Conekta';
+
+        if (necesitaOrderReal || necesitaComprador || necesitaMetodo) {
+          await execDB(
+            `UPDATE suscripciones_pagos
+             SET conekta_order_id = CASE WHEN $1 != '' AND (conekta_order_id = '' OR conekta_order_id LIKE 'chk_%') THEN $1 ELSE conekta_order_id END,
+                 conekta_event_id = COALESCE(NULLIF($2, ''), conekta_event_id),
+                 metodo_pago_conekta = CASE WHEN $3 != '' AND $3 != 'Conekta' THEN $3 ELSE metodo_pago_conekta END,
+                 comprador_nombre = COALESCE(NULLIF(comprador_nombre, ''), $4),
+                 comprador_telefono = COALESCE(NULLIF(comprador_telefono, ''), $5),
+                 comprador_email = COALESCE(NULLIF(comprador_email, ''), $6)
+             WHERE id = $7`,
+            [
+              necesitaOrderReal ? orderId : '',
+              eventId,
+              metodoPago,
+              comprador.nombre,
+              comprador.telefono,
+              comprador.email,
+              Number(registro.id)
+            ]
+          );
+          if (necesitaOrderReal && registro.taller_id) {
+            await execDB(
+              `UPDATE talleres
+               SET conekta_order_id = $1
+               WHERE id = $2 AND (COALESCE(conekta_order_id, '') = '' OR conekta_order_id LIKE 'chk_%')`,
+              [orderId, Number(registro.taller_id)]
+            );
+          }
+          return res.status(200).json({ ok: true, idempotente: true, enriquecido: true, estado: registro.estado });
+        }
         return res.status(200).json({ ok: true, idempotente: true, estado: registro.estado });
+      }
+
+      const montoEsperado = Number(registro.monto_centavos || 0);
+      if (montoOrdenCentavos !== null && !Number.isNaN(montoOrdenCentavos) && montoEsperado > 0 && montoOrdenCentavos < montoEsperado) {
+        await registrarAuditoria({
+          req,
+          taller_id: null,
+          usuario: 'conekta_webhook',
+          rol: 'sistema',
+          accion: 'CONEKTA_PAGO_MONTO_INSUFICIENTE',
+          entidad: 'suscripcion',
+          entidad_id: registro.id,
+          detalle: `Pago rechazado por monto insuficiente en suscripción #${registro.id}: recibido $${(montoOrdenCentavos / 100).toFixed(2)} MXN, esperado $${(montoEsperado / 100).toFixed(2)} MXN (orden ${orderId || 'N/A'}).`
+        });
+        return res.status(200).json({ ok: false, motivo: 'monto_insuficiente' });
       }
 
       await execDB(
@@ -330,9 +420,22 @@ async function manejarWebhookConekta(req, res) {
       return res.status(200).json({ ok: true, estado: 'pagado', suscripcion_id: Number(registro.id) });
     }
 
-    // 3. Pago recibido de un Link de Pago estático sin sesión previa -> crear registro ya pagado con token de activación
-    const nuevoToken = crypto.randomBytes(24).toString('hex');
+    // 3. Pago recibido de un Link de Pago estático sin sesión previa -> validar monto mínimo antes de emitir activación
     const montoCentavos = Number(orderObj?.amount || planInferido.monto_centavos);
+    if (montoOrdenCentavos !== null && !Number.isNaN(montoOrdenCentavos) && montoOrdenCentavos < PLANES_SUSCRIPCION.mensual.monto_centavos) {
+      await registrarAuditoria({
+        req,
+        taller_id: null,
+        usuario: 'conekta_webhook',
+        rol: 'sistema',
+        accion: 'CONEKTA_PAGO_MONTO_INSUFICIENTE',
+        entidad: 'suscripcion',
+        entidad_id: orderId || '',
+        detalle: `Pago por link estático ignorado por monto menor al plan mínimo: $${(montoOrdenCentavos / 100).toFixed(2)} MXN (orden ${orderId || 'N/A'}).`
+      });
+      return res.status(200).json({ ok: false, motivo: 'monto_insuficiente' });
+    }
+    const nuevoToken = crypto.randomBytes(24).toString('hex');
     const montoMxn = Number((montoCentavos / 100).toFixed(2));
     const ins = await queryDB(
       `INSERT INTO suscripciones_pagos

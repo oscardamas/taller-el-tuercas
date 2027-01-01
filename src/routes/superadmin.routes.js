@@ -24,7 +24,8 @@ const { destruirEvidenciasEnLote, destruirPublicIdSeguro } = require('../service
 const {
   conektaApiConfigurada,
   conektaWebhookKeyConfigurada,
-  validarUrlPagoConekta
+  validarUrlPagoConekta,
+  probarConexionConekta
 } = require('../services/conekta.service');
 const { obtenerLinksEstaticosConekta } = require('./suscripciones.routes');
 const { registrarAuditoria } = require('../services/audit.service');
@@ -965,14 +966,23 @@ router.put('/api/superadmin/conekta-config', verificarToken, verificarSuperAdmin
       ['conekta_link_anual', linkAnual]
     ];
     for (const [clave, valor] of pares) {
-      const existe = await queryDB('SELECT clave FROM plataforma_config WHERE clave = $1 LIMIT 1', [clave]);
-      if (existe.length > 0) {
-        await execDB('UPDATE plataforma_config SET valor = $1, actualizado_en = CURRENT_TIMESTAMP WHERE clave = $2', [
-          valor,
-          clave
-        ]);
+      if (usePostgres) {
+        await execDB(
+          `INSERT INTO plataforma_config (clave, valor, actualizado_en)
+           VALUES ($1, $2, CURRENT_TIMESTAMP)
+           ON CONFLICT (clave) DO UPDATE
+           SET valor = EXCLUDED.valor, actualizado_en = CURRENT_TIMESTAMP
+           RETURNING clave`,
+          [clave, valor]
+        );
       } else {
-        await execDB('INSERT INTO plataforma_config (clave, valor) VALUES ($1, $2)', [clave, valor]);
+        await execDB(
+          `INSERT INTO plataforma_config (clave, valor, actualizado_en)
+           VALUES ($1, $2, CURRENT_TIMESTAMP)
+           ON CONFLICT(clave) DO UPDATE
+           SET valor = excluded.valor, actualizado_en = CURRENT_TIMESTAMP`,
+          [clave, valor]
+        );
       }
     }
 
@@ -992,6 +1002,27 @@ router.put('/api/superadmin/conekta-config', verificarToken, verificarSuperAdmin
   } catch (err) {
     console.error('Error en PUT /api/superadmin/conekta-config:', err.message);
     res.status(500).json({ error: 'No se pudieron guardar los enlaces de Conekta.' });
+  }
+});
+
+// Probar conexión real contra Conekta API con CONEKTA_PRIVATE_KEY (diagnóstico en vivo para Super-Admin)
+router.post('/api/superadmin/conekta-probar', verificarToken, verificarSuperAdmin, async (req, res) => {
+  try {
+    const resultado = await probarConexionConekta();
+    await registrarAuditoria({
+      req,
+      taller_id: null,
+      accion: 'SA_CONEKTA_PRUEBA',
+      entidad: 'plataforma_config',
+      detalle: `Diagnóstico API Conekta: ${resultado.ok ? 'OK' : 'ERROR'} — ${resultado.detalle}`
+    });
+    res.status(resultado.ok ? 200 : 502).json(resultado);
+  } catch (err) {
+    console.error('Error en POST /api/superadmin/conekta-probar:', err.message);
+    res.status(500).json({
+      ok: false,
+      detalle: 'Error interno al ejecutar el diagnóstico de Conekta.'
+    });
   }
 });
 

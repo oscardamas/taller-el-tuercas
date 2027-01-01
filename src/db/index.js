@@ -43,7 +43,7 @@ if (usePostgres) {
   const runPg = async (runner, text, params = []) => {
     let queryText = text;
     const upper = queryText.trim().toUpperCase();
-    if (upper.startsWith('INSERT') && !upper.includes('RETURNING')) {
+    if (upper.startsWith('INSERT') && !upper.includes('RETURNING') && !upper.includes('INTO PLATAFORMA_CONFIG')) {
       queryText += ' RETURNING id';
     }
     const res = await runner.query(queryText, params);

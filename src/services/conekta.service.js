@@ -32,11 +32,10 @@ function conektaWebhookKeyConfigurada() {
 }
 
 function construirHeadersConekta(privateKey = obtenerPrivateKeyConekta()) {
-  const token = Buffer.from(`${privateKey}:`).toString('base64');
   return {
     Accept: `application/vnd.conekta-v${obtenerApiVersionConekta()}+json`,
     'Content-Type': 'application/json',
-    Authorization: `Basic ${token}`,
+    Authorization: `Bearer ${privateKey}`,
     'Accept-Language': 'es'
   };
 }
@@ -113,6 +112,14 @@ async function fetchConektaJson(endpointPath, options = {}) {
       data = { raw: text };
     }
     return { ok: res.ok, status: res.status, data };
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      const timeoutErr = new Error('Conekta tardó demasiado en responder. Intenta nuevamente en unos segundos.');
+      timeoutErr.statusCode = 504;
+      timeoutErr.code = 'CONEKTA_TIMEOUT';
+      throw timeoutErr;
+    }
+    throw err;
   } finally {
     clearTimeout(timeout);
   }
@@ -133,12 +140,38 @@ function extraerMensajeErrorConekta(data) {
  * Genera un Link de Pago único en Conekta Direct API (POST /checkouts, type: PaymentLink).
  * Documentación: https://developers.conekta.com/docs/generar-link-de-pago-v%C3%ADa-api
  */
-async function crearLinkPagoConekta({ plan, tokenPublico, baseUrl = APP_BASE_URL }) {
+async function crearLinkPagoConekta({ plan, tokenPublico, baseUrl = APP_BASE_URL, customerInfo = null }) {
   const cleanBase = String(baseUrl || APP_BASE_URL).replace(/\/+$/, '');
-  // Conekta exige expires_at entre 2 y 30 días en el futuro (segundos UNIX)
+  // Conekta exige expires_at entre 2 y 365 días en el futuro (segundos UNIX)
   const expiresAt = Math.floor(Date.now() / 1000) + 72 * 3600;
   const successUrl = `${cleanBase}/?suscripcion=${encodeURIComponent(tokenPublico)}&pago=ok`;
   const failureUrl = `${cleanBase}/?suscripcion=${encodeURIComponent(tokenPublico)}&pago=error`;
+
+  const orderTemplate = {
+    currency: 'MXN',
+    line_items: [
+      {
+        name: `${plan.nombre} (${plan.duracion_meses === 12 ? '12 meses' : '1 mes'}) — ${APP_BRAND_NAME}`.slice(
+          0,
+          120
+        ),
+        unit_price: Number(plan.monto_centavos),
+        quantity: 1
+      }
+    ],
+    metadata: {
+      suscripcion_token: tokenPublico,
+      plan_codigo: plan.codigo,
+      plataforma: APP_DOMAIN
+    }
+  };
+  if (customerInfo && customerInfo.name && customerInfo.email) {
+    orderTemplate.customer_info = {
+      name: String(customerInfo.name).trim().slice(0, 120),
+      email: String(customerInfo.email).trim().slice(0, 120),
+      ...(customerInfo.phone ? { phone: String(customerInfo.phone).trim().slice(0, 20) } : {})
+    };
+  }
 
   const payloadBase = {
     name: `${plan.nombre} — ${APP_BRAND_NAME}`.slice(0, 120),
@@ -147,24 +180,7 @@ async function crearLinkPagoConekta({ plan, tokenPublico, baseUrl = APP_BASE_URL
     expires_at: expiresAt,
     allowed_payment_methods: CONEKTA_PAYMENT_METHODS,
     needs_shipping_contact: false,
-    order_template: {
-      currency: 'MXN',
-      line_items: [
-        {
-          name: `${plan.nombre} (${plan.duracion_meses === 12 ? '12 meses' : '1 mes'}) — ${APP_BRAND_NAME}`.slice(
-            0,
-            120
-          ),
-          unit_price: Number(plan.monto_centavos),
-          quantity: 1
-        }
-      ],
-      metadata: {
-        suscripcion_token: tokenPublico,
-        plan_codigo: plan.codigo,
-        plataforma: APP_DOMAIN
-      }
-    }
+    order_template: orderTemplate
   };
 
   // Intento 1: incluir redirección automática post-pago hacia nuestro sistema
@@ -180,7 +196,7 @@ async function crearLinkPagoConekta({ plan, tokenPublico, baseUrl = APP_BASE_URL
     body: JSON.stringify(payloadConRedirect)
   });
 
-  // Fallback limpio si la versión/cuenta de Conekta no admite URLs de redirección en type=PaymentLink
+  // Fallback 1: si la versión/cuenta de Conekta no admite URLs de redirección en type=PaymentLink
   if (!resp.ok && resp.status === 422) {
     const msgErr = extraerMensajeErrorConekta(resp.data).toLowerCase();
     if (msgErr.includes('success_url') || msgErr.includes('failure_url') || msgErr.includes('redirection')) {
@@ -191,9 +207,24 @@ async function crearLinkPagoConekta({ plan, tokenPublico, baseUrl = APP_BASE_URL
     }
   }
 
+  // Fallback 2: si Conekta exige customer_info en PaymentLink con recurrent=false, usar enlace de 1 solo pago (payments_limit_count: 1)
+  if (!resp.ok && resp.status === 422) {
+    const msgErr = extraerMensajeErrorConekta(resp.data).toLowerCase();
+    if (msgErr.includes('customer_info') || msgErr.includes('customer')) {
+      resp = await fetchConektaJson('/checkouts', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...payloadBase,
+          recurrent: true,
+          payments_limit_count: 1
+        })
+      });
+    }
+  }
+
   if (!resp.ok) {
     const err = new Error(extraerMensajeErrorConekta(resp.data));
-    err.statusCode = resp.status >= 400 && resp.status < 500 ? 502 : 502;
+    err.statusCode = 502;
     err.conektaStatus = resp.status;
     err.conektaData = resp.data;
     throw err;
@@ -305,6 +336,85 @@ async function verificarPagoCheckoutEnConekta(checkoutId) {
   }
 }
 
+/**
+ * Prueba en vivo la conexión con la API de Conekta usando CONEKTA_PRIVATE_KEY (solo Super-Admin).
+ */
+async function probarConexionConekta() {
+  const apiVersion = obtenerApiVersionConekta();
+  const webhookKeyEnv = conektaWebhookKeyConfigurada();
+
+  if (!conektaApiConfigurada()) {
+    return {
+      ok: false,
+      status: 0,
+      api_version: apiVersion,
+      entorno: 'Sin llave API',
+      livemode: null,
+      webhook_keys_count: 0,
+      webhook_key_env_configurada: webhookKeyEnv,
+      detalle: 'CONEKTA_PRIVATE_KEY no está configurada en las variables de entorno del servidor.'
+    };
+  }
+
+  try {
+    const [chkResp, whResp] = await Promise.all([
+      fetchConektaJson('/checkouts?limit=1', { method: 'GET' }),
+      fetchConektaJson('/webhook_keys', { method: 'GET' }).catch(() => ({ ok: false, status: 0, data: {} }))
+    ]);
+
+    if (!chkResp.ok) {
+      return {
+        ok: false,
+        status: chkResp.status,
+        api_version: apiVersion,
+        entorno: 'Error de autenticación',
+        livemode: null,
+        webhook_keys_count: 0,
+        webhook_key_env_configurada: webhookKeyEnv,
+        detalle: `Conekta respondió HTTP ${chkResp.status}: ${extraerMensajeErrorConekta(chkResp.data)}`
+      };
+    }
+
+    const chkLista = Array.isArray(chkResp.data?.data) ? chkResp.data.data : [];
+    const whLista = Array.isArray(whResp.data?.data) ? whResp.data.data : [];
+    const livemodeDetectado =
+      typeof chkLista[0]?.livemode === 'boolean'
+        ? chkLista[0].livemode
+        : typeof whLista[0]?.livemode === 'boolean'
+          ? whLista[0].livemode
+          : null;
+
+    const entorno =
+      livemodeDetectado === true
+        ? 'Producción (Cobros Reales)'
+        : livemodeDetectado === false
+          ? 'Pruebas (Sandbox)'
+          : 'Conectado (API Conekta)';
+
+    return {
+      ok: true,
+      status: chkResp.status,
+      api_version: apiVersion,
+      entorno,
+      livemode: livemodeDetectado,
+      webhook_keys_count: whLista.length,
+      webhook_key_env_configurada: webhookKeyEnv,
+      detalle: `Conexión exitosa con Conekta API v${apiVersion} (${entorno}). Llaves de webhook en Conekta: ${whLista.length}.`
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: err.statusCode || 502,
+      api_version: apiVersion,
+      entorno: 'Sin conexión',
+      livemode: null,
+      webhook_keys_count: 0,
+      webhook_key_env_configurada: webhookKeyEnv,
+      detalle: err.message || 'No se pudo establecer conexión con api.conekta.io.'
+    };
+  }
+}
+
 module.exports = {
   conektaApiConfigurada,
   conektaWebhookKeyConfigurada,
@@ -315,6 +425,7 @@ module.exports = {
   consultarCheckoutConekta,
   consultarOrdenConekta,
   verificarPagoCheckoutEnConekta,
+  probarConexionConekta,
   extraerMetodoPagoDeOrden,
   extraerDatosCompradorDeOrden
 };
