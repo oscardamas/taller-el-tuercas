@@ -2770,10 +2770,10 @@ test('Suscripciones Conekta: verificación RSA-SHA256 DIGEST, detección de pago
   assert.equal(planesRes.data.planes.length, 2);
   const planMensual = planesRes.data.planes.find((p) => p.codigo === 'mensual');
   const planAnual = planesRes.data.planes.find((p) => p.codigo === 'anual');
-  assert.equal(planMensual.precio_mxn, 599);
-  assert.equal(planAnual.precio_mensual_equivalente, 449);
-  assert.equal(planAnual.precio_mxn, 5388);
-  assert.equal(planAnual.ahorro_pct, 25);
+  assert.equal(planMensual.precio_mxn, 549);
+  assert.equal(planAnual.precio_mensual_equivalente, 399);
+  assert.equal(planAnual.precio_mxn, 4788);
+  assert.equal(planAnual.ahorro_pct, 27);
 
   // 3. Iniciar suscripción Plan Anual -> genera token y entrega link Conekta
   const initRes = await reqJson('/api/suscripciones/iniciar', {
@@ -2816,7 +2816,7 @@ test('Suscripciones Conekta: verificación RSA-SHA256 DIGEST, detección de pago
       data: {
         object: {
           id: 'ord_2tConektaAnual001',
-          amount: 538800,
+          amount: 478800,
           payment_status: 'paid',
           customer_info: {
             name: 'Roberto Méndez',
@@ -2939,7 +2939,7 @@ test('Suscripciones Conekta: verificación RSA-SHA256 DIGEST, detección de pago
   assert.equal(tallerNuevo.activo, true);
   assert.equal(tallerNuevo.plan_codigo, 'anual');
   assert.equal(tallerNuevo.plan_nombre, 'Plan Anual');
-  assert.equal(tallerNuevo.plan_monto, 5388);
+  assert.equal(tallerNuevo.plan_monto, 4788);
   assert.equal(tallerNuevo.titular_nombre, 'Roberto Méndez García');
   assert.equal(tallerNuevo.titular_telefono, '9985551234');
   assert.equal(tallerNuevo.titular_email, 'roberto@tallerpro.mx');
@@ -3013,14 +3013,14 @@ test('Auditoría Conekta P0/P1: rechazo monto insuficiente/moneda inválida, enr
       method: 'PUT',
       token: saToken,
       body: {
-        link_mensual: 'https://pay.conekta.com/link/mensual-599',
-        link_anual: 'https://pay.conekta.com/link/anual-5388'
+        link_mensual: 'https://pay.conekta.com/link/mensual-549',
+        link_anual: 'https://pay.conekta.com/link/anual-4788'
       }
     });
     assert.equal(up.status, 200);
   }
 
-  // 3. Crear intento Plan Anual ($5,388 MXN = 538800 centavos)
+  // 3. Crear intento Plan Anual ($4,788 MXN = 478800 centavos)
   const initAnual = await reqJson('/api/suscripciones/iniciar', {
     method: 'POST',
     body: { plan_codigo: 'anual' }
@@ -3048,7 +3048,7 @@ test('Auditoría Conekta P0/P1: rechazo monto insuficiente/moneda inválida, enr
   };
 
   try {
-    // 4. Monto insuficiente ($100 MXN para Plan Anual $5,388 MXN) -> NO aprueba
+    // 4. Monto insuficiente ($100 MXN para Plan Anual $4,788 MXN) -> NO aprueba
     const whInsuf = await enviarWebhookFirmado({
       id: 'evt_insuf_001',
       type: 'order.paid',
@@ -3074,7 +3074,7 @@ test('Auditoría Conekta P0/P1: rechazo monto insuficiente/moneda inválida, enr
         object: {
           id: 'ord_usd_001',
           currency: 'USD',
-          amount: 538800,
+          amount: 478800,
           payment_status: 'paid',
           metadata: { suscripcion_token: tokenAnual, plan_codigo: 'anual' }
         }
@@ -3096,7 +3096,7 @@ test('Auditoría Conekta P0/P1: rechazo monto insuficiente/moneda inválida, enr
         object: {
           id: 'chk_prov_12345',
           currency: 'MXN',
-          amount: 538800,
+          amount: 478800,
           order_template: { metadata: { suscripcion_token: tokenAnual, plan_codigo: 'anual' } }
         }
       }
@@ -3111,7 +3111,7 @@ test('Auditoría Conekta P0/P1: rechazo monto insuficiente/moneda inválida, enr
         object: {
           id: 'ord_real_enriquecido_999',
           currency: 'MXN',
-          amount: 538800,
+          amount: 478800,
           payment_status: 'paid',
           customer_info: { name: 'Sofía Castro', email: 'sofia@taller.mx', phone: '+529987778899' },
           charges: { data: [{ status: 'paid', payment_method: { type: 'spei' } }] },
