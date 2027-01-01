@@ -416,6 +416,18 @@ document.addEventListener('DOMContentLoaded', () => {
   loginPassEl?.addEventListener('focus', () => desbloquearCampoLogin(loginPassEl));
   loginPassEl?.addEventListener('pointerdown', () => desbloquearCampoLogin(loginPassEl));
 
+  const btnToggleLoginPass = document.getElementById('btn-toggle-login-pass');
+  btnToggleLoginPass?.addEventListener('click', () => {
+    if (!loginPassEl) return;
+    desbloquearCampoLogin(loginPassEl);
+    const mostrar = loginPassEl.type === 'password';
+    loginPassEl.type = mostrar ? 'text' : 'password';
+    btnToggleLoginPass.setAttribute('aria-pressed', mostrar ? 'true' : 'false');
+    btnToggleLoginPass.title = mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña';
+    btnToggleLoginPass.classList.toggle('active', mostrar);
+    loginPassEl.focus();
+  });
+
   document.getElementById('form-login')?.addEventListener('submit', iniciarSesion);
   document.getElementById('form-config-taller')?.addEventListener('submit', guardarConfigTaller);
   document.getElementById('form-acceso-directo')?.addEventListener('submit', guardarAccesoDirecto);

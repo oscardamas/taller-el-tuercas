@@ -89,13 +89,9 @@ export function aplicarBrandingTaller(cfg = {}) {
 
   const loginLogo = document.getElementById('login-logo-img');
   if (loginLogo) {
-    if (tieneLogo) {
-      loginLogo.src = state.configTallerGlobal.logo_url;
-      loginLogo.classList.remove('hidden');
-    } else {
-      loginLogo.src = '';
-      loginLogo.classList.add('hidden');
-    }
+    // Mantiene siempre visible el logotipo oficial de la plataforma en la pantalla de acceso
+    loginLogo.src = tieneLogo ? state.configTallerGlobal.logo_url : 'img/logo-tu-taller-mx.png';
+    loginLogo.classList.remove('hidden');
   }
 
   const headerLogo = document.getElementById('header-logo-img');

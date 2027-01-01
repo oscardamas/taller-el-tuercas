@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=47">
+  <link rel="stylesheet" href="style.css?v=49">
   <script src="js/boot.js?v=36"></script>
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
@@ -47,92 +47,201 @@
     <option value="CP01 - Pagos"></option>
   </datalist>
 
-  <!-- PANTALLA DE LOGIN CORPORATIVA SPLIT -->
+  <!-- PANTALLA DE LOGIN CORPORATIVA SPLIT (REDISEÑO SENIOR CON LOGO OFICIAL) -->
   <div id="login-overlay">
     <div class="login-split">
-      <aside class="login-brand-panel" aria-hidden="true">
+      <aside class="login-brand-panel" aria-label="Presentación de la plataforma">
+        <div class="login-brand-orb login-brand-orb-1" aria-hidden="true"></div>
+        <div class="login-brand-orb login-brand-orb-2" aria-hidden="true"></div>
+
         <div class="login-brand-top">
-          <div class="login-brand-mark">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3" />
-              <path
-                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </div>
-          <span class="login-brand-eyebrow">Plataforma Profesional de Administración Automotriz</span>
+          <span class="login-cloud-pill">
+            <span class="login-cloud-dot" aria-hidden="true"></span>
+            Plataforma en la Nube · Multi-Taller
+          </span>
+          <span class="login-version-tag">v2.6 Enterprise</span>
         </div>
 
         <div class="login-brand-body">
-          <img id="login-logo-img" class="login-logo hidden" src="" alt="Logo del taller" crossorigin="anonymous">
-          <h1 id="login-brand-nombre" class="login-brand-title">Tu Taller Mecánico</h1>
-          <p class="login-brand-copy">Gestión integral de taller automotriz: control visual de patio, expedientes
-            digitales, flotillas, inspecciones DVI y reportes financieros en tiempo real.</p>
+          <div class="login-logo-showcase">
+            <img id="login-logo-img" class="login-logo-hero" src="img/logo-tu-taller-mx.png"
+              alt="Tu Taller Mecánico MX">
+          </div>
 
-          <ul class="login-feature-list">
-            <li><span class="login-feature-dot"></span>Control de Patio Kanban y Agenda de Citas automatizada</li>
-            <li><span class="login-feature-dot"></span>Inspección Digital Multipunto (DVI) y decodificador VIN</li>
-            <li><span class="login-feature-dot"></span>Cuentas de Flotilla, abonos parciales y estados de cuenta PDF
-            </li>
-            <li><span class="login-feature-dot"></span>Reportes financieros, flujo de caja y comisiones automatizadas
-            </li>
-          </ul>
+          <span id="login-brand-nombre" class="sr-only">Tu Taller Mecánico</span>
+          <h1 class="login-brand-title">Control total de tu taller, desde la recepción hasta tu <span>utilidad real.</span></h1>
+          <p class="login-brand-copy">Centraliza patio Kanban, citas, inspecciones DVI, inventario, flotillas y comisiones en una sola plataforma segura.</p>
+
+          <div class="login-bento-grid">
+            <div class="login-bento-card">
+              <div class="login-bento-ico">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="18" rx="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+              </div>
+              <div>
+                <strong>Patio Kanban &amp; Citas</strong>
+                <span>Convierte citas en órdenes en 1 clic con tablero en vivo.</span>
+              </div>
+            </div>
+
+            <div class="login-bento-card">
+              <div class="login-bento-ico login-bento-ico-emerald">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 11l3 3L22 4" />
+                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                </svg>
+              </div>
+              <div>
+                <strong>Inspección DVI &amp; VIN</strong>
+                <span>Semáforo multipunto, decodificador VIN y notas PDF con logo.</span>
+              </div>
+            </div>
+
+            <div class="login-bento-card">
+              <div class="login-bento-ico">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="1" y="4" width="22" height="16" rx="2" />
+                  <line x1="1" y1="10" x2="23" y2="10" />
+                </svg>
+              </div>
+              <div>
+                <strong>Flotillas &amp; Cobranza</strong>
+                <span>Crédito corporativo, IVA 16%/8%, abonos y candado de entrega.</span>
+              </div>
+            </div>
+
+            <div class="login-bento-card">
+              <div class="login-bento-ico login-bento-ico-emerald">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="1" x2="12" y2="23" />
+                  <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                </svg>
+              </div>
+              <div>
+                <strong>Finanzas &amp; Comisiones</strong>
+                <span>Utilidad neta real, gastos y recibos por mecánico en PDF.</span>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="login-brand-foot">
           <span id="login-brand-domain">TUTALLERMECANICOMX.COM</span>
-          <span>v2.5 Multi-Taller</span>
+          <span class="login-foot-trust">🔒 Datos aislados · Arranque en 2 min</span>
         </div>
       </aside>
 
       <section class="login-form-panel">
-        <div class="login-theme-float">
-          <label for="select-tema-login" class="sr-only">Tema visual</label>
-          <select id="select-tema-login" class="theme-select" aria-label="Seleccionar tema">
-            <option value="light">Tema: Claro</option>
-            <option value="dark">Tema: Oscuro</option>
-            <option value="slate">Tema: Gris Oscuro</option>
-          </select>
+        <div class="login-topbar-util">
+          <div class="login-mobile-brand">
+            <img src="img/logo-tu-taller-mx.png" alt="Tu Taller Mecánico MX">
+          </div>
+          <div class="login-theme-float">
+            <label for="select-tema-login" class="sr-only">Tema visual</label>
+            <select id="select-tema-login" class="theme-select" aria-label="Seleccionar tema">
+              <option value="light">Tema: Claro</option>
+              <option value="dark">Tema: Oscuro</option>
+              <option value="slate">Tema: Gris Oscuro</option>
+            </select>
+          </div>
         </div>
 
-        <div class="login-box">
-          <div class="login-mode-switch" role="tablist" aria-label="Tipo de acceso">
-            <button type="button" id="login-mode-taller" class="login-mode-btn active" role="tab" aria-selected="true">
-              🔧 Acceso a Taller
-            </button>
-            <button type="button" id="login-mode-superadmin" class="login-mode-btn" role="tab" aria-selected="false">
-              🛡️ Administración y mantenimiento del Sistema
-            </button>
+        <div class="login-auth-stack">
+          <div class="login-box">
+            <div class="login-mode-switch" role="tablist" aria-label="Tipo de acceso">
+              <button type="button" id="login-mode-taller" class="login-mode-btn active" role="tab" aria-selected="true">
+                🔧 Acceso a Taller
+              </button>
+              <button type="button" id="login-mode-superadmin" class="login-mode-btn" role="tab" aria-selected="false"
+                title="Administración y mantenimiento del Sistema">
+                🛡️ Administración
+              </button>
+            </div>
+
+            <div class="login-box-head">
+              <span id="login-pill-label" class="login-pill">Acceso a Taller</span>
+              <h2 id="login-taller-titulo">Iniciar Sesión</h2>
+              <p id="login-taller-subtitulo" class="login-sub">Ingresa tus credenciales para acceder automáticamente a tu
+                taller</p>
+            </div>
+
+            <div id="login-bloqueo-aviso" class="login-bloqueo-aviso hidden" role="alert"></div>
+
+            <form id="form-login" autocomplete="off">
+              <div class="login-field">
+                <label for="login-user">Usuario</label>
+                <div class="login-input-wrap">
+                  <span class="login-input-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                      <circle cx="12" cy="7" r="4" />
+                    </svg>
+                  </span>
+                  <input type="text" id="login-user" name="taller_login_user" required maxlength="50"
+                    placeholder="Usuario de tu taller" autocomplete="off" autocapitalize="none" spellcheck="false"
+                    data-lpignore="true" data-1p-ignore="true">
+                </div>
+              </div>
+
+              <div class="login-field">
+                <label for="login-pass">Contraseña</label>
+                <div class="login-input-wrap login-input-wrap-pass">
+                  <span class="login-input-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                  </span>
+                  <input type="password" id="login-pass" name="taller_login_pass" required maxlength="100"
+                    placeholder="••••••••" autocomplete="new-password" readonly data-lpignore="true"
+                    data-1p-ignore="true">
+                  <button type="button" id="btn-toggle-login-pass" class="login-pass-toggle"
+                    aria-label="Mostrar u ocultar contraseña" aria-pressed="false" title="Mostrar contraseña">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" id="btn-login-submit" class="btn btn-lg login-submit-btn">
+                Acceder a Mi Taller
+              </button>
+            </form>
+
+            <div id="login-suscripcion-cta" class="login-susc-cta">
+              <div class="login-susc-divider"><span>¿Nuevo en la plataforma?</span></div>
+              <div class="login-susc-card">
+                <div class="login-susc-card-head">
+                  <span class="login-susc-label">Activa tu taller en minutos</span>
+                  <span class="login-susc-price-pill">Desde $399/mes</span>
+                </div>
+                <button type="button" id="btn-abrir-suscripcion" class="btn btn-lg login-susc-btn">
+                  ✨ Suscribirme y Activar Mi Taller
+                </button>
+                <div class="login-susc-sub">🔒 Pago seguro Conekta (Tarjeta · SPEI · OXXO) · Activación automática</div>
+                <button type="button" id="btn-retomar-suscripcion"
+                  class="btn btn-secondary btn-sm login-susc-resume hidden">
+                  🔄 Retomar suscripción o crear mi cuenta
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div class="login-box-head">
-            <span id="login-pill-label" class="login-pill">Acceso a Taller</span>
-            <h2 id="login-taller-titulo">Iniciar Sesión</h2>
-            <p id="login-taller-subtitulo" class="login-sub">Ingresa tus credenciales para acceder automáticamente a tu
-              taller</p>
-          </div>
-          <div id="login-bloqueo-aviso" class="login-bloqueo-aviso hidden" role="alert"></div>
-          <form id="form-login" autocomplete="off">
-            <label for="login-user">Usuario</label>
-            <input type="text" id="login-user" name="taller_login_user" required maxlength="50"
-              placeholder="Usuario de tu taller" autocomplete="off" autocapitalize="none" spellcheck="false"
-              data-lpignore="true" data-1p-ignore="true">
-            <label for="login-pass">Contraseña</label>
-            <input type="password" id="login-pass" name="taller_login_pass" required maxlength="100"
-              placeholder="••••••••" autocomplete="new-password" readonly data-lpignore="true" data-1p-ignore="true">
-            <button type="submit" id="btn-login-submit" class="btn btn-lg"
-              style="width: 100%; margin-top: 20px;">Acceder a Mi Taller</button>
-          </form>
-
-          <div id="login-suscripcion-cta" class="login-susc-cta">
-            <div class="login-susc-label">¿Aún no tienes cuenta para tu taller?</div>
-            <button type="button" id="btn-abrir-suscripcion" class="btn btn-lg login-susc-btn">
-              ✨ Suscribirme y Activar Mi Taller
-            </button>
-            <div class="login-susc-sub">Planes desde $399 MXN/mes · Pago seguro con Conekta y activación automática</div>
-            <button type="button" id="btn-retomar-suscripcion" class="btn btn-secondary btn-sm login-susc-resume hidden">
-              🔄 Retomar suscripción o crear mi cuenta
-            </button>
+          <div class="login-security-note">
+            <span>🛡️ Conexión cifrada · Sesiones independientes y aisladas por taller</span>
           </div>
         </div>
       </section>
@@ -3873,7 +3982,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=47"></script>
+  <script type="module" src="js/main.js?v=48"></script>
 </body>
 
 </html>

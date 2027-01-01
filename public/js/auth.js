@@ -164,9 +164,16 @@ function limpiarFormularioLogin() {
     userEl.setAttribute('autocomplete', 'off');
   }
   if (passEl) {
+    passEl.type = 'password';
     passEl.value = '';
     passEl.setAttribute('autocomplete', 'new-password');
     passEl.readOnly = true;
+  }
+  const toggleBtn = document.getElementById('btn-toggle-login-pass');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-pressed', 'false');
+    toggleBtn.title = 'Mostrar contraseña';
+    toggleBtn.classList.remove('active');
   }
   // Barrido diferido para anular cualquier autocompletado tardío del gestor del navegador en PCs compartidas
   setTimeout(() => {
