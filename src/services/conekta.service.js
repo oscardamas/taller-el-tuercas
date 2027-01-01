@@ -137,6 +137,27 @@ function extraerMensajeErrorConekta(data) {
 }
 
 /**
+ * Conekta exige formato estrictamente alfanumérico (letras ASCII, números y espacios) en checkout.name y customer_info.name.
+ */
+function sanitizarTextoAlfanumericoConekta(texto, maxLen = 80) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function formatearTelefonoConekta(telefono) {
+  const digitos = String(telefono || '').replace(/\D/g, '');
+  if (digitos.length >= 10) {
+    return digitos.slice(-10);
+  }
+  return digitos;
+}
+
+/**
  * Genera un Link de Pago único en Conekta Direct API (POST /checkouts, type: PaymentLink).
  * Documentación: https://developers.conekta.com/docs/generar-link-de-pago-v%C3%ADa-api
  */
@@ -147,34 +168,47 @@ async function crearLinkPagoConekta({ plan, tokenPublico, baseUrl = APP_BASE_URL
   const successUrl = `${cleanBase}/?suscripcion=${encodeURIComponent(tokenPublico)}&pago=ok`;
   const failureUrl = `${cleanBase}/?suscripcion=${encodeURIComponent(tokenPublico)}&pago=error`;
 
+  const brandClean = sanitizarTextoAlfanumericoConekta(APP_BRAND_NAME, 40) || 'Tu Taller Mecanico';
+  const planClean = sanitizarTextoAlfanumericoConekta(plan.nombre, 40) || 'Plan Suscripcion';
+  const checkoutName = sanitizarTextoAlfanumericoConekta(`${planClean} ${brandClean}`, 80);
+  const itemName = sanitizarTextoAlfanumericoConekta(
+    `${planClean} ${plan.duracion_meses === 12 ? '12 meses' : '1 mes'} ${brandClean}`,
+    100
+  );
+
+  const custName = sanitizarTextoAlfanumericoConekta(customerInfo?.name || '', 80);
+  const custEmail = String(customerInfo?.email || '').trim().toLowerCase().slice(0, 120);
+  const custPhone = formatearTelefonoConekta(customerInfo?.phone || '');
+
+  if (!custName || custName.length < 3 || !custEmail || custPhone.length < 10) {
+    const err = new Error('Ingresa tu nombre completo, teléfono de 10 dígitos y correo electrónico para generar tu enlace de pago Conekta.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   const orderTemplate = {
     currency: 'MXN',
     line_items: [
       {
-        name: `${plan.nombre} (${plan.duracion_meses === 12 ? '12 meses' : '1 mes'}) — ${APP_BRAND_NAME}`.slice(
-          0,
-          120
-        ),
+        name: itemName,
         unit_price: Number(plan.monto_centavos),
         quantity: 1
       }
     ],
+    customer_info: {
+      name: custName,
+      email: custEmail,
+      phone: custPhone
+    },
     metadata: {
       suscripcion_token: tokenPublico,
       plan_codigo: plan.codigo,
       plataforma: APP_DOMAIN
     }
   };
-  if (customerInfo && customerInfo.name && customerInfo.email) {
-    orderTemplate.customer_info = {
-      name: String(customerInfo.name).trim().slice(0, 120),
-      email: String(customerInfo.email).trim().slice(0, 120),
-      ...(customerInfo.phone ? { phone: String(customerInfo.phone).trim().slice(0, 20) } : {})
-    };
-  }
 
   const payloadBase = {
-    name: `${plan.nombre} — ${APP_BRAND_NAME}`.slice(0, 120),
+    name: checkoutName,
     type: 'PaymentLink',
     recurrent: false,
     expires_at: expiresAt,
@@ -196,28 +230,13 @@ async function crearLinkPagoConekta({ plan, tokenPublico, baseUrl = APP_BASE_URL
     body: JSON.stringify(payloadConRedirect)
   });
 
-  // Fallback 1: si la versión/cuenta de Conekta no admite URLs de redirección en type=PaymentLink
+  // Fallback limpio si la versión/cuenta de Conekta no admite URLs de redirección en type=PaymentLink
   if (!resp.ok && resp.status === 422) {
     const msgErr = extraerMensajeErrorConekta(resp.data).toLowerCase();
     if (msgErr.includes('success_url') || msgErr.includes('failure_url') || msgErr.includes('redirection')) {
       resp = await fetchConektaJson('/checkouts', {
         method: 'POST',
         body: JSON.stringify(payloadBase)
-      });
-    }
-  }
-
-  // Fallback 2: si Conekta exige customer_info en PaymentLink con recurrent=false, usar enlace de 1 solo pago (payments_limit_count: 1)
-  if (!resp.ok && resp.status === 422) {
-    const msgErr = extraerMensajeErrorConekta(resp.data).toLowerCase();
-    if (msgErr.includes('customer_info') || msgErr.includes('customer')) {
-      resp = await fetchConektaJson('/checkouts', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...payloadBase,
-          recurrent: true,
-          payments_limit_count: 1
-        })
       });
     }
   }
@@ -426,6 +445,7 @@ module.exports = {
   consultarOrdenConekta,
   verificarPagoCheckoutEnConekta,
   probarConexionConekta,
+  sanitizarTextoAlfanumericoConekta,
   extraerMetodoPagoDeOrden,
   extraerDatosCompradorDeOrden
 };

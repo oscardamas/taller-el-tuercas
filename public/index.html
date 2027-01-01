@@ -7,7 +7,7 @@
   <title>Tu Taller Mecánico - Gestión Automotriz</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="stylesheet" href="style.css?v=49">
+  <link rel="stylesheet" href="style.css?v=50">
   <script src="js/boot.js?v=36"></script>
   <!-- Librerías para generación de PDFs reales -->
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
@@ -3771,11 +3771,35 @@
 
       <!-- PASO 1: SELECCIÓN DE PLAN -->
       <div id="susc-step-planes">
-        <p style="font-size: 0.88rem; color: var(--text-muted); margin: 0 0 8px 0;">
-          Elige el plan que mejor se adapte a tu taller. En cuanto Conekta apruebe tu pago, podrás crear tu cuenta
-          administradora de inmediato y arrancar con el asistente de configuración inicial.
+        <p style="font-size: 0.88rem; color: var(--text-muted); margin: 0 0 10px 0;">
+          Ingresa tus datos de contacto para recibir tu comprobante oficial de Conekta y elige tu plan. Al aprobarse tu
+          pago se prellenarán automáticamente para crear tu cuenta de administrador.
         </p>
         <div id="susc-pasarela-aviso" class="login-bloqueo-aviso hidden" role="status"></div>
+
+        <div id="susc-pre-contacto-box" class="inv-picker-box" style="margin-bottom: 14px;">
+          <div style="font-size: 0.82rem; font-weight: 700; color: var(--accent); margin-bottom: 8px;">
+            👤 Tus Datos para Comprobante de Pago Conekta
+          </div>
+          <div class="form-row-3">
+            <div>
+              <label for="susc-pre-nombre" style="margin-top: 0;">Nombre Completo *</label>
+              <input type="text" id="susc-pre-nombre" maxlength="160" autocomplete="name"
+                placeholder="Ej. Carlos Hernández">
+            </div>
+            <div>
+              <label for="susc-pre-telefono" style="margin-top: 0;">Teléfono / WhatsApp (10 dígitos) *</label>
+              <input type="tel" id="susc-pre-telefono" maxlength="20" autocomplete="tel"
+                placeholder="Ej. 9981234567">
+            </div>
+            <div>
+              <label for="susc-pre-correo" style="margin-top: 0;">Correo Electrónico *</label>
+              <input type="email" id="susc-pre-correo" maxlength="160" autocomplete="email"
+                placeholder="Ej. contacto@mitaller.com">
+            </div>
+          </div>
+        </div>
+
         <div id="susc-planes-grid" class="susc-planes-grid"></div>
       </div>
 
@@ -3982,7 +4006,7 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=48"></script>
+  <script type="module" src="js/main.js?v=50"></script>
 </body>
 
 </html>

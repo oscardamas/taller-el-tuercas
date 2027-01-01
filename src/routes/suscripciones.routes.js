@@ -514,6 +514,10 @@ router.post('/api/suscripciones/iniciar', suscripcionInitLimiter, async (req, re
     return res.status(400).json({ error: 'Selecciona un plan válido (Plan Mensual o Plan Anual).' });
   }
 
+  const compradorNombre = String(req.body.comprador_nombre || '').trim().slice(0, 160);
+  const compradorTelefono = String(req.body.comprador_telefono || '').trim().slice(0, 40);
+  const compradorEmail = String(req.body.comprador_email || '').trim().toLowerCase().slice(0, 160);
+
   try {
     const apiActiva = conektaApiConfigurada();
     const linksEstaticos = await obtenerLinksEstaticosConekta();
@@ -526,6 +530,19 @@ router.post('/api/suscripciones/iniciar', suscripcionInitLimiter, async (req, re
       });
     }
 
+    // Conekta Direct API exige customer_info (nombre, teléfono 10 dígitos y correo) para emitir el Link de Pago y comprobante
+    if (apiActiva) {
+      if (compradorNombre.length < 3) {
+        return res.status(400).json({ error: 'Ingresa tu nombre completo (mínimo 3 caracteres) para generar el enlace de pago.' });
+      }
+      if (!esTelefonoValido(compradorTelefono)) {
+        return res.status(400).json({ error: 'Ingresa un teléfono válido de 10 dígitos para tu comprobante de Conekta.' });
+      }
+      if (!EMAIL_REGEX.test(compradorEmail)) {
+        return res.status(400).json({ error: 'Ingresa un correo electrónico válido para recibir tu recibo de Conekta.' });
+      }
+    }
+
     const tokenPublico = crypto.randomBytes(24).toString('hex');
     let checkoutUrl = '';
     let checkoutId = '';
@@ -533,7 +550,16 @@ router.post('/api/suscripciones/iniciar', suscripcionInitLimiter, async (req, re
 
     if (apiActiva) {
       const baseUrl = obtenerBaseUrlPublica(req);
-      const ck = await crearLinkPagoConekta({ plan, tokenPublico, baseUrl });
+      const ck = await crearLinkPagoConekta({
+        plan,
+        tokenPublico,
+        baseUrl,
+        customerInfo: {
+          name: compradorNombre,
+          email: compradorEmail,
+          phone: compradorTelefono
+        }
+      });
       checkoutUrl = ck.checkout_url;
       checkoutId = ck.checkout_id;
       modoCheckout = 'api';
@@ -544,8 +570,9 @@ router.post('/api/suscripciones/iniciar', suscripcionInitLimiter, async (req, re
 
     await queryDB(
       `INSERT INTO suscripciones_pagos
-       (token_publico, plan_codigo, plan_nombre, monto_mxn, monto_centavos, estado, modo_checkout, conekta_checkout_id, checkout_url)
-       VALUES ($1, $2, $3, $4, $5, 'pendiente', $6, $7, $8)`,
+       (token_publico, plan_codigo, plan_nombre, monto_mxn, monto_centavos, estado, modo_checkout,
+        conekta_checkout_id, checkout_url, comprador_nombre, comprador_telefono, comprador_email)
+       VALUES ($1, $2, $3, $4, $5, 'pendiente', $6, $7, $8, $9, $10, $11)`,
       [
         tokenPublico,
         plan.codigo,
@@ -554,7 +581,10 @@ router.post('/api/suscripciones/iniciar', suscripcionInitLimiter, async (req, re
         plan.monto_centavos,
         modoCheckout,
         checkoutId,
-        checkoutUrl
+        checkoutUrl,
+        compradorNombre,
+        compradorTelefono,
+        compradorEmail
       ]
     );
 
@@ -566,7 +596,10 @@ router.post('/api/suscripciones/iniciar', suscripcionInitLimiter, async (req, re
       monto_mxn: plan.precio_mxn,
       cobro_detalle: plan.cobro_detalle,
       modo_checkout: modoCheckout,
-      checkout_url: checkoutUrl
+      checkout_url: checkoutUrl,
+      comprador_nombre: compradorNombre,
+      comprador_telefono: compradorTelefono,
+      comprador_email: compradorEmail
     });
   } catch (err) {
     console.error('Error en POST /api/suscripciones/iniciar:', err.message);

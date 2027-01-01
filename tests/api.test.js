@@ -3151,3 +3151,80 @@ test('Auditoría Conekta P0/P1: rechazo monto insuficiente/moneda inválida, enr
     else process.env.CONEKTA_WEBHOOK_PUBLIC_KEY = prevKey;
   }
 });
+
+test('Conekta Direct API POST /checkouts: exige datos de comprador y envía name alfanumérico + customer_info sin payments_limit_count', async () => {
+  const prevPrivateKey = process.env.CONEKTA_PRIVATE_KEY;
+  const origFetch = global.fetch;
+  let capturedBody = null;
+  let capturedUrl = '';
+
+  process.env.CONEKTA_PRIVATE_KEY = 'key_test_conekta_mock_12345';
+
+  global.fetch = async (url, options = {}) => {
+    if (String(url).startsWith('https://api.conekta.io/checkouts')) {
+      capturedUrl = String(url);
+      capturedBody = JSON.parse(String(options.body || '{}'));
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            id: 'chk_mock_conekta_ok_99',
+            url: 'https://pay.conekta.com/link/mock-ok-99',
+            expires_at: Math.floor(Date.now() / 1000) + 72 * 3600
+          })
+      };
+    }
+    return origFetch(url, options);
+  };
+
+  try {
+    // 1. Sin datos del comprador en modo API Direct -> 400 y NO llama a Conekta
+    const sinDatos = await reqJson('/api/suscripciones/iniciar', {
+      method: 'POST',
+      body: { plan_codigo: 'anual' }
+    });
+    assert.equal(sinDatos.status, 400);
+    assert.equal(capturedBody, null);
+
+    // 2. Con datos válidos del comprador -> 201 y payload cumple estrictamente reglas Conekta
+    const okRes = await reqJson('/api/suscripciones/iniciar', {
+      method: 'POST',
+      body: {
+        plan_codigo: 'anual',
+        comprador_nombre: 'José Ángel Pérez-García',
+        comprador_telefono: '+52 (998) 123-4567',
+        comprador_email: 'Jose.Perez@TallerPro.MX'
+      }
+    });
+    assert.equal(okRes.status, 201);
+    assert.equal(okRes.data.checkout_url, 'https://pay.conekta.com/link/mock-ok-99');
+    assert.equal(okRes.data.modo_checkout, 'api');
+    assert.equal(capturedUrl, 'https://api.conekta.io/checkouts');
+    assert.ok(capturedBody);
+
+    // Validación estricta del payload enviado a Conekta
+    assert.equal(/^[a-zA-Z0-9 ]+$/.test(capturedBody.name), true);
+    assert.equal(capturedBody.type, 'PaymentLink');
+    assert.equal(capturedBody.recurrent, false);
+    assert.equal(capturedBody.payments_limit_count, undefined);
+    assert.deepEqual(capturedBody.order_template.customer_info, {
+      name: 'Jose Angel Perez Garcia',
+      email: 'jose.perez@tallerpro.mx',
+      phone: '9981234567'
+    });
+    assert.equal(capturedBody.order_template.currency, 'MXN');
+    assert.equal(capturedBody.order_template.line_items[0].unit_price, 478800);
+
+    // 3. El estado público conserva los datos del comprador para prellenar el Paso 3
+    const estRes = await reqJson(`/api/suscripciones/estado/${okRes.data.token}`);
+    assert.equal(estRes.status, 200);
+    assert.equal(estRes.data.comprador_nombre, 'José Ángel Pérez-García');
+    assert.equal(estRes.data.comprador_telefono, '+52 (998) 123-4567');
+    assert.equal(estRes.data.comprador_email, 'jose.perez@tallerpro.mx');
+  } finally {
+    global.fetch = origFetch;
+    if (prevPrivateKey === undefined) delete process.env.CONEKTA_PRIVATE_KEY;
+    else process.env.CONEKTA_PRIVATE_KEY = prevPrivateKey;
+  }
+});

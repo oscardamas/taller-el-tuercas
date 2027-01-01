@@ -248,6 +248,27 @@ function iniciarPollingSuscripcion() {
 }
 
 export async function iniciarPagoPlanConekta(planCodigo, triggerBtn = null) {
+  const comprador_nombre = getValorElemento('susc-pre-nombre').trim();
+  const comprador_telefono = getValorElemento('susc-pre-telefono').trim();
+  const comprador_email = getValorElemento('susc-pre-correo').trim().toLowerCase();
+
+  if (comprador_nombre.length < 3) {
+    mostrarToast('Ingresa tu nombre completo (mínimo 3 caracteres) para generar el enlace de pago.', 'warning');
+    document.getElementById('susc-pre-nombre')?.focus();
+    return;
+  }
+  const telDigitos = comprador_telefono.replace(/\D/g, '');
+  if (telDigitos.length < 10 || telDigitos.length > 15 || /^(\d)\1+$/.test(telDigitos)) {
+    mostrarToast('Ingresa un número de teléfono válido de 10 dígitos para tu comprobante Conekta.', 'warning');
+    document.getElementById('susc-pre-telefono')?.focus();
+    return;
+  }
+  if (!EMAIL_REGEX.test(comprador_email)) {
+    mostrarToast('Ingresa un correo electrónico válido para tu comprobante Conekta.', 'warning');
+    document.getElementById('susc-pre-correo')?.focus();
+    return;
+  }
+
   const btns = document.querySelectorAll('.susc-btn-pagar');
   btns.forEach((b) => {
     b.disabled = true;
@@ -259,7 +280,12 @@ export async function iniciarPagoPlanConekta(planCodigo, triggerBtn = null) {
     const res = await fetch('/api/suscripciones/iniciar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan_codigo: planCodigo })
+      body: JSON.stringify({
+        plan_codigo: planCodigo,
+        comprador_nombre,
+        comprador_telefono,
+        comprador_email
+      })
     });
     const data = await leerJsonSeguro(res);
     if (!res.ok) {

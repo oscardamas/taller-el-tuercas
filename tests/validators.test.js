@@ -23,6 +23,7 @@ const {
 } = require('../src/utils/validators');
 const { convertirSqlASqlite } = require('../src/db');
 const { TEMAS_VALIDOS, normalizarTema } = require('../src/config/env');
+const { sanitizarTextoAlfanumericoConekta } = require('../src/services/conekta.service');
 
 test('parseEnteroNoNegativo preserva 0 y usa default solo en vacíos/NaN', () => {
   assert.equal(parseEnteroNoNegativo(0, 3), 0);
@@ -152,4 +153,16 @@ test('validación fiscal estricta SAT: rechaza RFC genérico, fechas imposibles 
   assert.equal(validarCodigoPostalFiscal('00123').valido, false);
   assert.equal(validarCodigoPostalFiscal('123').valido, false);
   assert.equal(validarCodigoPostalFiscal('ABCDE').valido, false);
+});
+
+test('sanitizarTextoAlfanumericoConekta elimina acentos, guiones largos y simbolos para cumplir validacion de Conekta', () => {
+  assert.equal(
+    sanitizarTextoAlfanumericoConekta('Plan Anual — Tu Taller Mecánico (12 meses)'),
+    'Plan Anual Tu Taller Mecanico 12 meses'
+  );
+  assert.equal(
+    sanitizarTextoAlfanumericoConekta('José Ángel Peña-López #1!'),
+    'Jose Angel Pena Lopez 1'
+  );
+  assert.equal(/^[a-zA-Z0-9 ]+$/.test(sanitizarTextoAlfanumericoConekta('Plan Mensual — Taller Óscar')), true);
 });
